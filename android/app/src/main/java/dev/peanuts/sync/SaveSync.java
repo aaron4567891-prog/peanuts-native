@@ -206,6 +206,9 @@ final class SaveSync {
         pb.environment().put("HOME", home.getPath());
         pb.environment().put("STHOMEDIR", home.getPath());
         pb.environment().put("STNOUPGRADE", "1");
+        // Peanuts: started through linker64, Syncthing's monitor re-runs its own executable (the linker) without the program path, and the child stops at once
+        // ("error: expected absolute path: \"serve\""); STMONITORED says this process is the monitored one, so it serves itself
+        if (cmd.get(0).endsWith("linker64")) pb.environment().put("STMONITORED", "1");
         pb.environment().put("SQLITE_TMPDIR", context.getCacheDir().getPath());
         pb.redirectErrorStream(true);
         pb.redirectOutput(new File(home, "syncthing.log"));
