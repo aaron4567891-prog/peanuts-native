@@ -161,6 +161,7 @@ public final class LibrarySettings {
         devRow.view.setOnClickListener(v -> devRow.toggle.toggle());
         card.addView(devRow.view);
         refreshRows();
+        dev.peanuts.online.OnlineSettings.add(a, content);   // Settings › Online: Nextendo Network and its account
     }
 
     /** Smooth Experience's parts, in their block under its row, shown while it is on (refreshRows) */
