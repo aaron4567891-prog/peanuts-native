@@ -1,0 +1,52 @@
+# Hogwarts Legacy (`0100F7E00C70E000`)
+
+<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+
+Update 1.0.5 (v327680) over the base game 1.0.0 (v0), SDK 17.5.4. Avalanche Software / Warner Bros. Games, Unreal Engine 4.27.2 (`EpicGames+UnrealEngine-4_27_2` in `main`; the desktop renderer, `SF_GLSL_SWITCH` shaders), NVN, Wwise sound, Bink 2 movies (`.bk2`). Modules `main`, `subsdk0` (NintendoSDK_movie, which `main` imports from) and `sdk`. Five add-on content packages (the pre-order and edition items: `0100F7E00C70F001` to `F005`), each a single small data file.
+
+**Status (current): not booted yet.** A provisional profile from the survey ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md)): the memory layout is the survey's guess, and no run on the Mac or a phone has checked it. The shader tables are the update's, made on a PC (below).
+
+## Builds
+
+| Version | Module | Build ID |
+|---|---|---|
+| 1.0.5 (v327680) | `main` | `0c00fc37b0610fbdb2cf73aed0cc73e7` |
+| | `subsdk0` | `d0c48eef6dc2f1e7ac8b8dd5b5b03a60` |
+| | `sdk` | `1ea0b9fe6cd6867b18e374a5d53d7950` |
+| 1.0.0 (v0) | `main` | `70658a5c238d69c24698fded6a34efa6` |
+| | `subsdk0` | `7c1a58cac01c4aa3935c6243f69cf0d3` |
+| | `sdk` | `835c229763ce5c1816a70f875bd70ccd` |
+
+The display versions are the control data's. The base game's RomFS (7 GB) lacks the update's `pakchunk9`, `pakchunk10` and `pakchunk11` paks, and its shader code archive is another one (65,954 game shaders, not decoded); the tables are of 1.0.5 only (`shader_versions v327680`), so a dump without the update stops at Prepare's shaders check.
+
+## What it needs
+
+| Setting | Where | Why |
+|---|---|---|
+| Engine region given what the alias region has room for: gate `OBS_UE_REGION` on the store of its size, `main+0x19ed298` (`nninitStartup` `main+0x19ecfc4`, the reservation at `+0x19ed29c`) | the rewriter's engine-wide rule (`dm/tools/ue_region.py`), no build ID | Unreal reserves 62 GB by default |
+| Node area cut 1 GB → 62 MB (`sdk+0x139468` / `+0x1394fc`) and regions of 4 MB and more aligned to 2 MB (`sdk+0x139654`) | `dm/tools/sdk_patches.py` function-matched rules | matched by the rewriter on this `sdk` build |
+| 64 GB alias region: `mem_reserve 0x1028000000`, `mem_alias 0x1000000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | the survey's layout for an Unreal game whose allocator is not cut (below): its pools take 37 GB of the engine region. Address space only on Android; not measured |
+| `sys_resource 0x1000000` | `game.tsv` | the NPDM declares 16 MB of system resource |
+| `pad_layout full` | `game.tsv` | a 3D game with a free camera on the right stick |
+
+## Memory
+
+- **Open: Unreal's FMallocBinned3 is not cut.** `dm/tools/ue_malloc.py` looks for the UTF-16 name `Binned3`; this build's `TCHAR` is 8-bit, and `main` has the name only in ASCII (`main+0x7aeac6c`). Taken with an 8-bit name, the rest of the chain holds (one getter, one vtable slot, one constructor, one call site), but the getter is slot 23 of the vtable (`main+0x8f313c0`), a slot layout `hle_uemalloc.c` does not know (19 for 4.26 / 4.27, 22 for UE 5, 26 for 5.6). So Unreal's own allocator runs and reserves its pools in the engine region, which is why the alias region is 64 GB. Mapping slot 23's layout (four slots more than stock 4.27) would let the host run Unreal's heap as on the other Unreal games.
+- Not measured: the engine region's high-water mark, the app's footprint on a 16 GB phone.
+
+## Files and shaders
+
+- RomFS of 1.0.5: 200 files, 13.2 GB: twelve version 11 paks (`Phoenix/Content/Paks/pakchunk*-Switch.pak`, indexes not encrypted, files Zlib or Oodle in blocks) with an IoStore container beside each (`.utoc` / `.ucas`, the cooked packages), 140 Bink movies, splash images.
+- Shaders: four shader code archives, stored in the paks: `ShaderArchive-Global-SF_GLSL_SWITCH` (3,068 shaders) and `ShaderArchive-Phoenix_Chunk0-SF_GLSL_SWITCH` (47,670) in `pakchunk0`, `_Chunk9` (51) in `pakchunk9`, `_Chunk10` (30,283) in `pakchunk10`. Every shader in them is Oodle Kraken (block header `8C 06`). `Engine/GlobalShaderCache-SF_GLSL_SWITCH.bin` (Oodle in the pak) is not read.
+- `shader_split.py` found 65,047 unique shaders of the 81,072: 21,091 vertex, 38,350 pixel, 5,597 compute, 9 geometry (game 61,979, global 3,068), and no `[RED]` line. Every vertex shader is made to link with any pixel shader (`separable_pairs`).
+- **How the tables were made:** on a PC, with the open-source ooz decoder (`unoodle`, [dm/third_party/ooz](../../third_party/ooz/README.md)) instead of the game's own Oodle: `shader_split.py` with `DM_UE_DECODE` and `DM_OODLE_OOZ` in an x86-64 Linux container, on the update's RomFS and `main`. All 81,072 streams decoded to their raw sizes. ooz's output has no checksum to check it against; the check is the phone's: Prepare decodes the same archives with the game's own `OodleLZ_Decompress` (`ue_ondevice.py`; found in `main` at `0x9c7f0` by its profiler string) and keeps its targeted split only when the tables come out the same byte for byte. A difference stops Prepare at "shaders differ" and means ooz decoded something wrongly: the tables must then be made again from a phone's split.
+
+## Rewrite census
+
+From the survey, before any rewrite: `main` 31,608,846 instructions (120.6 MB of text), 2,454 undecodable, 78,173 `x18` uses, 134 `mrs tpidr_el0`; `sdk` 1,547,469 instructions, 60 `svc`, 40 `mrs cntpct_el0`; `subsdk0` 868,466 instructions. The Android rewrite on a PC took about 10 minutes for `main` (its `.eh_frame` covers only part of the text: 39 ranges of up to 45 MB without unwind entries are analysed in pieces).
+
+## Open
+
+- The allocator (above), and everything at run time: boot, services (`nn::ro` is imported, with no NRO in the RomFS; `nn::ec`, `nn::web`, `nn::ldn`, `nn::friends`), Wwise audio, Bink movies, saves, frame rate.
+- The nine geometry shaders: on DRAGON QUEST VII Reimagined (Unreal 4.27) most geometry shaders did not build and their draws are skipped ([its note](../0100A9D01C446000/README.md#rendering)).
+- No companion for this game.
