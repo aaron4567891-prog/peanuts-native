@@ -816,3 +816,14 @@ Checked: `t_svc_memory`'s subtests built for arm64 Android (NDK, static) and run
 16 KiB host pages: the same results (`ownership` and `read_mapped_race` fail there before the change too: QEMU's signal and protection emulation), and
 `map_windows` passes with the change and fails with `DM_ALIAS_MAP_WINDOW_KB=0`. Not run: the Mac's `make memory`, a phone. No shader-chain file is
 changed. Upstream candidate: yes.
+
+**Frame generation pacing from Duet Plus 1.2.1 / 1.2.2** (the pacer is Eden's, ported to C; these are the later Duet Plus changes to it):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/lsfg/lsfg.h` | 1 | `panel_hz`, `retention`, `slowed_since` in `lsfg_pacer` | `// PEANUTS(upstream-candidate):` each |
+| `dm/gfx/vk_android/lsfg/lsfg_pacer.c` | 7 | a fixed multiplier with the refresh known: the refresh the target, the multiplier the ceiling, 0.95 retention; the probe also compared with the rate right before it; a give-back after a second slowed (one span); the rate without generation learned only at limit 0 | `// PEANUTS(upstream-candidate)` each, `begin`/`end` for the give-back |
+| `dm/gfx/vk_android/vka_framegen.c` | 1 | `F.pacer.panel_hz` from `vka_refresh_ns` (0 with `DM_VK_FG_REFRESH_CAP=0`: the multiplier as before) | `// PEANUTS(upstream-candidate):` |
+| `peanuts/tests/test_lsfg_pacer.py` (new) | whole file | the pacer on simulated frame streams (three of its four cases fail on the old pacer) | Peanuts-owned |
+
+Not run on a phone. No shader-chain file is changed. Upstream candidate: yes (the pacer is upstream's).
