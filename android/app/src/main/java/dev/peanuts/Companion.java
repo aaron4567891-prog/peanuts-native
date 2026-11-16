@@ -135,13 +135,21 @@ public final class Companion {
         }
     }
 
-    /** The first display that is not the game's own: the Thor lists its Screen-2 only under DISPLAY_CATEGORY_PRESENTATION, an emulator's overlay only in the plain list, so both are read. */
+    /** The first display that is not the game's own: the Thor lists its Screen-2 only under DISPLAY_CATEGORY_PRESENTATION, an emulator's overlay only in the plain list, so both are read.
+     * A display named as the game's own is not a second screen: the AYN Odin 2 (one panel) always reports its HDMI bridge as a second "Built-in Screen", 1920x1080, on,
+     * with nothing plugged in, and the companion would go there, where nobody sees it (Calamansi's HOME sent its library there). The Thor's second panel is "Screen-2" */
     static Display secondDisplay(Activity game, DisplayManager dm) {
-        int own = game.getDisplay() != null ? game.getDisplay().getDisplayId() : Display.DEFAULT_DISPLAY;
+        Display mine = game.getDisplay();
+        int own = mine != null ? mine.getDisplayId() : Display.DEFAULT_DISPLAY;
+        String ownName = mine != null ? mine.getName() : null;
         Map<Integer, Display> all = new LinkedHashMap<>();
         for (Display d : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) all.put(d.getDisplayId(), d);
         for (Display d : dm.getDisplays()) all.put(d.getDisplayId(), d);
-        for (Display d : all.values()) if (d.getDisplayId() != own && d.getDisplayId() != Display.DEFAULT_DISPLAY && d.isValid()) return d;
+        for (Display d : all.values()) {
+            if (d.getDisplayId() == own || d.getDisplayId() == Display.DEFAULT_DISPLAY || !d.isValid()) continue;
+            if (ownName != null && ownName.equals(d.getName())) { Log.i(TAG, "display " + d.getDisplayId() + " \"" + d.getName() + "\" has the game display's name: not a second screen (the Odin 2's HDMI bridge)"); continue; }
+            return d;
+        }
         return null;
     }
 }
