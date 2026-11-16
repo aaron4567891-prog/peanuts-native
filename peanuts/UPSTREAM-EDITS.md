@@ -778,3 +778,21 @@ the Mac's split of the same game found them.
 Run: `build.sh <work dir> python`, then on the AYN Thor with `dm_pack_cli`, `shader_split.unsized()` on linked and independent-block LZ4 frames: both
 open; with `lz4/frame` moved away, the same `[RED]` line as the failed Prepare. Not run: a whole Prepare of the game on the phone (it needs the full
 stage, `build.sh … tools`, and an APK built with it). No shader-chain file is changed. Upstream candidate: yes (upstream's `build.sh` has the same gap).
+
+### Round 14, Save sync with the PC (2026-11-17)
+
+The Switch saves sync with Syncthing on the PC, as one more client of the folder Calamansi and Duet Plus share ([SAVE-SYNC.md](docs/SAVE-SYNC.md)).
+The code is Peanuts-owned (`android/app/src/main/java/dev/peanuts/sync/`, `peanuts/gradle/syncthing.gradle`); upstream files get the hooks below.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 2 | `start()` starts the game through `PeanutsSaveSync.beforeLaunch` (sync, conflicts asked, then the same `startActivity`); `onResume` calls `PeanutsSaveSync.home` | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java` | 1 | `play()`: the start, `GameReturn.remember` and `finish()` run in `beforeLaunch`'s callback | `// PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `end()` (Back, a failed start) calls `PeanutsSaveSync.gameEnded` (schedules the upload job) | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 1 | the panel's Stop calls `PeanutsSaveSync.gameEnded` before the process ends | `/* PEANUTS: */` in the line |
+| `android/app/src/main/AndroidManifest.xml` | 3 | `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`; `networkSecurityConfig` (cleartext to 127.0.0.1 only); the job service `dev.peanuts.sync.PeanutsSaveSync$Job` | `<!-- PEANUTS -->` |
+| `android/app/src/main/res/xml/peanuts_save_sync_network.xml` (new) | whole file | the network security config | `<!-- PEANUTS: -->` |
+| `android/app/build.gradle` | 1 | `apply from: "../../peanuts/gradle/syncthing.gradle"` (the pinned Syncthing-Fork binary into jniLibs) | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/peanuts/sync/SaveSyncJvmTest.java` (new) | whole file | run by `peanuts/tests/test_save_sync.py` | `// PEANUTS:` |
+
+No shader-chain file is changed. Upstream candidate: no (the hub folder is this fork's and its sibling apps').

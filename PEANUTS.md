@@ -39,6 +39,11 @@ Banana Native ships several releases a day, so this fork is kept as a **thin ove
    - `android/app/src/main/java/dev/nxnative/android/Ui.java`, `PadFocus.java`, `MainActivity.java`, `GameSettings.java` — (2026-11-14, haptics
      and motion inside a game's page) one call into `dev.peanuts.ui.Feel` per widget kind: a row's tap, a switch, a button, a segmented choice, a
      rail entry, a choice dialog's list and confirm button, the page's and a tab's entrance, Play. Additive only; `peanuts/UPSTREAM-EDITS.md` Round 7.
+   - `MainActivity.java` (`start()`, `onResume`), `FrontendLaunch.java` (`play()`), `GameActivity.java` (`end()`), `SidePanel.java` (Stop), the main
+     manifest (three permissions, `networkSecurityConfig`, the job service) and `build.gradle` (`apply from` of `peanuts/gradle/syncthing.gradle`) —
+     (2026-11-17) Save sync (`dev.peanuts.sync`, `peanuts/docs/SAVE-SYNC.md`): a sync before every start, the upload when the game is stopped,
+     a background sync when Home shows. A game start has no other common place: Home and frontends start `GameActivity` each themselves, and the two
+     stops end the process each themselves. `peanuts/UPSTREAM-EDITS.md` Round 14.
 3. **Settings go through upstream's own mechanisms**: `env.txt` keys named `PN_*`, `settings.tsv` rows, `DM_CTL` lines. No new settings UI inside upstream classes.
 4. **Never reformat or "fix" upstream files.** A general fix belongs upstream as a PR to Banana Native (its AGENTS.md prefers general changes), then it arrives by rebase.
 5. **Branches:** `upstream/android` is Banana Native; `peanuts` is this overlay, always a linear set of commits on top of a Banana Native tag. History is rewritten on every update (rebase, never merge).

@@ -1,0 +1,35 @@
+// PEANUTS: Save sync (dev.peanuts.sync, peanuts/docs/SAVE-SYNC.md) runs Syncthing as a child process. The arm64 binary comes from Syncthing-Fork's release
+// APK (github.com/researchxxl/syncthing-android, MPL-2.0; Syncthing source: github.com/syncthing/syncthing), built for Android with its network-interface
+// fixes: the same APK, version and hash Duet Plus and Calamansi pin (bump the three together). It goes into the APK as lib/arm64-v8a/libsyncthing.so,
+// stored and 16 KB-aligned like every library here (extractNativeLibs="false"); SaveSync starts it through the system linker. Applied by
+// android/app/build.gradle; the download is kept in build/tmp, so a build without network works once it is there.
+def syncthingApk = 'com.github.catfriend1.syncthingfork_release_v2.1.7.0_arm64-v8a.apk'
+def syncthingSha256 = '222a7860f2ad21f2bbf4782fcf16c2150b0c1dea60a1aae33f44e2f4d07371c1'
+def syncthingJniLibs = layout.buildDirectory.dir('syncthingJniLibs').get().asFile
+def fetchSyncthing = tasks.register('fetchSyncthing') {
+    def apk = layout.buildDirectory.file("tmp/$syncthingApk").get().asFile
+    inputs.property('sha256', syncthingSha256)
+    outputs.file(new File(syncthingJniLibs, 'arm64-v8a/libsyncthing.so'))
+    doLast {
+        if (!apk.isFile()) {
+            apk.parentFile.mkdirs()
+            new URL("https://github.com/researchxxl/syncthing-android/releases/download/v2.1.7.0/$syncthingApk")
+                .withInputStream { input -> apk.withOutputStream { it << input } }
+        }
+        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(apk.bytes).encodeHex().toString()
+        if (sha != syncthingSha256) {
+            apk.delete()
+            throw new GradleException("$syncthingApk: SHA-256 $sha, expected $syncthingSha256")
+        }
+        project.copy {
+            from(zipTree(apk)) {
+                include 'lib/arm64-v8a/libsyncthingnative.so'
+                eachFile { it.relativePath = new RelativePath(true, 'arm64-v8a', 'libsyncthing.so') }
+                includeEmptyDirs = false
+            }
+            into syncthingJniLibs
+        }
+    }
+}
+android.sourceSets.main.jniLibs.srcDir(syncthingJniLibs)
+tasks.named('preBuild') { dependsOn fetchSyncthing }

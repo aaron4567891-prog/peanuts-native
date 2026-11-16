@@ -508,3 +508,5 @@ if (nxGenericHost) {
     android.sourceSets.main.assets.srcDir(genRoot)
     tasks.named('preBuild') { dependsOn genProfiles }
 }
+
+apply from: "../../peanuts/gradle/syncthing.gradle"   // PEANUTS: Save sync's Syncthing binary (dev.peanuts.sync)

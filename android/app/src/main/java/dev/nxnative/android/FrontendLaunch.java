@@ -158,10 +158,15 @@ public final class FrontendLaunch extends Activity {
             else android.widget.Toast.makeText(this, "The build with mods no longer fits this game: it starts without its code mods (hold the cover \u203a Game \u203a Mods \u203a Rebuild with mods)", android.widget.Toast.LENGTH_LONG).show();
         }
         // PEANUTS end
-        startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", pack).putExtra("frontend", true));   // PEANUTS: pack, not g.packDir
-        dev.peanuts.GameReturn.remember(this, g.titleId, g.name, g.gameDir, pack);   // PEANUTS: the app's icon goes back to this game while it runs (GameReturn)
-        finish();
+        // PEANUTS begin: Save sync first (dev.peanuts.sync.PeanutsSaveSync), then the start as before; this screen stays until the game starts
+        String played = pack;
+        dev.peanuts.sync.PeanutsSaveSync.beforeLaunch(this, () -> {
+            startActivity(new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", played).putExtra("frontend", true));   // PEANUTS: pack, not g.packDir
+            dev.peanuts.GameReturn.remember(this, g.titleId, g.name, g.gameDir, played);   // PEANUTS: the app's icon goes back to this game while it runs (GameReturn)
+            finish();
+        });
+        // PEANUTS end
     }
 
     /** Home, with the game when there is one (MainActivity.fromFrontend: its card's Play, or the steps a picked game takes) */

@@ -891,6 +891,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private void end() {
         ExitWatch.stopped();
+        dev.peanuts.sync.PeanutsSaveSync.gameEnded(this);   // PEANUTS: Save sync uploads the save once this process is gone
         backToFrontend();
         finish();
         // On its own handler: onDestroy clears ui's callbacks
