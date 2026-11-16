@@ -728,7 +728,10 @@ final class SaveSync {
                     });
                     return;
                 }
-                main.post(() -> dialog.setMessage(online ? "Approved. If your PC also asks about the \"Calamansi saves\" folder, click Add." : ask));
+                // Peanuts: "online" is not approval: the PC's Syncthing completes the TLS hello with a device it does not know, then closes the connection, so a
+                // poll can see it connected before anyone accepted it (the Odin 2 showed "Approved" while the PC had no such device). Only the shared folder
+                // (folderAccepted, above) shows the PC took it
+                main.post(() -> dialog.setMessage(online ? "Reached your PC. If it asks to add \"" + deviceName() + "\" or the \"Calamansi saves\" folder, click Add." : ask));
                 sleep(2000);
             }
         });
