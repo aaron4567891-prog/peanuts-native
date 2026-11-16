@@ -106,4 +106,5 @@ uint32_t sf_new_session(const char *name, sf_serve serve);             // hle_sf
 int sf_session_slot(uint32_t h);                                        // hle_sf.c: the slot (sf_req.slot) of a host session handle, -1 for none
 int hle_signal_event_handle(uint32_t write_end);                        // hle_thread.c: signal a kernel event by its write end (any thread); 0 when the handle is gone
 // PEANUTS end
+uint32_t pn_sf_session(const char *name, Result (*answer)(unsigned cmd, uint32_t *copy));   // PEANUTS: hle_sf.c, a session whose commands dm/peanuts answers (pn_npns.c)
 uint32_t hle_new_event(uint32_t *write_end);   // hle_thread.c: a new kernel event's read end (a service's handle copied to its client); its write end in *write_end, none when NULL (never signaled)
