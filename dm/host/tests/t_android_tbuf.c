@@ -79,7 +79,7 @@ int main(void) {
     commit(10); done_ = 10;
     CHECK(!pending(X, XN), "and done");
 
-    // The copy kept for the submission (vka_tbuf_copy_live): Hogwarts Legacy's frame, three submissions whose fences the worker reserved before the first is recorded, so
+    // PEANUTS: The copy kept for the submission (vka_tbuf_copy_live): Hogwarts Legacy's frame, three submissions whose fences the worker reserved before the first is recorded, so
     // vka_fence_last() + 1 is the same in all three (the key the copy was matched by before): a copy made in the first is not bound in the second or third
     { uint64_t fence_last = 7581, sub = 100, made_key_old = fence_last + 1, made_sub = sub;
       CHECK(vka_tbuf_copy_live(made_sub, sub), "a copy is bound again in the submission that made it");

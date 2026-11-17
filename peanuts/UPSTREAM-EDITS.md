@@ -860,4 +860,4 @@ Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the 
 | `dm/gfx/vk_android/vka_draw.c` | 3 | `tbc_reset`: the per-submission texel buffer copies are forgotten at each submission's start (`vka_draw_sub_begin`) | `// PEANUTS` |
 | `docs/reference/rendering.md` | 1 section | "A texel buffer's copy bound again after its submission" | `<!-- PEANUTS -->` |
 | `docs/agents/symptoms.md` | 1 | its line (generated) | allow-listed (generated) |
-| `dm/gfx/vk_android/vka_tbuf.h`, `dm/host/tests/t_android_tbuf.c` | 1 each | `vka_tbuf_copy_live` (a kept copy is bound again only in the submission that made it) and its case | Peanuts-owned files |
+| `dm/gfx/vk_android/vka_tbuf.h`, `dm/host/tests/t_android_tbuf.c` | 1 each | `vka_tbuf_copy_live` (a kept copy is bound again only in the submission that made it) and its case | `// PEANUTS:` |
