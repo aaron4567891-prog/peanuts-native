@@ -1501,7 +1501,7 @@ static VkBufferView tbuf_view(const vka_shader *sh, int tid, const vka_res *r, i
         if (vka_scratch(n, al > 16 ? al : 16, &sp) && (vka_tex_gw_read(addr, n, sp.ptr) || cpu_read(addr, sp.ptr, (size_t)n))) {
             VkBufferViewCreateInfo ci = {VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, .buffer = sp.buf, .format = f, .offset = sp.off, .range = n};
             VkBufferView v = VK_NULL_HANDLE;
-            if (!vk.vkCreateBufferView(V.dev, &ci, NULL, &v)) { vka_after(fence, tbv_destroy, (void *)(uintptr_t)v); *c = (tbc_ent){addr, n, fence, seq, f, v}; g_tbc_copies++; g_tbc_bytes += n; return v; }
+            if (!vk.vkCreateBufferView(V.dev, &ci, NULL, &v)) { vka_after(fence, tbv_destroy, (void *)(uintptr_t)v); *c = (tbc_ent){addr, n, fence, seq, f, v}; g_tbc_copies++; g_tbc_bytes += n; return v; }   // PEANUTS: kept for the submission (g_tbc)
         }
     }
     if (run < bytes || (o % al)) {
