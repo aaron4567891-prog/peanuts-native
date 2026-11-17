@@ -18,8 +18,8 @@ Update 1.0.5 (v327680) over the base game 1.0.0 (v0), SDK 17.5.4. Avalanche Soft
 
 ## Sound
 
-- **Resolved: voices and music muffled.** Every hardware Opus stream decoded 15-20 dB low with three of four CELT bands nearly gone: the `sdk`'s libopus read `main`'s libopus tables of the same names. [The sdk's Opus decoder read the game's libopus tables](../../../docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables). The same line of Fig's on the cliff, device output against Duet Plus 1.2.3 on the same Odin: 8-12 kHz -16.0 dB and 12-16 kHz -16.9 dB before, +2.2 / +2.2 dB after; 250-500 Hz -6.6 dB before, -0.6 dB after.  
-- **Open: the title theme does not play** (only its quiet 48 kHz Opus layer, -50 to -60 dBFS against Duet Plus's -30 dBFS). Wwise's I/O thread (`AK::IOThread`) waits on its condition variable from the start and never reads; not found yet.
+- **Resolved: voices and music muffled.** Every hardware Opus stream decoded 15-20 dB low with three of four CELT bands nearly gone: the `sdk`'s libopus read `main`'s libopus tables of the same names. [The sdk's Opus decoder read the game's libopus tables](../../../docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables). The same line of Fig's on the cliff, device output against Duet Plus 1.2.3 on the same Odin: 8-12 kHz -16.0 dB and 12-16 kHz -16.9 dB before, +2.2 / +2.2 dB after; 250-500 Hz -6.6 dB before, -0.6 dB after.
+- **Resolved with it: the title theme sounded missing** (only a thin layer at -50 to -60 dBFS against Duet Plus's -30 dBFS): the same Opus loss. After the fix the title is at -27 to -45 dBFS with the low end Duet Plus has (20-250 Hz +2.9 dB re 0.5-1 kHz; Duet Plus -0.9 dB).
 
 ## Builds
 
