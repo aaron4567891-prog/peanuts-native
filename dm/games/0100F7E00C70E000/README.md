@@ -4,7 +4,14 @@
 
 Update 1.0.5 (v327680) over the base game 1.0.0 (v0), SDK 17.5.4. Avalanche Software / Warner Bros. Games, Unreal Engine 4.27.2 (`EpicGames+UnrealEngine-4_27_2` in `main`; the desktop renderer, `SF_GLSL_SWITCH` shaders), NVN, Wwise sound, Bink 2 movies (`.bk2`). Modules `main`, `subsdk0` (NintendoSDK_movie, which `main` imports from) and `sdk`. Five add-on content packages (the pre-order and edition items: `0100F7E00C70F001` to `F005`), each a single small data file.
 
-**Status (current): not booted yet.** A provisional profile from the survey ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md)): the memory layout is the survey's guess, and no run on the Mac or a phone has checked it. The shader tables are the update's, made on a PC (below).
+**Status (current): boots to gameplay on Android (AYN Odin 2, Adreno 740, Turnip Gen8 V38), 30 fps.** Title, character select and a save's gameplay at 30 fps, GPU 11-17 ms. The world was black until the [material texture fix](#rendering) (a Vulkan chain change: the shaders are made again). The memory layout is still the survey's guess; no Mac run. The shader tables are the update's, made on a PC (below).
+
+## Rendering
+
+- **Resolved: the world black (NaN) behind the HUD.** Unreal's material textures are type-1 handles: the texture word in the material's uniform buffer (c4-c10, arrays of 32 indexed by the draw's primitive), the separate sampler in c2. The library left 139,302 such bindings (nearly every material shader) without a slot, so they read 0: normal maps of 0 gave NaN in the forward base pass (46-52 % of the scene colour; first in `36310803131ac0b6`, `f61fc44ee5ab4906`'s pixel shader), and the tonemapped picture was black. The character-select screen's black quads (flying pages) were the same. [Handles in a game uniform buffer with their sampler in c2](../../../docs/reference/shaders.md#handles-in-a-game-uniform-buffer-with-their-sampler-in-c2-android). Both drivers showed it.
+- **Resolved: bursts of wrong surfaces with `[RED] vk: more than 512 texel buffer views at once`.** The forward lighting reads its light grid through texel buffers in every lit draw. [The texel buffer view table filled up](../../../docs/reference/rendering.md#the-texel-buffer-view-table-filled-up-android).
+- **Open: Qualcomm's driver** (Odin 2, driver build 1a285a84ae): the world is black as on Turnip before the fix, and a few seconds into gameplay the process faulted in `vulkan.adreno.so+0x125ec8` (null + 0x10). Not looked into.
+- **Open:** the two shaders the library lacks (`more than 64 bindings in one stage`, e.g. `6d69c07dd8606f7e`); which passes use them is not known.
 
 ## Builds
 
@@ -50,3 +57,8 @@ From the survey, before any rewrite: `main` 31,608,846 instructions (120.6 MB of
 - The allocator (above), and everything at run time: boot, services (`nn::ro` is imported, with no NRO in the RomFS; `nn::ec`, `nn::web`, `nn::ldn`, `nn::friends`), Wwise audio, Bink movies, saves, frame rate.
 - The nine geometry shaders: on DRAGON QUEST VII Reimagined (Unreal 4.27) most geometry shaders did not build and their draws are skipped ([its note](../0100A9D01C446000/README.md#rendering)).
 - No companion for this game.
+
+## Found on this game
+
+- [Handles in a game uniform buffer with their sampler in c2](../../../docs/reference/shaders.md#handles-in-a-game-uniform-buffer-with-their-sampler-in-c2-android)
+- [The texel buffer view table filled up](../../../docs/reference/rendering.md#the-texel-buffer-view-table-filled-up-android)
