@@ -844,6 +844,22 @@ Not run on a phone. No shader-chain file is changed. Upstream candidate: yes (th
 
 Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the unit tests (no Linux toolchain here), Qualcomm's driver, other games. No shader-chain file is changed.
 
+**Tables of handles read through the texture pool** ([A table of handles longer than the translator's 32-element array](../docs/reference/shaders.md#a-table-of-handles-longer-than-the-translators-32-element-array-android)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_spvpatch.c`, `vka_spvpatch.h` | 1 each | `vka_spv_table_pool` and `vka_tabpool` | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_shader.c` | 3 | `tabpool_plan` / `tabpool_of` (one span); the rewrite in `lib_words`; the shader's records in `vka_shader_make` | `// PEANUTS begin`/`end`, `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_bind.h`, `vka_bind.c` | 1 each | `VKA_BF_TABPOOL`: such a sampler record makes the shader a pool reader | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tex.c`, `vka.h` | 1 each | `vka_bindless_tex_slots` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_TABLE_POOL` in the restart-only table | `/* PEANUTS */` |
+| `dm/host/tests/t_android_spvpatch.c` | 2 | the module and its case | `// PEANUTS begin`/`end` |
+| `docs/env_switches.tsv` | 1 row | `DM_VK_TABLE_POOL` | `[PEANUTS]` |
+| `docs/reference/shaders.md` | 1 section | the entry | `<!-- PEANUTS -->` |
+| `docs/agents/symptoms.md` | 1 | its line (generated) | allow-listed (generated) |
+
+Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; `t_android_spvpatch` built with gcc on Windows (no sanitizers), its modules validated by hand with spirv-val; not run: Qualcomm's driver, other games. No shader-chain file is changed.
+
 **NonUniform descriptor array indices in the Vulkan library** ([A descriptor array read at a per-pixel index without NonUniform](../docs/reference/shaders.md#a-descriptor-array-read-at-a-per-pixel-index-without-nonuniform-android)):
 
 | File | Hunks | Change | Marker |
