@@ -326,6 +326,16 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Fix:** round to 16 KB host pages.
 - **Found on:** the source names no game.
 
+<!-- PEANUTS(upstream-candidate) begin -->
+### Scattered `MapPhysicalMemory` pieces fill the process's memory maps (Android)
+
+- **Symptom:** (Android) a game that maps its memory a page at a time stops with `[RED] MapPhysicalMemory mprotect …: ENOMEM with N memory maps in the process (vm.max_map_count M)` and `FATAL SVC 0x2c mprotect …`; the `[vk] memory maps:` lines show `guest block anonymous` climbing.
+- **Cause:** each piece made accessible with its own `mprotect` is a mapping of its own between inaccessible neighbours, and Linux gives a process `vm.max_map_count` (65,530) of them. Unreal Engine 4 commits its heap in scattered 4 KiB pieces through the SDK: Hogwarts Legacy keeps over 100,000 of them mapped (measured in Duet Plus, an Eden-based emulator whose NCE backend has the same one-mapping-per-piece cost; there it showed as a heap-tracker rebuild and a 1 s freeze about once a minute).
+- **Fix:** general (`hle_svc.c` `alias_window_open` / `alias_window_release`): MapPhysicalMemory makes the whole 256 KiB window around a piece accessible when the window holds no mapped page yet, so neighbouring pieces share one mapping. Pages of an open window that the guest has not mapped are only writable early (as a 16 KB host page's neighbours); the page bitmap, `svcQueryMemory` and the pool's count follow the guest's own pieces. A page given back inside a window that still holds mapped pages becomes a fresh accessible zero page (no split); a window left with none becomes inaccessible again, whole. `DM_ALIAS_MAP_WINDOW_KB` (read once, a power of two; 0 maps each piece on its own).
+- **Check:** `t_svc_memory` (`map_windows`: one piece opens its window, a second only its own page, a page given back beside a mapped one is a fresh zero page, the last one closes the window). Not yet measured on a phone with Hogwarts Legacy, which has no profile here yet.
+- **Found on:** Hogwarts Legacy in Duet Plus (the same SVC pattern); no profile here yet.
+<!-- PEANUTS(upstream-candidate) end -->
+
 ### Maps past the application pool fail as on Horizon
 
 - **Symptom:** the alias region's mapped total runs past the application pool in the first minute.
