@@ -142,6 +142,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Fix:** an image slot the shader declares as uint / int now gets a view of the same texel size in that class (`img_fit` in `nvn_mtl.m`). The format-view usage costs lossless compression, so a texture gets it only when a shader needs such a view: it is upgraded (copied into a texture with the usage) before the next draw pass opens, as the copy cannot run inside the draw's own pass; until then that one draw reads it as before.
 - **Found on:** [FINAL FANTASY TACTICS - The Ivalice Chronicles](../../dm/games/010038B015560000/README.md): the last passes have no render target; fragment shaders composite each UI layer into the window texture with image stores, blending in software (`uirender.tec`, `4cf1975ed1e36590`).
 
+### The texel buffer view table filled up (Android)
+
+<!-- PEANUTS: an entry of this fork. -->
+- **Symptom:** (Android) `[RED] vk: more than 512 texel buffer views at once`, then bursts of wrong surfaces (garbled, blocky lighting) until the next memory generation.
+- **Cause:** `tbuf_view` (`vka_draw.c`) caches views of guest memory in a 512-entry table that it emptied only when the memory generation changed (`vka_mem_gen`). A game that binds many distinct buffer ranges filled it, and every texel buffer bound after that got no view and read as empty.
+- **Fix:** the table is also started again once 7/8 full, each view destroyed after the submission that may use it, as at a new generation.
+- **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md): its forward lighting reads the light grid and light data through texel buffers in every lit draw (`fp_t_cb196610_105C006C`, `_105C0070`).
+
 ### Buffer textures read by 1D integer fetches (row wrap)
 
 - **Symptom:** `texture type mismatch: shader declares 2, texture is 9`; the slot read 0.
