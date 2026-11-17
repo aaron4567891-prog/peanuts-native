@@ -1564,12 +1564,12 @@ fail:
 // translator's clamp, which is dropped). Returns the rewritten module (malloc'd, *out_nw words, *sites the loads rewritten); NULL with err empty when it reads none of the
 // arrays, NULL with the reason in err when it cannot be rewritten (the caller then leaves the module and its binding records as built)
 enum { TP_Capability = 17, TP_Extension = 10, TP_ExtInstImport = 11, TP_TypeSampler = 26, TP_TypeArray = 28, TP_IAdd = 128, TP_UMin = 38,
-       TP_CapShaderNonUniform = 5301, TP_CapRuntimeDescriptorArray = 5302, TP_CapSampledImageArrayNonUniform = 5307, TP_DecNonUniform = 5300, TP_SCUniformConstant = 0, TP_MAX = 8 };
+       TP_CapShaderNonUniform = 5301, TP_CapRuntimeDescriptorArray = 5302, TP_CapSampledImageArrayNonUniform = 5307, TP_DecNonUniform = 5300, TP_SCUniformConstant = 0, TP_MAX = 16 };   // TP_MAX: tables a module may have (Hogwarts Legacy: up to 15 arrays over one table, one per sampler)
 #define TP_OP(n, op) ((uint32_t)(n) << 16 | (uint32_t)(op))
 uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t, int nt, uint32_t pool_set, uint32_t pool_binding, uint32_t max_id, size_t *out_nw, int *sites, char *err, size_t errn) {
     vec_t o = {0}; *sites = 0; err[0] = 0;
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    uint32_t *dset = NULL, *dbind = NULL, *a1 = NULL, *a2 = NULL, *rty = NULL, *cval = NULL; uint16_t *dop = NULL; uint8_t *role = NULL;   // role: 1 + j an array's variable, 16 + j a chain into it, 32 + j its loaded element
+    uint32_t *dset = NULL, *dbind = NULL, *a1 = NULL, *a2 = NULL, *rty = NULL, *cval = NULL; uint16_t *dop = NULL; uint8_t *role = NULL;   // role: 1 + j an array's variable, TP_MAX + 1 + j a chain into it, 2 TP_MAX + 1 + j its loaded element
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     if (nt <= 0) return NULL;
     if (nt > TP_MAX) nt = TP_MAX;
@@ -1616,11 +1616,11 @@ uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t,
                     }
                 }
             }
-        } else if (op == OpAccessChain && len == 5 && in[3] < bound && role[in[3]] >= 1 && role[in[3]] <= TP_MAX && in[2] < bound) role[in[2]] = (uint8_t)(16 + role[in[3]] - 1);
-        else if (op == OpLoad && len == 4 && in[3] < bound && role[in[3]] >= 16 && role[in[3]] < 32 && in[2] < bound) { role[in[2]] = (uint8_t)(32 + role[in[3]] - 16); nload++; }
+        } else if (op == OpAccessChain && len == 5 && in[3] < bound && role[in[3]] >= 1 && role[in[3]] <= TP_MAX && in[2] < bound) role[in[2]] = (uint8_t)(TP_MAX + role[in[3]]);
+        else if (op == OpLoad && len == 4 && in[3] < bound && role[in[3]] > TP_MAX && role[in[3]] <= 2 * TP_MAX && in[2] < bound) { role[in[2]] = (uint8_t)(TP_MAX + role[in[3]]); nload++; }
         else {   // any other use of an array or of a chain into one (words 1 and 2 of an instruction with a result are its type and its own id)
-            for (uint32_t k = no_result(op) ? 1 : 3; k < len; k++) if (!pf_lit(op, k) && in[k] < bound && role[in[k]] && role[in[k]] < 32)
-                FAIL("the array at binding %u is used by opcode %u", t[(role[in[k]] - 1) & 15].binding, op);
+            for (uint32_t k = no_result(op) ? 1 : 3; k < len; k++) if (!pf_lit(op, k) && in[k] < bound && role[in[k]] && role[in[k]] <= 2 * TP_MAX)
+                FAIL("the array at binding %u is used by opcode %u", t[(role[in[k]] - 1) % TP_MAX].binding, op);
         }
         i += len;
     }
@@ -1677,8 +1677,8 @@ uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t,
                 rty[in[2]] = in[1]; dop[in[2]] = (uint16_t)op; a1[in[2]] = len > 3 ? in[3] : 0; a2[in[2]] = 0; cval[in[2]] = 0;
                 if (op == OpExtInst && len == 7 && in[3] == glsl && in[4] == TP_UMin) { a1[in[2]] = in[5]; a2[in[2]] = in[6]; cval[in[2]] = 1; }
             }
-            if (op == OpAccessChain && len == 5 && in[2] < bound && role[in[2]] >= 16 && role[in[2]] < 32) {   // %p = &array[index]: the pool's element of the handle at table entry k
-                int j = role[in[2]] - 16; uint32_t k = in[4];
+            if (op == OpAccessChain && len == 5 && in[2] < bound && role[in[2]] > TP_MAX && role[in[2]] <= 2 * TP_MAX) {   // %p = &array[index]: the pool's element of the handle at table entry k
+                int j = role[in[2]] - TP_MAX - 1; uint32_t k = in[4];
                 for (int hop = 0; hop < 4 && k < bound; hop++) {   // the index before the translator's clamp: through bit-casts, then UMin with a constant
                     if (dop[k] == OpBitcast && a1[k] < bound) k = a1[k];
                     else if (dop[k] == OpExtInst && cval[k] && a1[k] < bound && a2[k] < bound && (dop[a1[k]] == OpConstant) != (dop[a2[k]] == OpConstant)) { k = dop[a1[k]] == OpConstant ? a2[k] : a1[k]; break; }
@@ -1696,8 +1696,8 @@ uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t,
                 EMIT(TP_OP(5, OpAccessChain), pimg[j], in[2], pool[j], idc);
                 i += len; continue;
             }
-            if (op == OpLoad && len == 4 && in[2] < bound && role[in[2]] >= 32) {   // %l = the element: the pool's image with the array's sampler
-                int j = role[in[2]] - 32; uint32_t im = im0 + (uint32_t)li++, sm = nb++;
+            if (op == OpLoad && len == 4 && in[2] < bound && role[in[2]] > 2 * TP_MAX) {   // %l = the element: the pool's image with the array's sampler
+                int j = role[in[2]] - 2 * TP_MAX - 1; uint32_t im = im0 + (uint32_t)li++, sm = nb++;
                 EMIT(TP_OP(4, OpLoad), timg[j], im, in[3], TP_OP(4, OpLoad), t_samp, sm, tvar[j], TP_OP(5, OpSampledImage), tsi[j], in[2], im, sm);
                 (*sites)++; i += len; continue;
             }
