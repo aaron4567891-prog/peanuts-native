@@ -54,7 +54,17 @@ HLE_FORCE("_ZN2nn5codec24ResetHardwareOpusDecoderEPNS0_23HardwareOpusDecoderType
 HLE_FORCE("_ZN2nn5codec33DecodeOpusInterleavedWithHardwareEPNS0_23HardwareOpusDecoderTypeEPmPiPsmPKvm", "hwopus service; software OpusDecoder", int, h_codec_HwOpusDecode,
           void *hw, size_t *consumed, int *samples, int16_t *out, size_t out_size, const void *in, size_t in_size) {
     int (*f)(void *, size_t *, int *, int16_t *, size_t, const void *, size_t) = opus_fn("_ZN2nn5codec21DecodeOpusInterleavedEPNS0_15OpusDecoderTypeEPmPiPsmPKvm");
-    return f(opus_soft(hw), consumed, samples, out, out_size, in, in_size);
+    int r = f(opus_soft(hw), consumed, samples, out, out_size, in, in_size);
+    {   // PEANUTS: every 2000 packets, the packets' coded bandwidth (TOC byte after the 8-byte packet header), failures and output, to tell a band-limited encode from a decode that loses the top
+        static _Atomic uint64_t bw[5], n, bad, smp; static const char *nm[5] = {"narrowband", "mediumband", "wideband", "superwideband", "fullband"};
+        if (in && in_size > 8) { unsigned c = ((const uint8_t *)in)[8] >> 3; int k = c < 12 ? c / 4 : c < 16 ? 3 + (c >= 14) : c < 20 ? 0 : c < 24 ? 2 : c < 28 ? 3 : 4; atomic_fetch_add(&bw[k], 1); }
+        if (r) atomic_fetch_add(&bad, 1); else if (samples) atomic_fetch_add(&smp, (uint64_t)*samples);
+        { static FILE *df; static int on = -1; if (on < 0) { const char *e = getenv("DM_OPUS_DUMP"); on = e && (df = fopen(e, "wb")); }   // PEANUTS: DM_OPUS_DUMP=<file>: the decoded PCM (16-bit, 2 channels assumed)
+          if (df && !r && samples && out) fwrite(out, 4, (size_t)*samples, df); }
+        if (atomic_fetch_add(&n, 1) % 2000 == 1999) LOG("codec: Opus packets %llu: %s %llu, %s %llu, %s %llu, %s %llu, %s %llu; failed %llu; %llu samples a channel out", (unsigned long long)atomic_load(&n),
+            nm[0], (unsigned long long)bw[0], nm[1], (unsigned long long)bw[1], nm[2], (unsigned long long)bw[2], nm[3], (unsigned long long)bw[3], nm[4], (unsigned long long)bw[4], (unsigned long long)bad, (unsigned long long)smp);
+    }
+    return r;
 }
 
 // nn::codec::HardwareOpusMultiStreamDecoder (Hyrule Warriors: Age of Calamity, SDK 9.6.0: its sound streams are multi-stream Opus): the same swap as HardwareOpusDecoder above.
