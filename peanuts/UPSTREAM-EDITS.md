@@ -828,3 +828,18 @@ changed. Upstream candidate: yes.
 | `peanuts/tests/test_lsfg_pacer.py` (new) | whole file | the pacer on simulated frame streams (three of its four cases fail on the old pacer) | Peanuts-owned |
 
 Not run on a phone. No shader-chain file is changed. Upstream candidate: yes (the pacer is upstream's).
+
+### Round 16, Hogwarts Legacy on the Odin 2 (2026-11-17)
+
+**One texel buffer copy per submission** ([A texel buffer copied for every binding](../docs/reference/rendering.md#a-texel-buffer-copied-for-every-binding-android)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_draw.c` | 4 | `tbc_ent` / `g_tbc` and `vka_tbuf_stats`; the copy reused in `tbuf_view`'s CPU path; `g_tbv_made` / `g_tbv_restarts` counts | `// PEANUTS:` each |
+| `dm/gfx/vk_android/vka_tex.c` | 1 | `vka_tex_gw_seq`, `vka_tex_gw_since` (inside the existing `PEANUTS begin`/`end` span) | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka.h` | 1 | their declarations | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_exec.c` | 1 | the `texel buffers per frame:` line in the replay's statistics | `// PEANUTS:` |
+
+**AudioOut stereo statistic** (diagnostic, every output's statistics line): `dm/host/hle_audio.c`, 5 hunks (`lr_*` in `aout`, the count in `pull_x`, `audio_report`, `stats_take`, `stats_log`), `// PEANUTS` each.
+
+Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the unit tests (no Linux toolchain here), Qualcomm's driver, other games. No shader-chain file is changed.

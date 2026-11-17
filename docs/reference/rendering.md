@@ -150,6 +150,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Fix:** the table is also started again once 7/8 full, each view destroyed after the submission that may use it, as at a new generation.
 - **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md): its forward lighting reads the light grid and light data through texel buffers in every lit draw (`fp_t_cb196610_105C006C`, `_105C0070`).
 
+### A texel buffer copied for every binding (Android)
+
+<!-- PEANUTS: an entry of this fork. -->
+- **Symptom:** (Android) a game that is at its frame rate elsewhere drops to a steady 13-14 fps in some scenes (Hogwarts Legacy after its first spell, during cutscenes) with the GPU at 13-17 ms: the replay's `recording` 70 ms or more a frame, `game waited for the replay worker` most of the frame, tens of thousands of minor page faults a frame in the `[longframe]` lines and the `scratch` figure of the `[vk] memory:` lines swinging by hundreds of MiB. `nxctl.sh env DM_VK_TBUF_COPY=0` brings it back at once.
+- **Cause:** a read-only texel buffer of up to 1 MiB is read through a copy of the CPU's bytes in scratch memory (`DM_VK_TBUF_COPY`, `tbuf_view` in `vka_draw.c`), and the copy was made again for every binding. Hogwarts Legacy binds its forward lighting's light grid (texel buffers of up to 960 KiB) to every lit draw: hundreds of MB of copies a frame, in freshly mapped scratch.
+- **Fix:** one copy per submission: a copy of the same range and view format made earlier in the submission being recorded is bound again, unless a GPU write recorded since overlaps the range (`vka_tex_gw_since`). The GPU runs the submission after it is recorded, so its draws read one state of the bytes on the console too. The replay's statistics line `texel buffers per frame:` counts views, copies (and their MB) and reuses.
+- **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md).
+
 ### Buffer textures read by 1D integer fetches (row wrap)
 
 - **Symptom:** `texture type mismatch: shader declares 2, texture is 9`; the slot read 0.
