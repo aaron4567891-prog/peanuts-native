@@ -843,3 +843,13 @@ Not run on a phone. No shader-chain file is changed. Upstream candidate: yes (th
 **AudioOut stereo statistic** (diagnostic, every output's statistics line): `dm/host/hle_audio.c`, 5 hunks (`lr_*` in `aout`, the count in `pull_x`, `audio_report`, `stats_take`, `stats_log`), `// PEANUTS` each.
 
 Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the unit tests (no Linux toolchain here), Qualcomm's driver, other games. No shader-chain file is changed.
+
+**NonUniform descriptor array indices in the Vulkan library** ([A descriptor array read at a per-pixel index without NonUniform](../docs/reference/shaders.md#a-descriptor-array-read-at-a-per-pixel-index-without-nonuniform-android)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/vk_android_spv.py` | 1 | `nonuniform_arrays` and its constants (one span) | `# PEANUTS begin`/`end` |
+| `dm/gfx/tools/vk_android_build.py` | 1 | the call in `finish` | `# PEANUTS:` |
+| `dm/gfx/nvn/dmsh_chain_vk.h` | 1 | `DMSH_VK_CHAIN` 55a56b14bd50 (generated) | generated header |
+| `dm/tools/tests/test_vk_android_nonuniform.py` (new) | whole file | the pass on a small module | Peanuts-owned |
+| `dm/host/hle_codec.c` | 2 | a log line of the hardware Opus decoder's rate and channels (diagnostic) | `// PEANUTS` |

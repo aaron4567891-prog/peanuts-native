@@ -1381,6 +1381,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Open:** the Metal reflection (`dmsh_build.py reflect`) has the same gap for these names; left as it is so `DMSH_CHAIN` does not move.
 - **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md).
 
+### A descriptor array read at a per-pixel index without NonUniform (Android)
+
+<!-- PEANUTS: an entry of this fork. -->
+- **Symptom:** (Android, Adreno) dark or wrongly lit blocks of 8×8 pixels, aligned to the screen's 8-pixel grid, in rows along depth edges of mid-distance rock and walls (and on characters), steady while the camera stands; foliage patches flickering black. `DM_VK_SKIP_FS` of the pass's pixel shader takes the blocks away; an image dump (`DM_VK_IMG_DUMP`) shows them already in that pass's target.
+- **Cause:** the shader picks a texture from a descriptor array by a value it computes per pixel (Hogwarts Legacy's forward lighting: the light grid cell's lights, each light's shadow map from a 32-element table of handles in a uniform buffer: `fp_t2d_cb196614_10570000` of `f80a82b5ea3cbaa6`). Vulkan takes an index without the `NonUniform` decoration to be the same in every invocation of a subgroup, and an Adreno fragment wave covers 8×8 pixels: where neighbouring pixels have different lights, the whole block read one pixel's shadow map. The translator decorates such an index only when its host answers that it indexes non-uniformly (Ryujinx `MarkNonUniform`, `QueryHostSupportsShaderNonUniformIndexing`), which `Program.cs` leaves at the default, no (Metal does not need it).
+- **Fix:** `vk_android_spv.py nonuniform_arrays` (in `vk_android_build.py finish`): every access chain into an image, sampler or sampled-image array at a non-constant index, its load and what is made of it (`OpCopyObject`, `OpImage`, `OpSampledImage`) are decorated `NonUniform`, with `ShaderNonUniform`, `SampledImageArrayNonUniformIndexing` (and the storage-image one when needed) and, before SPIR-V 1.5, `SPV_EXT_descriptor_indexing`; the replay enables the device's Vulkan 1.2 features it reports. A Vulkan chain change, so the Metal output stays as it was. Checked with the one module swapped (`DM_VK_SPV_OVERRIDE`, valid for `spirv-val --target-env vulkan1.3`): the blocks went at the cliff in the opening, Turnip Gen8 V38 on the Odin 2, at 30 fps. `test_vk_android_nonuniform.py`.
+- **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md).
+
 ### An array of handles from the driver table c2
 
 - **Symptom:** `shaders with a binding whose slot was not decoded 588`; shadow cascades read through `array<texture2d_array<float>, 32> fp_t2das_cb2_0`.
