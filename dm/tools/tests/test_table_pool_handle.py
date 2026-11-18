@@ -1,10 +1,10 @@
 """A texture handle read from a table in a storage buffer and ORed with a c[2] sampler word is read through the texture and sampler pools (BindlessElimination
-IsTablePoolHandle), using synthetic shaders only.
+GenerateBindlessAccess: a pooled read takes its handle from any source), using synthetic shaders only.
 PEANUTS: a test of this fork.
 
 Unreal Engine 4's compute shaders in Hogwarts Legacy read the fog light volumes' light-probe volumes and shadow maps so: the table of handles is a uniform block that
 compute reads through its address in c[0], a storage buffer to the translator. The read was removed and answered 0 (the note "Failed to find handle source for
-bindless access"). Needs the translator:
+bindless access") by the translator before the update to Banana Native v0.3.26, whose rule for pooled reads keeps it. Needs the translator:
   DMSH_TEST_XLATE=$PWD/dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate python3 -m unittest discover -s dm/tools/tests -p test_table_pool_handle.py -v
 No game inputs are used.
 """

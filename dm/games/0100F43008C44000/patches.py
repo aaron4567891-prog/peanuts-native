@@ -1,3 +1,4 @@
+# PEANUTS: a Peanuts Native file (Banana Native has no patches.py for this title); whole file Peanuts' own
 # Pokémon Legends: Z-A (0100F43008C44000): the rewriter's patches of this game's own builds, keyed by the NSO build ID (dm/tools/patch_nso.py, "Registered patches").
 # Patches of Nintendo SDK module builds are in dm/tools/sdk_patches.py.
 CUTS = {
@@ -7,7 +8,7 @@ CUTS = {
   # empty slot and the game crashes at the title screen: about half of the boots on PC emulators (Eden), and possible wherever the threads are not Horizon's (core
   # affinity and priorities decide the order on the Switch). The poll now also answers "not ready" while that slot is 0, so the switch waits for the menu: the order every
   # clean boot has. The function is the same 28 words: the identity call (main+0x118962c is a bare ret) and the second load of +0x110 are dropped to make room for the check.
-  # Taken from the user's IPS mod for this build (exefs 8A1C86C437394B698397A85F45CC776190DBA0F7.ips: one record at file offset 0x909a70, the text offset + the NSO's 0x100-byte header)
+  # Taken from an IPS mod for this build (exefs 8A1C86C437394B698397A85F45CC776190DBA0F7.ips: one record at file offset 0x909a70, the text offset + the NSO's 0x100-byte header)
   '8a1c86c437394b698397a85f45cc7761': [
     (0x909970,
      'fd7bbda9f50b00f9f44f02a9fd03009113c00491f40300aaf50301aae00313aa8844a194808a40f9400100b424ff2194080040f9a90240f91f0109eba1000054'

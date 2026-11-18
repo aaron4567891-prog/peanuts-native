@@ -2,12 +2,12 @@
 // (a component read through an access chain at location 0, whole loads at location 1) retyped as uint / int, checked by structure and, when spirv-val is on the PATH,
 // by validation. DM_VK_SPV_DIR=<folder of .spv vertex modules> also rewrites each of those (every vec4 input as uint) and validates it. DM_VK_GS_SPV=<a geometry module
 // that writes memory> puts its writes under a per-primitive claim (vka_spv_gs_claim, after the one-invocation subgroup rewrite) and validates it. A small culling
-// geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill). A pixel shader's half conversions are made exact for fp16 subnormals
+// geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill). PEANUTS: a pixel shader's half conversions are made exact for fp16 subnormals
 // (vka_spv_fp16_exact), and the arithmetic they emit is checked on the CPU against the compiler's _Float16 conversions
 #include "../../gfx/vk_android/vka_spvpatch.h"
 #include "../../gfx/vk_android/vka_selftest_spv.h"
 #include <dirent.h>
-#include <math.h>
+#include <math.h>   // PEANUTS: the half conversion check
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,7 +55,7 @@ static const uint32_t GS_CULL_STREAM[223] = {
     0x00000009, 0x00000023, 0x00000022, 0x0003003e, 0x00000021, 0x00000023, 0x000200dc, 0x0000000e, 0x00060041, 0x00000014, 0x00000024, 0x00000003,
     0x00000013, 0x00000011, 0x0004003d, 0x00000009, 0x00000025, 0x00000024, 0x0003003e, 0x00000021, 0x00000025, 0x000200dc, 0x0000000e, 0x000200dd,
     0x0000000e, 0x000200f9, 0x0000001d, 0x000200f8, 0x0000001d, 0x000100fd, 0x00010038};
-// glslangValidator -V --target-env vulkan1.3 of: flat in uint u (location 0); in vec2 v (location 1); out vec4 o;
+// PEANUTS begin: glslangValidator -V --target-env vulkan1.3 of: flat in uint u (location 0); in vec2 v (location 1); out vec4 o;
 // o = vec4(unpackHalf2x16(u), uintBitsToFloat(packHalf2x16(v)), 0.0)   (no bool type: the rewrite adds one)
 static const uint32_t SPV_HALF_FRAG[177] = {
     0x07230203, 0x00010600, 0x0008000b, 0x0000001c, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
@@ -77,6 +77,7 @@ static const uint32_t SPV_HALF_FRAG[177] = {
 // +-mantissa * 2^-24
 static uint32_t half_enc_sub(float x) { uint32_t b; memcpy(&b, &x, 4); return ((b >> 16) & 0x8000) | (uint32_t)rintf(fabsf(x) * 16777216.0f); }
 static float half_dec_sub(uint32_t h) { float m = (float)(h & 0x3ff) * 5.9604644775390625e-8f; return h & 0x8000 ? -m : m; }
+// PEANUTS end
 static int g_fail;
 #define CHECK(c, ...) do { if (!(c)) { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static int have_val(void) { return system("spirv-val --version >/dev/null 2>&1") == 0; }
@@ -418,7 +419,7 @@ int main(void) {
         err[0] = 1;
         CHECK(!vka_spv_gs_fill(GS_CULL_STREAM, sizeof GS_CULL_STREAM / 4, &on, err, sizeof err) && !err[0], "a geometry shader that emits to a stream is left alone: %s", err);
     }
-    {   // Half conversions exact for fp16 subnormals (vka_spv_fp16_exact): both instructions rewritten, a module without them left alone, and the arithmetic exact
+    {   // PEANUTS: half conversions exact for fp16 subnormals (vka_spv_fp16_exact): both instructions rewritten, a module without them left alone, and the arithmetic exact
         size_t hn = sizeof SPV_HALF_FRAG / 4; int sites = 0;
         uint32_t *h = vka_spv_fp16_exact(SPV_HALF_FRAG, hn, &on, &sites, err, sizeof err);
         CHECK(h && sites == 2, "half conversions: %d rewritten (2 expected): %s", sites, err);

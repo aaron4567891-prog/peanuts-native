@@ -142,14 +142,39 @@ public final class Companion {
         Display mine = game.getDisplay();
         int own = mine != null ? mine.getDisplayId() : Display.DEFAULT_DISPLAY;
         String ownName = mine != null ? mine.getName() : null;
-        Map<Integer, Display> all = new LinkedHashMap<>();
-        for (Display d : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) all.put(d.getDisplayId(), d);
-        for (Display d : dm.getDisplays()) all.put(d.getDisplayId(), d);
-        for (Display d : all.values()) {
+        for (Display d : displays(dm)) {
             if (d.getDisplayId() == own || d.getDisplayId() == Display.DEFAULT_DISPLAY || !d.isValid()) continue;
             if (ownName != null && ownName.equals(d.getName())) { Log.i(TAG, "display " + d.getDisplayId() + " \"" + d.getName() + "\" has the game display's name: not a second screen (the Odin 2's HDMI bridge)"); continue; }
             return d;
         }
         return null;
+    }
+
+    private static java.util.Collection<Display> displays(DisplayManager dm) {
+        Map<Integer, Display> all = new LinkedHashMap<>();
+        for (Display d : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) all.put(d.getDisplayId(), d);
+        for (Display d : dm.getDisplays()) all.put(d.getDisplayId(), d);
+        return all.values();
+    }
+
+    /** Whether the device has a second display now (any valid display besides the default one, read as {@link #secondDisplay}): what a title's companion settings
+     * default to while the user has not chosen (CompanionSection.secondScreen, PeanutsPrefs.installCompanion). True when the displays cannot be read: the old default */
+    public static boolean hasSecondDisplay(android.content.Context c) {
+        try {
+            DisplayManager dm = (DisplayManager) c.getSystemService(android.content.Context.DISPLAY_SERVICE);
+            if (dm == null) return true;
+            Display def = dm.getDisplay(Display.DEFAULT_DISPLAY);
+            String defName = def != null ? def.getName() : null;   // a display named as the default one is not a second screen (secondDisplay: the Odin 2's HDMI bridge)
+            for (Display d : displays(dm)) if (d.getDisplayId() != Display.DEFAULT_DISPLAY && d.isValid() && !(defName != null && defName.equals(d.getName()))) return true;
+            return false;
+        } catch (RuntimeException e) { return true; }
+    }
+
+    /** The game's launch environment: PN_COMPANION=off when the title's Second screen is Off (chosen, or the default on a device without a second display), so the
+     * host loads no companion at all (dm/peanuts/peanuts.c rt_start) instead of running one that has nowhere to show */
+    public static void env(android.content.Context c, String titleId, java.util.List<String> env) {
+        if (!CompanionSection.secondScreen(c, titleId).equals(CompanionSection.OFF)) return;
+        for (String s : env) if (s.startsWith("PN_COMPANION=")) return;
+        env.add("PN_COMPANION=off");
     }
 }

@@ -1447,7 +1447,7 @@ fail:
     return NULL;
 }
 
-// vka_spv_fp16_exact: half-precision conversions that keep fp16 subnormals on a device that flushes them. Maxwell keeps fp16 denormals unless an instruction asks for FTZ, and
+// PEANUTS begin: vka_spv_fp16_exact: half-precision conversions that keep fp16 subnormals on a device that flushes them. Maxwell keeps fp16 denormals unless an instruction asks for FTZ, and
 // the translator turns every conversion to and from half precision (F2F.F16, the operands and results of HADD2 / HMUL2 / HFMA2, half texture results) into GLSL.std.450
 // PackHalf2x16 / UnpackHalf2x16. A device that cannot preserve fp16 denormals (VkPhysicalDeviceVulkan12Properties.shaderDenormPreserveFloat16 false: Adreno 6xx / 7xx, on
 // Turnip and Qualcomm's driver) may make those conversions with the hardware's half conversion, which gives 0 for a value below 2^-14. Fire Emblem Engage's engage-attack
@@ -1549,6 +1549,7 @@ fail:
     return NULL;
 }
 #undef H_OP
+// PEANUTS end
 
 // PEANUTS begin: vka_spv_table_pool: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool.
 // The translator turns a texture picked at run time from a table of 64-bit handles in a uniform buffer (Ryujinx BindlessToArray; binding kind TEX_UBO with a count) into
