@@ -446,9 +446,9 @@ public final class EmbeddedGame {
             throw new IOException("Native preparation needs " + dev.peanuts.build.SpaceEstimate.words(internalNeed)
                     + " free internal storage for its Python/compiler tools and headroom, separate from the selected-volume caches ("
                     + dev.peanuts.build.SpaceEstimate.words(internalFree) + " free).");
-        String time = hogwarts ? "about 44 minutes in a previous device run" :
+        String time = hogwarts ? "about 4 hours 10 minutes for a fresh compile on Odin 2; other devices vary" :
                 p == null ? "time unknown for this profile" : ShaderLibs.jobMinutesText(p.shaderTotal);
-        String compiler = hogwarts ? "about 26.2 GB additional compiler storage in that run" :
+        String compiler = hogwarts ? "about 26.2 GB additional compiler storage in an earlier measurement" :
                 "roughly " + dev.peanuts.build.SpaceEstimate.words(additional) + " additional compiler storage (uncalibrated estimate)";
         String text = "Prepare: " + time + ". Keep the device charged; heat can extend this.\n"
                 + "Retained input snapshot: about " + dev.peanuts.build.SpaceEstimate.words(snapshot)
