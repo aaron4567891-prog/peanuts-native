@@ -877,3 +877,19 @@ Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; `t_android_sp
 | `docs/reference/rendering.md` | 1 section | "A texel buffer's copy bound again after its submission" | `<!-- PEANUTS -->` |
 | `docs/agents/symptoms.md` | 1 | its line (generated) | allow-listed (generated) |
 | `dm/gfx/vk_android/vka_tbuf.h`, `dm/host/tests/t_android_tbuf.c` | 1 each | `vka_tbuf_copy_live` (a kept copy is bound again only in the submission that made it) and its case | `// PEANUTS:` |
+
+**Table handles from a storage buffer read through the pools** ([A table handle read through a compute uniform pointer was removed](../docs/reference/shaders.md#a-table-handle-read-through-a-compute-uniform-pointer-was-removed)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/third_party/ryujinx/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs` | 2 | `IsTablePoolHandle` / `IsPoolSamplerHalf` (one span); its use in `GenerateBindlessAccess` | `// PEANUTS begin`/`end`, `// PEANUTS:` |
+| `dm/gfx/tools/dmsh_xlate_bin/Ryujinx.Graphics.Shader.dll` | binary | the PC translator's shader library built from this tree (.NET 10 SDK, `dotnet publish dmsh_xlate.csproj -c Release`); the other dlls are as they were | allow-listed (built file) |
+| `dm/gfx/tools/dmsh_chain.lock` | 1 line | that dll's fingerprint | allow-listed (generated) |
+| `dm/gfx/nvn/dmsh_chain.h`, `dmsh_chain_vk.h` | 1 each | `DMSH_CHAIN` 295ca0295a66, `DMSH_VK_CHAIN` c6eba7afacc0 (generated) | generated headers |
+| `dm/games/0100F7E00C70E000/vk_delta.tsv` (new) | whole file | the delta manifest of a full build of this version (`--publish-delta`; from 55a56b14bd50: 132 shaders) | allow-listed (generated) |
+| `dm/tools/tests/test_table_pool_handle.py` (new) | whole file | the handle shape through the translator | Peanuts-owned |
+| `docs/reference/shaders.md` | 1 section | the entry | `<!-- PEANUTS -->` |
+| `docs/agents/symptoms.md` | 1 | its line (generated) | allow-listed (generated) |
+| `dm/games/0100F7E00C70E000/README.md` | 4 lines | the note's Rendering items and link | Peanuts-owned profile |
+
+A shader-chain change: every game's library is of a new version (the ABI is unchanged, so an older library plays until its game is prepared again). Checked offline only: the full Hogwarts Legacy library built with the old and the new translator in a Linux container (65,045 of 65,047 shaders in both; 130 compute shaders differ, every other module and record equal; every module valid for spirv-val), the replay's pool feedback pass on the changed light-volume modules (`vka_spv_pool_fb`, valid output), `test_table_pool_handle.py` (fails on the old translator). The phone's translator library (`libdmsh_xlate.so`) must be built from this tree for the APK (`dmsh_xlate_android/build.sh lib`). Not run: a device, Metal, another game's library.

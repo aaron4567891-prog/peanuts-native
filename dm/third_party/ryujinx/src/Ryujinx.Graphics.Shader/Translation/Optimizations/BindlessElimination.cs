@@ -350,7 +350,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
 
             Operand bindlessHandle = texOp.GetSource(0);
 
-            if (!IsBindlessHandleAllowed(bindlessHandle))
+            if (!IsBindlessHandleAllowed(bindlessHandle) && !IsTablePoolHandle(bindlessHandle, new HashSet<PhiNode>(), 0, false))   // PEANUTS: a table word from a storage buffer with its sampler word (IsTablePoolHandle)
             {
                 return false;
             }
@@ -432,6 +432,79 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
 
             return IsBindlessAccessAllowed(bindlessHandle);
         }
+
+        // PEANUTS begin
+        // A handle the game keeps in a table of its own that the shader reads as a storage buffer, joined with its sampler: Unreal Engine 4's compute shaders in Hogwarts
+        // Legacy read the light-probe volumes and the shadow maps of the fog's light volumes so. The table is a uniform block past the slots compute binds directly, read
+        // through its address in c[0] (a storage buffer by the time this pass runs), and the handle is that word ORed with a word of c[2]'s separate sampler table:
+        //   BitwiseOr(Load.StorageBuffer(slot, 0, word), c[2][0x568])
+        // also as the value a subgroup shuffle gives (the four lanes of a gradient read) and through phis whose other inputs are whatever the register held on the paths
+        // where the read does not run (an address, float data, 0). IsBindlessAccessAllowed takes only the bare load, so these reads were removed and answered 0: no probe
+        // light and a black sun inside every shadow map's box, the sea mist unlit. The handle's value at run time is the handle, whatever path made it: it indexes the
+        // pools as the bare load does. A phi with a word of c[2]'s texture table among its inputs is TryTableHandle's, not this one's.
+        private const int TablePoolDepth = 8;
+
+        private static bool IsTablePoolHandle(Operand handle, HashSet<PhiNode> visited, int depth, bool joined)   // joined: under the OR with the sampler's half
+        {
+            if (depth > TablePoolDepth)
+            {
+                return false;
+            }
+
+            if (handle.AsgOp is PhiNode phi)
+            {
+                if (!visited.Add(phi))
+                {
+                    return false;
+                }
+
+                bool found = false;
+
+                for (int index = 0; index < phi.SourcesCount; index++)
+                {
+                    Operand source = phi.GetSource(index);
+
+                    if (IsTableWord(source))
+                    {
+                        return false;
+                    }
+
+                    found |= IsTablePoolHandle(source, visited, depth + 1, joined);
+                }
+
+                return found;
+            }
+
+            if (handle.AsgOp is not Operation operation)
+            {
+                return false;
+            }
+
+            switch (operation.Inst)
+            {
+                case Instruction.Load:
+                    return joined && operation.StorageKind == StorageKind.StorageBuffer;
+                case Instruction.Shuffle:
+                    return IsTablePoolHandle(operation.GetSource(0), visited, depth + 1, joined);
+                case Instruction.BitwiseOr:
+                    Operand a = operation.GetSource(0), b = operation.GetSource(1);
+
+                    if (IsPoolSamplerHalf(a) == IsPoolSamplerHalf(b))
+                    {
+                        return false;
+                    }
+
+                    return !joined && IsTablePoolHandle(IsPoolSamplerHalf(a) ? b : a, new HashSet<PhiNode>(), depth + 1, true);   // (a phi seen outside the OR counts anew inside it)
+            }
+
+            return false;
+        }
+
+        private static bool IsPoolSamplerHalf(Operand operand)   // the sampler's part of a handle: a word of c[2]'s separate sampler table, or a constant with no texture ID
+        {
+            return IsSamplerWord(operand) || (operand.Type == OperandType.Constant && operand.Value != 0 && (operand.Value & 0xfffff) == 0);
+        }
+        // PEANUTS end
 
         private static bool IsBindlessAccessAllowed(Operand bindlessHandle)
         {
