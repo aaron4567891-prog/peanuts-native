@@ -49,3 +49,11 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
 // PEANUTS: half-precision conversions (GLSL.std.450 PackHalf2x16 / UnpackHalf2x16) made exact for fp16 subnormals, for a device that flushes them (vka_spvpatch.c vka_spv_fp16_exact):
 // a malloc'd copy (*out_nw words; *sites the instructions rewritten); NULL with err empty when the module has none, NULL with the reason in err when it cannot be rewritten
 uint32_t *vka_spv_fp16_exact(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
+// PEANUTS begin: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool instead (vka_spvpatch.c vka_spv_table_pool): per table
+// its array's set 0 binding, the uniform buffer's set 0 binding and the byte offset of the table's entry 0 in it. The array's variable becomes one sampler; each read
+// loads entry k's handle from the buffer and takes its texture ID's element of the pool's sampled images (set pool_set, binding pool_binding, IDs clamped to max_id).
+// A malloc'd copy (*out_nw words; *sites the element loads rewritten); NULL with err empty when the module reads none of the arrays, NULL with the reason in err when it
+// cannot be rewritten
+typedef struct { uint32_t binding, ubo_binding, off; } vka_tabpool;
+uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t, int nt, uint32_t pool_set, uint32_t pool_binding, uint32_t max_id, size_t *out_nw, int *sites, char *err, size_t errn);
+// PEANUTS end

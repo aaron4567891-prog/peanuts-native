@@ -10,11 +10,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The in-app updater installs a newer release's APK through PackageInstaller (Updater); Android asks the player to allow it and to confirm each install -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- PEANUTS: Save sync (dev.peanuts.sync): the app's Syncthing finds the PC from LAN broadcasts (a multicast lock); its jobs need a network; Android 17 gates LAN traffic -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />   <!-- PEANUTS -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />   <!-- PEANUTS -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />   <!-- PEANUTS -->
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x402000" android:required="false" />
     <!-- allowNativeHeapPointerTagging off: the host hands malloc'd blocks to guest code, which must see untagged pointers (also turned off in nxhost_main) -->
     <!-- hasFragileUserData: the app's storage holds the saves and the packs (AppStorage); uninstalling asks whether to keep it -->
     <!-- NxApp: every process opens a .nup picked in place (PickedNup) -->
+    <!-- PEANUTS: networkSecurityConfig: Save sync talks to its own Syncthing over plain HTTP on 127.0.0.1, and nothing else may (res/xml/peanuts_save_sync_network.xml) -->
     <application
+        android:networkSecurityConfig="@xml/peanuts_save_sync_network"
         android:name=".NxApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -25,6 +31,7 @@
         android:largeHeap="true"
         android:appCategory="game"
         android:hasFragileUserData="true">
+        <service android:name="dev.peanuts.sync.PeanutsSaveSync$Job" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />   <!-- PEANUTS: Save sync's upload after a game and its periodic sync -->
         <service android:name="dev.peanuts.GameHold" android:exported="false" android:process=":game" android:foregroundServiceType="mediaPlayback" />   <!-- PEANUTS: keeps the game's process in the foreground group while the Thor's lid is closed -->
         <activity android:name="dev.peanuts.CatalogActivity" android:label="Peanuts Companions" android:exported="false" android:theme="@style/Theme.Banana" />   <!-- PEANUTS: the companion catalog (Settings › Library › Companions) -->
         <!-- PEANUTS: the adb control interface's one door (peanuts/docs/CONTROL.md). Exported, and guarded by android.permission.DUMP: Android checks it against

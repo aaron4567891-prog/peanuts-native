@@ -97,6 +97,7 @@ not edited (see table above).
 | `dm/games/0100F9F00C696000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Crash Team Racing Nitro-Fueled |
 | `dm/games/0100A0F00DA68000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Monster Sanctuary (provisional: packed on a PC, not run on a device) |
 | `dm/games/0100B63016916000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for My Time at Sandrock (provisional: packed on a PC, not run on a device) |
+| `dm/games/0100F7E00C70E000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be, once it plays: Banana Native has no profile for Hogwarts Legacy |
 | `dm/gfx/tools/shader_split.py` | **fixed this pass** (header note + 6 def-site tags covering DM_SPLIT_DIRECT/WORKER, DM_UE_DECODE) | **yes** — the on-device process-pool split and the comment-insensitive table comparison (`table_rows`) are general infra, not game-specific |
 | `dm/gfx/tools/uepak.py` | marked (`_nxaes` off-Mac AES path) | **yes** — lets the packer run without CommonCrypto/OpenSSL, general portability fix |
 | `dm/gfx/vk_android/vka_draw.c` | **fixed this pass** | **yes** — indirect quad/line-loop draws read on CPU instead of being skipped (Three Houses) |
@@ -1159,6 +1160,76 @@ version moves. Device state: see the game's note.
 | `dm/gfx/tools/shader_split.py` | 3 | `iga_entries`, `iga_member`, `iga_shaders` and their branch in `scan_file_in`: Alchemy's igArchive version 13 (`IGA\x1a`), whose files are LZMA in 0x8000-byte blocks placed by the archive's small / medium / large block tables; every file is decoded and its whole GLSLC outputs taken. The game's split went from 12 shaders (those in `main`) to 1,945. Checked on all 74,311 files of its 401 archives; the large table (a file over 0x7FFF sectors) follows the same rule and was met on no file. nxnative has an open pull request with a reader of its own (#1077), not used here. Test: `test_split_iga.py`. Upstream candidate: yes | `PEANUTS(upstream-candidate)` |
 | `dm/host/hle_audren.c`, `dm/host/tests/t_audren_layout.c`, `dm/host/tests/t_audren_work.c`, `docs/reference/audio.md` | 71 | The host drives up to 4 audio renderers, each with its own state (`ar_t`), PCM blocks, render thread and output; it drove one, and a second `OpenAudioRenderer` logged `[RED] audren: a second renderer` and was never rendered. A hand port of nxnative 18b435ac38 and a334797d12 (MIT) onto this tree's clock pacing, catch-up queue and `DM_AUDREN_WAIT`, which stay, now per renderer. One renderer behaves as before; its log lines now name the renderer (`renderer 0 …`). Tests: the two host tests, built natively with ASan and UBSan, with a case of two renderers open at once. Not run on a device. Upstream candidate: yes (Banana Native 0.3.42 does not have it) | `PEANUTS(upstream-candidate)` on each file's first hunk, `PEANUTS` on the others |
 
+### Round 20, Hogwarts Legacy on the Odin 2 (2026-11-17, on the tree of Round 17 since 2026-11-18)
+
+The profile (`dm/games/0100F7E00C70E000/`, listed under "Per-game" above) and what the game needed to boot, draw and sound right on Android.
+
+**Boot:** `dm/host/hle_offline.c`, 1 hunk: `nn::nsd::GetApplicationServerEnvironmentType` answers retail `Lp`. `// PEANUTS`.
+
+**Vulkan shader library** (both change `DMSH_VK_CHAIN`, now 81e22fa6f8da on the tree of Round 17, 55a56b14bd50 on the tree before it: a pack's library is built again; the ABI is unchanged, `TEX_UBO` is the existing kind 14):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/vk_android_build.py` | 2 | a texture handle in a game uniform buffer whose separate sampler is in c2 gets its uniform slot (TEX_UBO); the `nonuniform_arrays` call in `finish` | `# PEANUTS` each |
+| `dm/gfx/tools/vk_android_spv.py` | 1 | `nonuniform_arrays` and its constants (one span): a texture or sampler taken from a descriptor array at a computed index is decorated NonUniform | `# PEANUTS begin`/`end` |
+| `dm/gfx/nvn/dmsh_chain_vk.h` | 1 | `DMSH_VK_CHAIN` 81e22fa6f8da (generated) | generated header |
+| `dm/games/0400C3F00006E000/vk_delta.tsv` | 1 row | the version row follows `DMSH_VK_CHAIN` (the manifest only lists the one shader that does not build, and excuses it for the version it names: `test_android_shader_delta`) | allow-listed |
+| `dm/tools/tests/test_vk_android_ubo_tex.py`, `test_vk_android_nonuniform.py` (new) | whole files | each pass on a small module | Peanuts-owned |
+
+**Texel buffers in the Vulkan replay** ([rendering.md](../docs/reference/rendering.md)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_draw.c` | 8 | the view table starts again when 7/8 full; `tbc_ent` / `g_tbc`: a read-only texel buffer is copied once per submission and the copy reused in `tbuf_view`'s CPU path; `tbc_reset` forgets the copies at each submission's start (`vka_draw_sub_begin`); `vka_tbuf_stats`, `g_tbv_made` / `g_tbv_restarts` | `// PEANUTS` each |
+| `dm/gfx/vk_android/vka_tbuf.h`, `dm/host/tests/t_android_tbuf.c` | 1 each | `vka_tbuf_copy_live` (a kept copy is bound again only in the submission that made it) and its case | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tex.c` | 1 | `vka_tex_gw_seq`, `vka_tex_gw_since` (inside the existing `PEANUTS begin`/`end` span) | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka.h`, `vka_exec.c` | 1 each | their declarations; the `texel buffers per frame:` line in the replay's statistics | `// PEANUTS:` |
+
+Beside Round 17's buffer textures: these hunks are all in the texel buffer binding's own path (`tbuf_view`, which Round 17 left as it was and asks first), not in the choice of
+the image a buffer texture is read through (`tbuf_img_gpu`, `vktb_memo`: one answer a draw). `vka_tbuf.h` and `t_android_tbuf` hold both rules. A binding `tbuf_view`
+gives no view now takes `vka_tbuf_view`'s, so a full view table would read as empty only where that has none either; the restart stays.
+
+**Tables of handles read through the texture pool** ([A table of handles longer than the translator's 32-element array](../docs/reference/shaders.md#a-table-of-handles-longer-than-the-translators-32-element-array-android)); no shader-chain file is changed:
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_spvpatch.c`, `vka_spvpatch.h` | 1 each | `vka_spv_table_pool` and `vka_tabpool` (up to 16 arrays a module) | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_shader.c` | 3 | `tabpool_plan` / `tabpool_of` (one span); the rewrite in `lib_words`; the shader's records in `vka_shader_make` | `// PEANUTS begin`/`end`, `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_bind.h`, `vka_bind.c` | 1 each | `VKA_BF_TABPOOL`: such a sampler record makes the shader a pool reader | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tex.c`, `vka.h` | 1 each | `vka_bindless_tex_slots` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_TABLE_POOL` in the restart-only table | `/* PEANUTS */` |
+| `dm/host/tests/t_android_spvpatch.c` | 2 | the module and its case | `// PEANUTS begin`/`end` |
+| `docs/env_switches.tsv` | 1 row | `DM_VK_TABLE_POOL` | `[PEANUTS]` |
+
+**Table handles from a storage buffer** ([A table handle read through a compute uniform pointer was removed](../docs/reference/shaders.md#a-table-handle-read-through-a-compute-uniform-pointer-was-removed)): no source hunk. On the tree before Round 17 this was a translator rule of the fork's own (`IsTablePoolHandle`, a chain change); Round 17's translator reads a pooled texture's handle from any source, which gives the same pool reads in the game's 130 fog-lighting compute shaders (checked in a full library build), so the rule is not carried. Kept: `dm/tools/tests/test_table_pool_handle.py` (new, Peanuts-owned; the handle shape through the translator: passes on this tree's translator), the entry in `docs/reference/shaders.md` (`<!-- PEANUTS -->`), its line in the generated `docs/agents/symptoms.md`, and the game note's item.
+
+**Hardware Opus decoder** ([audio.md](../docs/reference/audio.md)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_codec.c` | 10 | the C interface decodes with the game's own libopus when a game module exports it (`DM_OPUS_SDK=1`: the sdk's); the log names the rate, channels, packet bandwidths and failure counts; `DM_OPUS_DUMP` writes each packet with its PCM | `// PEANUTS` |
+| `docs/env_switches.tsv` | 2 rows | `DM_OPUS_DUMP` (its new format), `DM_OPUS_SDK` (new) | `[PEANUTS]` |
+
+**Docs:** new sections in `docs/reference/rendering.md`, `shaders.md` and `audio.md` (`<!-- PEANUTS -->` each) and their lines in the generated `docs/agents/symptoms.md`.
+
+Checked on the Odin 2 (Turnip) and the AYN Thor with Hogwarts Legacy only, in a build that also carried other pending changes; `t_android_tbuf` and the two
+Python tests pass. Not run: Qualcomm's driver beyond a first look, other games. The tables of handles: on the Odin 2 (Turnip) only, with up to 8 arrays a
+module; 16 a module is checked off the device (a 15-array pixel shader of the game rewritten and valid by spirv-val; `t_android_spvpatch` has the one-array case).
+
+**A table's textures made at the draw** ([A table of handles longer than the translator's 32-element array](../docs/reference/shaders.md#a-table-of-handles-longer-than-the-translators-32-element-array-android), its "Also"):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_bind.h`, `vka_bind.c` | 1 each | `vka_tabpool_record` (the sampler's record keeps the table's uniform slot, offset and length) and `vka_tabpool_ids` (the texture IDs of the table's first entries, each table once) | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_shader.c` | 1 | `tabpool_of` writes its records through `vka_tabpool_record` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_draw.c` | 2 | `make_images` makes those textures (or gives one made already its pool slot) before the draw; `DM_VK_TABLE_PREMAKE` | `// PEANUTS begin`/`end`, `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_TABLE_PREMAKE` in the live table | `/* PEANUTS */` |
+| `dm/host/tests/t_android_shlib.c` | 1 | the case: two arrays over one table | `// PEANUTS:` |
+| `docs/env_switches.tsv` | 1 row | `DM_VK_TABLE_PREMAKE` | `[PEANUTS]` |
+| `docs/reference/shaders.md` | 2 lines | the entry's "Also" and its check | inside the entry (`<!-- PEANUTS -->`) |
+
+Checked on the AYN Thor (Turnip Gen8 V38) with Hogwarts Legacy only; on the tree before Round 17; on this tree `t_android_shlib` passes (clang with ASan and UBSan) and the app builds, and it has not run on a device yet. Not run: the Odin 2, Qualcomm's driver, other games. No shader-chain file is changed. The switch has its row in `docs/advanced_settings.tsv`.
+
 ### Round 21, half conversions exact for fp16 subnormals (2026-11-17)
 
 Adreno 6xx / 7xx report `shaderDenormPreserveFloat16` false on Turnip and on Qualcomm's driver, and the translator turns every half conversion into GLSL.std.450
@@ -1193,3 +1264,58 @@ threads; the cut is an IPS mod for that build, checked against its decompressed 
 
 Run: on the AYN Thor, Prepare of 2.0.0 on the phone, then the game on Qualcomm's driver 676.53 (aborts in the driver, see the note) and on Turnip (Mesa 27.0.0-devel:
 runs on into the game). Not run: repeated cold boots for the race, 2.0.2 and the base game. Upstream candidate: the cut and build row, yes; the Android section is this fork's.
+
+### Round 23, Save sync with the PC (2026-11-17)
+
+The Switch saves sync with Syncthing on the PC, as one more client of the folder Calamansi and Duet Plus share ([SAVE-SYNC.md](docs/SAVE-SYNC.md)).
+The code is Peanuts-owned (`android/app/src/main/java/dev/peanuts/sync/`, `peanuts/gradle/syncthing.gradle`); upstream files get the hooks below.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 2 | `start()` starts the game through `PeanutsSaveSync.beforeLaunch` (sync, conflicts asked, then the same `startActivity`); `onResume` calls `PeanutsSaveSync.home` | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java` | 1 | `play()`: the start, `GameReturn.remember` and `finish()` run in `beforeLaunch`'s callback | `// PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `end()` (Back, a failed start) calls `PeanutsSaveSync.gameEnded` (schedules the upload job) | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 1 | the panel's Stop calls `PeanutsSaveSync.gameEnded` before the process ends | `/* PEANUTS: */` in the line |
+| `android/app/src/main/AndroidManifest.xml` | 3 | `ACCESS_NETWORK_STATE`, `CHANGE_WIFI_MULTICAST_STATE`, `ACCESS_LOCAL_NETWORK`; `networkSecurityConfig` (cleartext to 127.0.0.1 only); the job service `dev.peanuts.sync.PeanutsSaveSync$Job` | `<!-- PEANUTS -->` |
+| `android/app/src/main/res/xml/peanuts_save_sync_network.xml` (new) | whole file | the network security config | `<!-- PEANUTS: -->` |
+| `android/app/build.gradle` | 1 | `apply from: "../../peanuts/gradle/syncthing.gradle"` (the pinned Syncthing-Fork binary into jniLibs) | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/peanuts/sync/SaveSyncJvmTest.java` (new) | whole file | run by `peanuts/tests/test_save_sync.py` | `// PEANUTS:` |
+
+No shader-chain file is changed. Upstream candidate: no (the hub folder is this fork's and its sibling apps').
+
+### Round 24, fixes carried over from Duet Plus (2026-11-17)
+
+What Duet Plus (an Eden-based Switch emulator) fixed and Peanuts has the same cause for; the full list, with the ones that do not apply and why, is
+[docs/DUETPLUS-FIXES.md](docs/DUETPLUS-FIXES.md).
+
+**MapPhysicalMemory by 256 KiB windows** ([Scattered MapPhysicalMemory pieces fill the process's memory maps](../docs/reference/memory.md#scattered-mapphysicalmemory-pieces-fill-the-processs-memory-maps-android)):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_svc.c` | 3 | `alias_window` / `alias_window_open` / `alias_window_release` (one span); the commit mprotects the window range; the unmap releases by windows | `// PEANUTS(upstream-candidate) begin`/`end`, `// PEANUTS(upstream-candidate):` |
+| `dm/host/tests/t_svc_memory.c` | 4 | `map_windows` (one span), the mprotect wrapper's last read-write range, the call in `main` | `// PEANUTS(upstream-candidate)` |
+| `docs/reference/memory.md` | 1 | the entry | `<!-- PEANUTS(upstream-candidate) begin/end -->` |
+| `docs/agents/symptoms.md` | 1 | its line (generated by `docs_symptoms.py`) | allow-listed in `upstream-unmarked.txt` (generated) |
+| `peanuts/upstream-unmarked.txt` | 1 | `docs/agents/symptoms.md` | Peanuts-owned |
+
+Checked: `t_svc_memory`'s subtests built for arm64 Android (NDK, static) and run under Linux arm64 (QEMU) with and without the change, 4 KiB and
+16 KiB host pages: the same results (`ownership` and `read_mapped_race` fail there before the change too: QEMU's signal and protection emulation), and
+`map_windows` passes with the change and fails with `DM_ALIAS_MAP_WINDOW_KB=0`. Not run: the Mac's `make memory`, a phone. No shader-chain file is
+changed. Upstream candidate: yes.
+
+**Frame generation pacing from Duet Plus 1.2.1 / 1.2.2** (the pacer is Eden's, ported to C; these are the later Duet Plus changes to it):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/lsfg/lsfg.h` | 1 | `panel_hz`, `retention`, `slowed_since` in `lsfg_pacer` | `// PEANUTS(upstream-candidate):` each |
+| `dm/gfx/vk_android/lsfg/lsfg_pacer.c` | 7 | a fixed multiplier with the refresh known: the refresh the target, the multiplier the ceiling, 0.95 retention; the probe also compared with the rate right before it; a give-back after a second slowed (one span); the rate without generation learned only at limit 0 | `// PEANUTS(upstream-candidate)` each, `begin`/`end` for the give-back |
+| `dm/gfx/vk_android/vka_framegen.c` | 1 | `F.pacer.panel_hz` from `vka_refresh_ns` (0 with `DM_VK_FG_REFRESH_CAP=0`: the multiplier as before) | `// PEANUTS(upstream-candidate):` |
+| `peanuts/tests/test_lsfg_pacer.py` (new) | whole file | the pacer on simulated frame streams (three of its four cases fail on the old pacer) | Peanuts-owned |
+
+Not run on a phone. No shader-chain file is changed. Upstream candidate: yes (the pacer is upstream's).
+
+### Round 25, Hogwarts Legacy: beside Round 20 (2026-11-17)
+
+**AudioOut stereo statistic** (diagnostic, every output's statistics line): `dm/host/hle_audio.c`, 5 hunks (`lr_*` in `aout`, the count in `pull_x`, `audio_report`, `stats_take`, `stats_log`), `// PEANUTS` each.
+
+Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the unit tests (no Linux toolchain here), Qualcomm's driver, other games. No shader-chain file is changed.

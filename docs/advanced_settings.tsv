@@ -15,6 +15,7 @@ DMSH_VK_WORKERS	developer	Packing			text			both
 DMSH_VK_XLATE_J	developer	Packing			text			both						
 DMSH_VK_ZSTD_LEVEL	developer	Packing			text			both						
 DM_AB	developer	Diagnostics			text			both						
+DM_ALIAS_MAP_WINDOW_KB	developer	Diagnostics			text			both						
 DM_ALIAS_SIZE	internal	Diagnostics			text			both						Mac or iOS only
 DM_ALIAS_WINDOWS	developer	Diagnostics			text			both						
 DM_ALLOW_OTHER_METAL	internal	Game			text			both						Mac or iOS only
@@ -290,6 +291,8 @@ DM_OOT_TEXTURE_POOL_X2	developer	Memory			text			both
 DM_OOT_WIDE_KEEP	developer	Diagnostics			text			both						
 DM_OPMODE	developer	Game			text			both						
 DM_OPTION_PATCHES	developer	Game			text			both						
+DM_OPUS_DUMP	developer	Diagnostics			text			both						
+DM_OPUS_SDK	developer	Diagnostics			text			both						
 DM_OVERLAY	developer	Game			text			both						
 DM_PACKER_COMMIT	developer	Diagnostics			text			both						
 DM_PAD_DEADZONE	developer	Input			text			both						
@@ -718,6 +721,8 @@ DM_VK_SUBGROUP_GS	developer	Graphics			text		0 (one-lane geometry subgroups) wit
 DM_VK_SUBGROUP_PIN	developer	Performance			text			both						
 DM_VK_SWAP_RB	developer	Diagnostics			text			both						
 DM_VK_SYNCLOG	developer	Diagnostics			text			both						
+DM_VK_TABLE_POOL	developer	Memory			text			both						
+DM_VK_TABLE_PREMAKE	developer	Graphics			text			both						
 DM_VK_TBUF	developer	Graphics			text			both						
 DM_VK_TBUF_COPY	developer	Graphics			text			both						
 DM_VK_TBUF_GW	developer	Graphics			text			both						

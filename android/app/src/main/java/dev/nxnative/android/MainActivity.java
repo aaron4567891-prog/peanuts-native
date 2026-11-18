@@ -547,6 +547,7 @@ public final class MainActivity extends Activity {
         Updater.resume(this);   // back from "Install unknown apps" with an update download waiting
         dev.peanuts.ui.LibrarySettings.resume(this);   // PEANUTS: back from Android's All files access page: a firmware folder picked before the access is read now (GitHub issue #42)
         ExitWatch.resume(this);
+        dev.peanuts.sync.PeanutsSaveSync.home(this);   // PEANUTS: Save sync in the background, and the conflicts it found asked about
         updateTick();   // a game that ended unexpectedly: "The game stopped unexpectedly", once (and every 2 s while a game runs and Home shows)
     }
 
@@ -1531,7 +1532,7 @@ public final class MainActivity extends Activity {
         // PEANUTS end
         dev.peanuts.ctl.Ctl.started(listId, g.gameDir, g.packDir);   // PEANUTS: a control command's Play learns that the game was started, and with which pack
         dev.peanuts.GameReturn.remember(this, listId, g.name, g.gameDir, g.packDir);   // PEANUTS: the app's icon goes back to this game while it runs (GameReturn)
-        startActivity(intent);
+        dev.peanuts.sync.PeanutsSaveSync.beforeLaunch(this, () -> startActivity(intent));   // PEANUTS: Save sync first (was startActivity(intent))
     }
 
     /** The overlay's master switch and its items (Overlay.rows); the main screen's switch follows the master switch */
