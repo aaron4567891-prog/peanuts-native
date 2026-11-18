@@ -1,15 +1,27 @@
 package dev.nxnative.android;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.function.BiConsumer;
 
 /** Entry point for a prepared game launched by the app that embeds this host. */
 public final class EmbeddedGame {
     private EmbeddedGame() {}
+
+    /** Watch while the embedding activity is resumed; failures arrive once, after the game process ends. */
+    public static void watchExits(Activity activity, BiConsumer<String, String> onFailure) {
+        java.util.Objects.requireNonNull(onFailure);
+        if (BuildConfig.NX_EMBEDDED) ExitWatch.resume(activity, onFailure);
+    }
+
+    public static void stopWatchingExits() {
+        if (BuildConfig.NX_EMBEDDED) ExitWatch.pause();
+    }
 
     public static Intent prepare(Context context, String path, String titleId, long version)
             throws IOException {
@@ -44,6 +56,7 @@ public final class EmbeddedGame {
                 .putExtra("title_id", titleId)
                 .putExtra("name", pack.name)
                 .putExtra("game", game.getPath())
+                .putExtra("duet_game_path", path)
                 .putExtra("pack", directory.getPath());
     }
 }

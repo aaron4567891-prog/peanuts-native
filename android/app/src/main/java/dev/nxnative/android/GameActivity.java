@@ -78,7 +78,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private final Handler ui = new Handler(Looper.getMainLooper());
     private PadMotion padMotion;   // a gamepad's own gyroscope and accelerometer as its player's six-axis sensor (PadMotion), the phone's own sensors stay the host's
     private volatile Rumble rumble;   // the game's vibration on the controller's or the phone's vibrator
-    private boolean input, started;
+    private boolean input, started, startFailed;
     private InputManager inputManager;
     private AudioManager audio;
     private AudioFocusRequest focus;
@@ -89,15 +89,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        String id = String.valueOf(getIntent().getStringExtra("title_id"));
+        // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
+        ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
         if (BuildConfig.NX_EMBEDDED) PickedNup.install(this);
         fitOrientation();
         setShowWhenLocked(true);
         setTurnScreenOn(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // This game's own host (libnxhost_<title ID>.so, with its profile compiled in): a game this APK has no profile for gets a sentence, not a crash
-        String id = String.valueOf(getIntent().getStringExtra("title_id"));
-        // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
-        ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
         try {
             Native.load(id);
         } catch (IllegalStateException e) {
@@ -197,6 +197,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // has no game to show: the game was stopped, and the user starts it again
         if (hostRunning) attach();
         else if (saved == null) start();
+        else if (BuildConfig.NX_EMBEDDED) finish();   // the parent's watcher owns the old process's failure notice
         else {
             String why = ExitWatch.restoredCause(this);   // what Android said about the end, told here once (the launcher does not tell it again)
             fail("The game was stopped while it was in the background (Android ended its process)." + (why != null ? " " + why : "") + " Unsaved progress is lost; start it again from the launcher.");
@@ -626,6 +627,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String gpu = "GPU: " + Readiness.gpu(f) + "\nMemory: " + f.get("ram_gib") + " GiB as Android reports it.";
         // The notice is short (what is missing, by name); Details has each item's sentence, the GPU and Copy report
         if (!fails.isEmpty()) {
+            if (BuildConfig.NX_EMBEDDED) { fail(readinessLine); return; }
             if (dev.peanuts.build.ShaderCapture.active(this)) { fail(readinessLine); return; }   // PEANUTS: report preparation failure to Build, no Play prompt
             StringBuilder m = new StringBuilder("Missing: ");
             for (Readiness.Check c : fails) m.append(c.title).append(", ");
@@ -1021,6 +1023,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * this game's host (the next Play of another game would land in it, Native.load) and the save's lock
      */
     private void fail(String why) {
+        if (BuildConfig.NX_EMBEDDED) {
+            startFailed = true;
+            ExitWatch.startFailed(why);
+            finish();
+            return;
+        }
         if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.failure(this, why); end(); return; }   // PEANUTS: Build owns preparation errors
         new AlertDialog.Builder(this).setTitle("Cannot start " + getIntent().getStringExtra("name")).setMessage(why)
                 .setPositiveButton("OK", (d, w) -> end()).setCancelable(false).show();
@@ -1063,7 +1071,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         super.onDestroy();
         if (BuildConfig.NX_EMBEDDED && isFinishing()) {
-            ExitWatch.stopped();
+            if (!startFailed) ExitWatch.stopped();
             finishProcess();
         }
     }

@@ -56,7 +56,7 @@ final class ExitNotice {
     /** Whether the record's own state says enough without Android's exit reason (a crash the app saw itself) */
     static boolean selfExplained(Map<String, String> rec) {
         String st = rec.get("state");
-        return "java".equals(st) || "native".equals(st) || "host_exit".equals(st);
+        return "java".equals(st) || "native".equals(st) || "host_exit".equals(st) || "start_failed".equals(st);
     }
 
     /** An end Android reports as for memory: its low-memory reason, or a kill whose description names the low-memory killer */
@@ -74,6 +74,10 @@ final class ExitNotice {
     static String cause(Map<String, String> rec, int reason, int status, String desc, boolean background, String logTail) {
         if (!pending(rec)) return null;
         String st = rec.get("state"), log = logTail == null ? "" : logTail;
+        if ("start_failed".equals(st)) {
+            String failure = rec.get("failure");
+            return failure == null || failure.isEmpty() ? "The game could not start." : "The game could not start: " + failure;
+        }
         boolean gpu = log.contains("GPU hang") || log.contains("VK_ERROR_DEVICE_LOST") || log.contains("device lost");
         boolean crashLine = log.contains("CRASH sig="), fatal = log.contains("FATAL ");
         boolean oomLine = log.toLowerCase(Locale.ROOT).contains("out of memory");
