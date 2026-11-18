@@ -86,13 +86,42 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private boolean requestFocus() { boolean g = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED; focusState.requested(g); return g; }
     private volatile AudioDeviceCallback route;
     private boolean routeReady;
+    private SharedSaveBinding sharedSaves;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
         ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
+        if (BuildConfig.NX_EMBEDDED && saved != null && !hostRunning) {
+            setContentView(new FrameLayout(this));
+            fail("The native game process was stopped. Start it again from the launcher.");
+            return;
+        }
+        if (BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {
+            setContentView(new FrameLayout(this));
+            new Thread(() -> {
+                try {
+                    SharedSaveBinding binding = SharedSaveBinding.attach(this, getIntent(), id);
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) { sharedSaves = binding; createGame(saved); } });
+                } catch (IOException e) { runOnUiThread(() -> { if (!isDestroyed()) fail(e.getMessage()); }); }
+            }, "native-save-admission").start();
+            return;
+        }
+        createGame(saved);
+    }
+
+    private void createGame(Bundle saved) {
+        String id = String.valueOf(getIntent().getStringExtra("title_id"));
         if (BuildConfig.NX_EMBEDDED) PickedNup.install(this);
+        if (BuildConfig.NX_EMBEDDED) {
+            try { GpuDriver.pinEmbedded(this, id, getIntent().getStringExtra("duet_gpu_driver")); }
+            catch (IOException e) {
+                setContentView(new FrameLayout(this));
+                fail(e.getMessage());
+                return;
+            }
+        }
         fitOrientation();
         setShowWhenLocked(true);
         setTurnScreenOn(true);
@@ -118,7 +147,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.addView(controls, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // The build tag: an overlay item, on by default (fpsTick follows the switches); bold, flush in the top-left corner
         tag = overlayText(Gravity.TOP | Gravity.START, 1f);
-        tag.setText(Prefs.buildTag(this));
+        tag.setText(BuildConfig.NX_EMBEDDED ? "Duet Plus · Native play" : Prefs.buildTag(this));
         tag.setTypeface(Typeface.DEFAULT_BOLD);
         tag.setVisibility(overlayOn() && Prefs.overlayItem(this, "tag") ? View.VISIBLE : View.GONE);
         root.addView(tag, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START));
@@ -197,7 +226,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // has no game to show: the game was stopped, and the user starts it again
         if (hostRunning) attach();
         else if (saved == null) start();
-        else if (BuildConfig.NX_EMBEDDED) finish();   // the parent's watcher owns the old process's failure notice
+        else if (BuildConfig.NX_EMBEDDED) fail("The native game process was stopped. Start it again from the launcher.");
         else {
             String why = ExitWatch.restoredCause(this);   // what Android said about the end, told here once (the launcher does not tell it again)
             fail("The game was stopped while it was in the background (Android ended its process)." + (why != null ? " " + why : "") + " Unsaved progress is lost; start it again from the launcher.");
@@ -290,7 +319,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String st = Native.skipStatus();
         Native.note("skipped work: notice shown (" + pct + " % of draws; driver: " + (drv == null ? "system" : drv.label()) + ")");
         TextView h = new TextView(this);
-        h.setText(SkipNotice.noMesh(st) ? SkipNotice.textNoMesh(pct) : SkipNotice.text(pct, drv == null ? null : drv.label()));
+        if (BuildConfig.NX_EMBEDDED) {
+            h.setText(SkipNotice.noMesh(st)
+                    ? "This GPU has no mesh shading, so some models are missing from the picture (" + pct + " % of draws skipped)."
+                    : "Part of the picture is not drawn on this GPU driver (" + pct + " % of draws skipped). Duet's GPU driver: "
+                            + (drv == null ? "System" : drv.label()) + ".");
+        } else h.setText(SkipNotice.noMesh(st) ? SkipNotice.textNoMesh(pct) : SkipNotice.text(pct, drv == null ? null : drv.label()));
         h.setTextColor(Color.WHITE);
         h.setTextSize(13);
         float dp = getResources().getDisplayMetrics().density;
@@ -573,6 +607,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String[] denv = Readiness.gameEnv(genv, PROTECTED);
         if (BuildConfig.NX_EMBEDDED) {
             List<String> isolated = new ArrayList<>(List.of(denv));
+            GpuDriver.embeddedEnv(this, id, isolated);
             isolated.removeIf(line -> line.startsWith("DM_VK_HOOKDIR="));
             isolated.add("DM_VK_HOOKDIR=" + EmbeddedHooks.directory(this));
             denv = isolated.toArray(new String[0]);
@@ -774,11 +809,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
             String saveId = pack.application.isEmpty() ? id : pack.application;
             File save;
-            if (BuildConfig.NX_EMBEDDED) {
-                if (!id.equals(saveId) || !id.matches("[0-9A-F]{16}")) throw new IOException("Invalid native test save title");
-                save = mkdirs(new File(getFilesDir(), "native-test-saves/" + id));
-                holdLock(save);
-                saveHow = "isolated native test save";
+            if (sharedSaves != null) {
+                save = sharedSaves.primary();
+                saveHow = "shared host save";
             } else {
                 save = dev.peanuts.build.ShaderCapture.save(this);
                 if (save == null) save = saveDir(files, game, saveId);
@@ -852,8 +885,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // DM_TEST_CRASH (a test crash, ExitWatch): the test app only
             if (!testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
             env.addAll(user);
-            if (BuildConfig.NX_EMBEDDED) env.add("DM_VK_HOOKDIR=" + EmbeddedHooks.directory(this));
             dev.peanuts.build.ShaderCapture.environment(this, env);   // PEANUTS: isolated silent capture, after user overrides
+            if (BuildConfig.NX_EMBEDDED) {
+                GpuDriver.embeddedEnv(this, id, env);
+                env.removeIf(line -> line.startsWith("DM_VK_HOOKDIR="));
+                env.add("DM_VK_HOOKDIR=" + EmbeddedHooks.directory(this));
+                if (sharedSaves != null) sharedSaves.environment(env);
+            }
             for (String k : Readiness.unknownSwitches(user, KNOWN_SWITCHES)) unknownNotes.add(Readiness.unknownLine(k, switchFrom(k, files, id), KNOWN_SWITCHES));
             boolean stretch = false;
             String testCrash = null;
@@ -908,7 +946,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             }
             if (testSave != null) Native.note("[nxlaunch] test app: DM_SAVE from env-" + id + ".txt: " + testSave);
             Native.note("frame generation: " + (Lsfg.on(this) ? "on" : "off") + "; " + Lsfg.note);
-            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
+            Native.note(gpuNote + (BuildConfig.NX_EMBEDDED ? " (provided by Duet; native driver overrides are ignored)"
+                    : " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)"));
             Native.note(Recommend.logLine(Prefs.recStates(this, id)));   // each recommended setting with its value and source (yours / recommended / default); env.txt lines come later and win
             if (resNote != null) Native.note(resNote);
             if (shapeNote != null) Native.note(shapeNote);

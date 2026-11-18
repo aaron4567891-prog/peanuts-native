@@ -197,6 +197,8 @@ final class Prefs {
     /** The recommended driver choice (Recommend.SYSTEM or an installed driver's folder) of the rows matching the phone's own driver, null for none (or none installed) */
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
+        String embedded = GpuDriver.embeddedChoice(titleId);
+        if (embedded != null) return embedded;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
         Profile p = Profile.of(titleId);
         if (p == null || p.recommend.isEmpty()) return null;
@@ -557,7 +559,9 @@ final class Prefs {
      * tree had changes. The play app adds " · official" when the release key signed the APK, else " · unofficial build" (Signer). The main screen shows it and it
      * is the first line of every game log ("[nxlaunch] build ...").
      */
-    static String buildTag(Context ctx) { return Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx)); }
+    static String buildTag(Context ctx) {
+        return BuildConfig.NX_EMBEDDED ? "Duet Plus · Native play" : Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx));
+    }
 
     private static String[] signers;
 

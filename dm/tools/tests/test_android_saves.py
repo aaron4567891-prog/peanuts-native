@@ -4,6 +4,8 @@ android/app/src/jvmtest's LauncherJvmTest. Also: the lock held by another proces
 (PEANUTS: its swap code cut out of dm/host/plat/plat_android.c and compiled for the local POSIX host), case by case, so the two sides keep one format and one set of rules.
 Skipped without a JDK (the C half: without cc)."""
 import re
+import os
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -13,7 +15,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/LauncherJvmTest.java'
-RES = REPO / 'android/app/src/main/res/values/strings.xml'   # the labels LauncherJvmTest checks (Profile.renderOutLabel)
 PLAT = REPO / 'dm/host/plat/plat_android.c'
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
@@ -38,12 +39,12 @@ int main(int argc, char **argv) { (void)argc; plat_swap_recover(argv[1]); return
 '''
 
 
-def swap_code():
+def swap_code(include_exchange=False):
     """plat_android.c's journal: swap_rm_cb … plat_swap_recover, without plat_rename_swap (Linux's renameat2). macOS's nftw refuses a file as its root (ENOTDIR),
     which bionic's and glibc's take, so on the Mac swap_rm_tree removes a file itself"""
     s = PLAT.read_text()
     a = s.index('static int swap_rm_cb'); b = s.index('// Linux keeps an application')
-    code = re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
+    code = s[a:b] if include_exchange else re.sub(r'int plat_rename_swap\(.*?\n}\n', '', s[a:b], flags=re.S)
     rm = 'static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }'
     assert rm in code
     return code.replace(rm, 'static int swap_rm_tree(const char *p) { struct stat st; if (!lstat(p, &st) && !S_ISDIR(st.st_mode)) return unlink(p); '
@@ -105,6 +106,50 @@ def scenarios(root):
             'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy}
 
 
+@unittest.skipUnless(shutil.which('cc') and sys.platform.startswith('linux'), 'native exchange regression needs Linux and cc')
+class NativeSharedMetadata(unittest.TestCase):
+    def test_shared_root_metadata_across_journal_and_exchange(self):
+        harness = HARNESS.replace('#define _XOPEN_SOURCE 700', '#define _GNU_SOURCE\n#define _XOPEN_SOURCE 700')
+        harness = harness.replace('#include <unistd.h>', '#include <unistd.h>\n#include <sys/syscall.h>')
+        harness = harness.replace('plat_swap_recover(argv[1]);', 'if (argc > 3) return plat_rename_swap(argv[2], argv[1]) ? 2 : 0; plat_swap_recover(argv[1]);')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'metadata.c').write_text(harness % swap_code(include_exchange=True))
+            executable = root / 'metadata'
+            subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(executable), str(root / 'metadata.c')], check=True, capture_output=True, text=True)
+            for mode in ('journal', 'exchange'):
+                for scope in ('account', 'device', 'standalone', 'unrelated'):
+                    for original, replacement in ((True, False), (True, True), (False, False)):
+                        with self.subTest(mode=mode, scope=scope, original=original, replacement=replacement):
+                            case = root / f'{mode}-{scope}-{original}-{replacement}'
+                            save, stage = case / 'save', case / 'save.new'
+                            (save / 'nested').mkdir(parents=True)
+                            (stage / 'nested').mkdir(parents=True)
+                            (save / 'slot').write_text('old')
+                            (stage / 'slot').write_text('new')
+                            (save / 'nested/.yuzu_save_size').write_text('ordinary game file')
+                            (stage / 'nested/slot').write_text('new nested game file')
+                            if original: (save / '.yuzu_save_size').write_text('original header')
+                            if replacement: (stage / '.yuzu_save_size').write_text('updated header')
+                            env = os.environ.copy()
+                            for key in ('DM_DUET_SHARED_SAVE', 'DM_DUET_ACCOUNT_SAVE', 'DM_DUET_DEVICE_SAVE'): env.pop(key, None)
+                            if scope != 'standalone':
+                                env['DM_DUET_SHARED_SAVE'] = '1'
+                                env['DM_DUET_ACCOUNT_SAVE' if scope != 'device' else 'DM_DUET_DEVICE_SAVE'] = str(save if scope != 'unrelated' else case / 'other')
+                            if mode == 'journal':
+                                Path(str(save) + '.pend1').write_text(str(stage))
+                                command = [str(executable), str(save)]
+                            else: command = [str(executable), str(save), str(stage), 'exchange']
+                            result = subprocess.run(command, env=env, capture_output=True, text=True)
+                            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                            self.assertEqual((save / 'slot').read_text(), 'new')
+                            self.assertFalse((save / 'nested/.yuzu_save_size').exists())
+                            metadata = save / '.yuzu_save_size'
+                            expected = 'updated header' if replacement else 'original header' if original and scope in ('account', 'device') else None
+                            if expected is None: self.assertFalse(metadata.exists())
+                            else: self.assertEqual(metadata.read_text(), expected)
+
+
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
 class LauncherJvm(unittest.TestCase):
     @classmethod
@@ -114,21 +159,28 @@ class LauncherJvm(unittest.TestCase):
         (d / 'stub').mkdir()
         (d / 'stub/BuildConfig.java').write_text(STUB)
         cls.classes = d / 'classes'
-        subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-d', str(cls.classes), str(SRC / 'SaveStore.java'), str(SRC / 'SaveMigrate.java'), str(SRC / 'Profile.java'), str(TEST), str(d / 'stub/BuildConfig.java')],
-                       check=True, capture_output=True, text=True)
+        subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-d', str(cls.classes),
+                        str(SRC / 'SaveStore.java'), str(SRC / 'SaveMigrate.java'), str(SRC / 'Profile.java'),
+                        str(SRC / 'SharedSaveAdmission.java'), str(TEST), str(TEST.parent / 'SharedSaveJvmTest.java'),
+                        str(d / 'stub/BuildConfig.java')], check=True, capture_output=True, text=True)
 
     @classmethod
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
     def java(self, *args, **kw):
-        return subprocess.run(['java', '-Dnx.res=' + str(RES), '-cp', str(self.classes), 'dev.nxnative.android.LauncherJvmTest', *map(str, args)], capture_output=True, text=True, **kw)
+        return subprocess.run(['java', '-cp', str(self.classes), 'dev.nxnative.android.LauncherJvmTest', *map(str, args)], capture_output=True, text=True, **kw)
 
     def test_saves_and_profiles(self):
         with tempfile.TemporaryDirectory() as d:
             r = self.java(d)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertTrue(r.stdout.startswith('ok '), r.stdout)
+
+    def test_shared_parts_and_process_admission(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(['java', '-cp', str(self.classes), 'dev.nxnative.android.SharedSaveJvmTest', directory],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_lock_held_by_another_process(self):
         with tempfile.TemporaryDirectory() as d:

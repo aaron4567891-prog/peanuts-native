@@ -86,8 +86,41 @@ public final class DriverZipJvmTest {
         return z;
     }
 
+    static java.util.Map<String, Object> embeddedMeta() {
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("name", "Turnip v32"); m.put("description", ""); m.put("author", "driver author");
+        m.put("vendor", "Mesa"); m.put("driverVersion", "v32");
+        m.put("libraryName", "libvulkan_freedreno.so"); m.put("minApi", 29);
+        return m;
+    }
+
+    static void refusedMeta(java.util.Map<String, Object> meta, String what) {
+        try { DriverZip.embeddedFields(meta, 35); throw new AssertionError("accepted " + what); }
+        catch (IOException e) { check(e.getMessage() != null && !e.getMessage().isEmpty(), what + ": reason"); }
+    }
+
     public static void main(String[] args) throws Exception {
         File t = new File(args[0]), root = new File(t, "gpu_drivers");
+        java.util.Map<String, Object> valid = embeddedMeta();
+        check(DriverZip.embeddedFields(valid, 29)[0].equals("Turnip v32"), "bridge accepts exact minApi and empty description");
+        for (String key : valid.keySet()) {
+            java.util.Map<String, Object> missing = embeddedMeta();
+            missing.remove(key);
+            refusedMeta(missing, "missing " + key);
+            java.util.Map<String, Object> wrong = embeddedMeta();
+            wrong.put(key, key.equals("minApi") ? "29" : 29);
+            refusedMeta(wrong, "wrong type " + key);
+        }
+        for (Object api : new Object[] {0, -1, 36, 29.5, true}) {
+            java.util.Map<String, Object> bad = embeddedMeta(); bad.put("minApi", api);
+            refusedMeta(bad, "invalid API " + api);
+        }
+        for (String lib : new String[] {"", "../driver.so", "/driver.so", "a\\driver.so", "driver.txt"}) {
+            java.util.Map<String, Object> bad = embeddedMeta(); bad.put("libraryName", lib);
+            refusedMeta(bad, "invalid library " + lib);
+        }
+        java.util.Map<String, Object> reserved = embeddedMeta(); reserved.put("name", "system");
+        refusedMeta(reserved, "reserved system name");
         // a good zip, with a folder in it (dropped) and a dot file (skipped)
         File d = install(root, zip(new String[][] {{"Turnip/meta.json", metaJson("Turnip v32", "libvulkan_freedreno.so", "v32")},
                 {"Turnip/libvulkan_freedreno.so", "v32 lib"}, {"__MACOSX/.hidden", "x"}}), "fallback");
@@ -95,6 +128,42 @@ public final class DriverZipJvmTest {
         check(read(new File(d, "libvulkan_freedreno.so")).equals("v32 lib"), "flat: the library at the folder's top");
         check(!new File(d, ".hidden").exists(), "dot files skipped");
         unchanged(root, "after the install");
+
+        check(DriverZip.directChild(root, d.getName()).equals(d.getCanonicalFile()), "bridge returns a canonical direct child");
+        for (String bad : new String[] {"", ".", "..", "../Turnip_v32", d.getAbsolutePath(), ".installing", "a/b", "a\\b", "lib.so/.."}) {
+            try { DriverZip.directChild(root, bad); throw new AssertionError("accepted folder: " + bad); }
+            catch (IOException expected) { check(true, "reject non-child ID"); }
+        }
+        check(DriverZip.library(d, "libvulkan_freedreno.so").isFile(), "library belongs to the selected folder");
+        for (String bad : new String[] {"", ".", "..", "../meta.json", "/meta.json", "a\\b", "missing.so"}) {
+            try { DriverZip.library(d, bad); throw new AssertionError("accepted library: " + bad); }
+            catch (IOException expected) { check(true, "reject escaped or missing library"); }
+        }
+        // App-owned folders can still contain a stale symlink; never hand its target to the native loader.
+        try {
+            File alias = new File(root, "alias");
+            Files.createSymbolicLink(alias.toPath(), d.getCanonicalFile().toPath());
+            try { DriverZip.directChild(root, "alias"); throw new AssertionError("accepted linked folder"); }
+            catch (IOException expected) { check(true, "reject linked folder"); }
+            Files.delete(alias.toPath());
+            File link = new File(d, "linked.so");
+            Files.createSymbolicLink(link.toPath(), new File(d, "meta.json").toPath());
+            try { DriverZip.library(d, "linked.so"); throw new AssertionError("accepted linked library"); }
+            catch (IOException expected) { check(true, "reject linked library"); }
+            Files.delete(link.toPath());
+        } catch (UnsupportedOperationException | java.nio.file.FileSystemException unavailable) {
+            // Windows without symlink privileges: the direct-child/path cases above still run.
+        }
+        try {
+            DriverZip.install(root, new ByteArrayInputStream(zip(new String[][] {
+                    {"meta.json", metaJson("Turnip v32", "libvulkan_freedreno.so", "bad")},
+                    {"libvulkan_freedreno.so", "incompatible bytes"}})), "fallback", json -> {
+                java.util.Map<String, Object> incompatible = embeddedMeta(); incompatible.put("minApi", 99);
+                return DriverZip.embeddedFields(incompatible, 35);
+            });
+            throw new AssertionError("installed incompatible same-ID package");
+        } catch (IOException expected) { check(expected.getMessage().contains("API 99"), "minApi reason reaches caller"); }
+        unchanged(root, "incompatible bridge package");
 
         String why = refused(root, nonUtf8Name(), "an entry name that is not UTF-8");
         check(why.contains("not UTF-8"), "the malformed zip (an IllegalArgumentException in the zip reader)'s reason: " + why);

@@ -59,13 +59,33 @@ public final class PackZipJvmTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if ("--lease-probe".equals(args[0])) {
+            try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(new File(args[1]).toPath(), java.nio.file.StandardOpenOption.WRITE);
+                 java.nio.channels.FileLock lock = channel.tryLock()) {
+                if (lock == null) System.exit(3);
+            }
+            return;
+        }
         File t = new File(args[0]);
         roundTrip(new File(t, "round"));
         slip(new File(t, "slip"));
         wrongTitle(new File(t, "title"));
         damaged(new File(t, "damaged"));
         swap(new File(t, "swap"));
+        durableSwap(new File(t, "durable"));
+        privateCancellation(new File(t, "control"));
+        compiledFiles(new File(t, "compiled"));
+        preJobInputs(new File(t, "prejob-input"));
         System.out.println("ok " + n);
+    }
+
+    static boolean externalIdle(File worker) throws Exception {
+        String java = new File(System.getProperty("java.home"), "bin/java").getPath();
+        Process child = new ProcessBuilder(java, "-cp", System.getProperty("java.class.path"), PackZipJvmTest.class.getName(),
+                "--lease-probe", worker.getPath()).inheritIO().start();
+        int exit = child.waitFor();
+        check(exit == 0 || exit == 3, "the independent JVM lease probe executes successfully");
+        return exit == 0;
     }
 
     static void roundTrip(File t) throws Exception {
@@ -177,5 +197,215 @@ public final class PackZipJvmTest {
         check(!new File(p.dir, "stale.bin").exists(), "the stale .partial was cleared");
         PackZip.swapIn(p.dir, target);
         check(read(new File(target, "main.patched.bin")).equals("code new") && !new File(packs, ID + ".replaced").exists(), "swapped in");
+    }
+
+    /** Losing either directory fsync must not retire the verified old pack. */
+    static void durableSwap(File t) throws Exception {
+        File packs = new File(t, "packs"), target = pack(new File(packs, ID), ID, "c0ffee", "old");
+        File part = pack(new File(packs, ID + ".generation.partial"), ID, "c0ffee", "new");
+        write(new File(part, "duet-prepared.json"), "new index");
+        PackZip.checkDurability(packs);
+        for (boolean journalGone : new boolean[] {false, true}) {
+            boolean[] sawPublication = {false};
+            String failure = error(() -> PackZip.swapIn(part, target, f -> {
+                if (!sawPublication[0] && f.equals(packs) && !part.exists()
+                        && new File(packs, ID + ".replaced").exists()
+                        && !new File(packs, ID + ".replace-pending").exists() == journalGone) {
+                    sawPublication[0] = true;
+                    throw new IOException("publication fsync failed");
+                }
+                PackZip.sync(f);
+            }));
+            check(failure != null && sawPublication[0], "both publication and journal-removal sync failures are reported");
+            check(read(new File(target, "main.patched.bin")).equals("code old"), "failed publication restores the old pack");
+            check(read(new File(part, "duet-prepared.json")).equals("new index"), "the replacement remains available to inspect");
+        }
+        check(error(() -> PackZip.swapIn(part, target, f -> { throw new IOException("sync unsupported"); })) != null,
+                "unsupported sync cannot be accepted as success");
+        check(read(new File(target, "main.patched.bin")).equals("code old"), "unsupported sync leaves the old target untouched");
+        boolean[] data = {false}, index = {false}, durableName = {false};
+        PackZip.swapIn(part, target, f -> {
+            PackZip.sync(f);
+            if (f.equals(new File(part, "main.patched.bin"))) data[0] = true;
+            if (f.equals(new File(part, "duet-prepared.json"))) index[0] = true;
+            if (f.equals(packs) && !part.exists() && new File(packs, ID + ".replaced").exists()) {
+                check(data[0] && index[0], "new data and index sync before publication");
+                check(read(new File(new File(packs, ID + ".replaced"), "main.patched.bin")).equals("code old"),
+                        "the old data survives through the new name's directory sync");
+                durableName[0] = true;
+            }
+        });
+        check(durableName[0] && read(new File(target, "duet-prepared.json")).equals("new index"), "successful publication is durable");
+        check(!new File(packs, ID + ".replaced").exists(), "only the durably published replacement retires the old pack");
+        // A crash after both renames but before the journal's durable removal must roll back.
+        File interrupted = pack(new File(packs, ID + ".interrupted.partial"), ID, "c0ffee", "interrupted");
+        write(new File(packs, ID + ".replace-pending"), interrupted.getName() + "\nreplace");
+        check(target.renameTo(new File(packs, ID + ".replaced")) && interrupted.renameTo(target), "set up interrupted replacement");
+        PackZip.recoverChecked(target);
+        check(read(new File(target, "main.patched.bin")).equals("code new"), "recovery restores the previous committed pack");
+        check(read(new File(interrupted, "main.patched.bin")).equals("code interrupted"), "recovery retains the uncommitted generation");
+        // A stopped import's staging folder may be cleaned before recovery; that must never hide the old target.
+        write(new File(packs, ID + ".replace-pending"), interrupted.getName() + "\nreplace");
+        SaveStore.deleteTree(interrupted);
+        PackZip.recoverChecked(target);
+        check(read(new File(target, "main.patched.bin")).equals("code new"), "a missing uncommitted stage cannot displace the old target");
+    }
+
+    /** Private cancellation and the actual OS lease work after the entire data volume disappears. */
+    static void privateCancellation(File t) throws Exception {
+        File volume = new File(t, "card"), privateRoot = new File(t, "private");
+        File job = new File(volume, "jobs/00000000-0000-0000-0000-000000000001/ondevice/job.json");
+        write(job, "owned job");
+        PrepareControl control = PrepareControl.owned(privateRoot, volume, job);
+        control.remember("owned job");
+        check(!control.alive() && !control.workerFile().exists(), "an idle status query never creates a worker lease");
+        try (java.nio.channels.FileChannel channel = control.workerChannel();
+             java.nio.channels.FileLock ignored = channel.lock(0, 1, false)) {
+            SaveStore.deleteTree(volume);
+            check(control.cancel(), "removing the card cannot prevent durable cancellation");
+            check(control.alive(), "cancellation cannot acknowledge a worker holding its real lease");
+            check(error(control::beginPublication) != null, "a cancelled generation cannot publish later");
+        }
+        try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(control.workerFile().toPath(),
+                     java.nio.file.StandardOpenOption.READ, java.nio.file.StandardOpenOption.WRITE);
+             java.nio.channels.FileLock ignored = channel.lock(1, 1, true)) {
+            check(control.alive(), "a compiler-only byte-one lease still prevents cancellation acknowledgement after Java stops");
+            check(control.tryIdle() == null, "maintenance cannot acquire data held only by a compiler descendant");
+        }
+        PrepareControl reopened = PrepareControl.owned(privateRoot, volume, job);
+        check(reopened.cancelled() && !reopened.alive(), "private cancellation and stopped-worker acknowledgement survive reopening");
+        check(reopened.identity().equals("owned job"), "owned identity is recoverable without any data-volume read");
+        check(error(() -> PrepareControl.owned(privateRoot, volume, new File(t, "foreign/jobs/job.json"))) != null,
+                "a foreign job cannot acquire this generation's controls");
+        check(error(() -> PrepareControl.owned(privateRoot, volume,
+                new File(volume, "jobs/00000000-0000-0000-0000-000000000001/ondevice/../../other/job.json"))) != null,
+                "a path outside the exact owned generation cannot acquire its controls");
+        PrepareControl committed = new PrepareControl(new File(t, "private/other-generation"));
+        committed.remember("another owned job");
+        File retained = pack(new File(t, "retained/" + ID), ID, "c0ffee", "kept");
+        check(!committed.artifactAllowed(), "an unpublished generation never authorizes a retained artifact");
+        committed.beginPublication();
+        check(!committed.cancel() && committed.cancelled() && committed.artifactAllowed(),
+                "late cancellation durably revokes the old result but retains admission for a new explicit launch");
+        PrepareControl later = new PrepareControl(new File(t, "private/other-generation"));
+        check(later.cancelled() && later.artifactAllowed() && read(new File(retained, "main.patched.bin")).equals("code kept"),
+                "a later explicit launch can validate the unchanged retained pack without reviving old result consent");
+        check(reopened.cancelled(), "one generation's publication cannot change another generation's cancellation");
+        try (PrepareControl.IdleLease idle = reopened.tryIdle()) {
+            check(idle != null && reopened.alive(), "maintenance holds every worker and inherited compiler lease byte");
+            check(reopened.tryIdle() == null, "a second maintenance owner cannot race deletion");
+        }
+        File queued = new File(t, "deleted-job/ondevice/job.json");
+        committed.saveJob(queued, "completed".getBytes(StandardCharsets.UTF_8));
+        SaveStore.deleteTree(queued.getParentFile().getParentFile());
+        committed.retire();
+        check(committed.cancelled() && committed.publicationStarted(), "retiring a published generation preserves its durable publication identity");
+        check(committed.retired() && !committed.artifactAllowed() && read(new File(retained, "main.patched.bin")).equals("code kept"),
+                "retirement rejects retained-artifact admission even if a crash leaves the checked pack files intact");
+        check(reopened.cancelled(), "retirement does not erase another generation's cancellation");
+        check(error(() -> committed.saveJob(queued, new byte[] {1})) != null && !queued.getParentFile().exists(),
+                "a queued service cannot recreate a retired generation after compiled-data deletion");
+    }
+
+    /** Real filesystem accounting and deletion never follow a link or remove a source/foreign tree. */
+    static void compiledFiles(File t) throws Exception {
+        File root = new File(t, "owned"), pack = new File(root, "packs/" + ID), input = new File(root, "inputs/" + ID + "/input.nup");
+        File original = new File(t, "original.nup"), foreign = new File(t, "foreign/cache");
+        File save = new File(t, "private/saves/progress"), driver = new File(t, "private/drivers/libvulkan.so");
+        write(save, "saved");
+        write(driver, "driver");
+        write(original, "original");
+        write(foreign, "foreign");
+        write(new File(pack, "code"), "12345");
+        write(input, "1234567");
+        write(new File(input.getPath() + ".json"), "{}");
+        File other = new File(root, "packs/0400C3F00006E000/code");
+        write(other, "other");
+        CompiledFiles files = new CompiledFiles(root, original.getPath());
+        files.add(pack, false);
+        files.add(input, true);
+        files.add(new File(input.getPath() + ".json"), true);
+        check(files.present() && files.bytes() == 5 && files.inputBytes() == 9, "work and retained input bytes are counted once and separately");
+        files.add(pack, false);
+        check(files.bytes() == 5, "repeated references do not double-count a prepared pack");
+        check(error(() -> files.add(foreign, false)) != null, "a foreign compiler tree is not adopted");
+        check(error(() -> files.add(save, false)) != null && error(() -> files.add(driver, false)) != null,
+                "save and installed driver paths cannot enter the engine data inventory");
+        CompiledFiles source = new CompiledFiles(root, new File(pack, "code").getPath());
+        check(error(() -> source.add(pack, false)) != null, "an original source nested in a candidate prevents deleting that tree");
+        File missing = new File(t, "absent");
+        CompiledFiles zero = new CompiledFiles(missing, original.getPath());
+        zero.add(new File(missing, "packs/" + ID), false);
+        check(!zero.present() && zero.bytes() == 0 && !missing.exists(), "displaying zero does not create storage");
+        File link = new File(pack, "foreign-link");
+        Files.createSymbolicLink(link.toPath(), foreign.toPath().toAbsolutePath());
+        check(error(() -> new CompiledFiles(root, original.getPath()).add(pack, false)) != null, "symlinked compiler contents are refused");
+        check(error(files::delete) != null && input.exists() && new File(pack, "code").exists(), "deletion preflights every tree before touching any file");
+        Files.delete(link.toPath());
+        File rootLink = new File(t, "linked-owned");
+        Files.createSymbolicLink(rootLink.toPath(), root.toPath().toAbsolutePath());
+        check(error(() -> new CompiledFiles(rootLink, original.getPath())) != null, "a symlinked engine root cannot be adopted");
+        files.delete();
+        check(!pack.exists() && !input.exists() && !new File(input.getPath() + ".json").exists(), "only selected owned artifacts are deleted");
+        check(read(original).equals("original") && read(foreign).equals("foreign") && read(other).equals("other"), "source, foreign compiler and other title survive");
+        check(read(save).equals("saved") && read(driver).equals("driver"), "saves and the installed native driver remain unchanged");
+    }
+
+    /** Source-bound ownership precedes all bytes; no compiler job is needed to account for or remove an export. */
+    static void preJobInputs(File t) throws Exception {
+        String key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        File root = new File(t, "owned"), original = new File(t, "original.nsp");
+        File input = new File(root, "inputs/" + ID + "/_-BU_nrgy23GXDr5th1SCfQ5hR20PQulmXM33xVGaOs/"
+                + "generation-00000000-0000-0000-0000-000000000001/game.nup");
+        File controlDir = new File(t, "private/native-peanuts-input-control/" + CompiledFiles.inputControlName(input));
+        PrepareControl control = new PrepareControl(controlDir);
+        write(original, "source");
+        CompiledFiles files = new CompiledFiles(root, original.getPath());
+        File[] known = files.inputFiles(input, ID, key);
+        String identity = "owned input from original.nsp, title " + ID;
+        try (PrepareControl.IdleLease lease = control.beginInput(identity)) {
+            check(!input.getParentFile().exists() && control.identity().equals(identity), "private original-source ownership is durable before creating any export bytes");
+            check(control.alive() && error(() -> control.beginInput(identity)) != null, "a live pre-job exporter excludes another producer or maintenance lease");
+            check(control.tryIdle() == null, "deletion cannot acquire the live input export lease");
+            check(!externalIdle(control.workerFile()), "same-process status and exclusion probes must not release the real OS export lease");
+            write(input, "1234567");
+            write(new File(input.getPath() + ".json"), "{}");
+            for (File file : known) files.add(file, true);
+            check(files.bytes() == 0 && files.inputBytes() == 9, "a completed export is accounted for before any compiler job exists");
+        }
+        check(externalIdle(control.workerFile()), "closing the export capability releases its OS lease to an independent process");
+        File foreign = new File(input.getParentFile(), "foreign.keep");
+        write(foreign, "foreign");
+        PrepareControl reopened = new PrepareControl(controlDir);
+        try (PrepareControl.IdleLease lease = reopened.tryIdle()) {
+            check(lease != null && !new File(root, "jobs").exists(), "a process-death/reopened pre-job export is maintainable without a compiler job");
+            reopened.retire();
+            files.delete();
+        }
+        check(!input.exists() && !new File(input.getPath() + ".json").exists() && read(foreign).equals("foreign"),
+                "registered complete input and sidecar are deleted without adopting the surrounding generation tree");
+        check(reopened.cancelled() && reopened.identity().equals(identity), "deletion preserves the source identity and durably retires pre-job ownership");
+        try (PrepareControl.IdleLease lease = reopened.beginInput(identity)) {
+            check(!reopened.cancelled(), "only fresh explicit Begin reactivates the retired input owner");
+            write(new File(input.getPath() + ".part"), "1234");
+            write(new File(input.getPath() + ".json.part"), "{}");
+        }
+        check(!reopened.alive(), "stale partial filenames do not impersonate a live exporter");
+        CompiledFiles partial = new CompiledFiles(root, original.getPath());
+        for (File file : partial.inputFiles(input, ID, key)) partial.add(file, true);
+        check(partial.inputBytes() == 6, "cancelled pre-job NUP and metadata partials have real byte accounting");
+        try (PrepareControl.IdleLease lease = reopened.tryIdle()) {
+            check(lease != null, "stale owned partials permit maintenance");
+            reopened.retire();
+            partial.delete();
+        }
+        check(!new File(input.getPath() + ".part").exists() && !new File(input.getPath() + ".json.part").exists()
+                && read(original).equals("source") && read(foreign).equals("foreign"), "cancelled partial cleanup preserves original source and arbitrary neighboring files");
+        check(error(() -> files.inputFiles(new File(root, "inputs/" + ID + "/wrong/game.nup"), ID, key)) != null,
+                "input registration refuses a different content-key directory");
+        CompiledFiles overlap = new CompiledFiles(root, new File(input.getPath() + ".part").getPath());
+        check(error(() -> overlap.inputFiles(input, ID, key)) != null, "registration protects the original even when it aliases a future partial path");
+        write(new File(input.getPath() + ".part/foreign"), "keep");
+        check(error(() -> files.inputFiles(input, ID, key)) != null, "a registered partial filename can never authorize recursive deletion of a directory");
     }
 }

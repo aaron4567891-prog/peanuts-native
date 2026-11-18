@@ -57,7 +57,7 @@ final class ExitWatch {
 
     // ---- The game's process ----
     private static volatile File recordFile, runLog, logDir;
-    private static volatile String runId, runName, runSource;
+    private static volatile String runId, runName, runSource, launchToken;
     private static volatile boolean owned;   // this process wrote the record (a screen restored into a new process did not)
 
     /** GameActivity.onCreate, first: the handler; fresh: a new run starts (not a screen created again, not one restored into a new process), so the record is new */
@@ -66,6 +66,8 @@ final class ExitWatch {
         logDir = LogProvider.dir(c);
         runId = id; runName = name;
         runSource = BuildConfig.NX_EMBEDDED ? c.getIntent().getStringExtra("duet_game_path") : null;
+        launchToken = BuildConfig.NX_EMBEDDED ? c.getIntent().getStringExtra("duet_launch_token") : null;
+        if (launchToken != null && !launchToken.matches("[0-9a-fA-F-]{36}")) launchToken = null;
         Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         if (!(prev instanceof OnCrash)) Thread.setDefaultUncaughtExceptionHandler(new OnCrash(prev));
         if (fresh && !owned) begin();
@@ -76,6 +78,7 @@ final class ExitWatch {
         try {
             Files.write(recordFile.toPath(), ("v=1\ntitle=" + runId + "\nname=" + oneLine(runName) + "\npid=" + android.os.Process.myPid() + "\nstart=" + System.currentTimeMillis()
                     + (runSource == null ? "" : "\nsource64=" + Base64.encodeToString(runSource.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP))
+                    + (launchToken == null ? "" : "\nlaunch_token=" + launchToken)
                     + "\nstate=running\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) { /* no record: no notice */ }
     }

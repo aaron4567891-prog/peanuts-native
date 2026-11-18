@@ -126,7 +126,9 @@ class OodleHost:
     def __init__(self, host, modules, env=None):
         import subprocess, tempfile
         self.err = tempfile.TemporaryFile()
-        self.p = subprocess.Popen([str(host), str(modules)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=dict(env or os.environ, DM_OODLE_SERVE='1'))
+        from split_pool import lifetime_fds
+        command = [str(host), str(modules)]
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=dict(env or os.environ, DM_OODLE_SERVE='1'), pass_fds=lifetime_fds(command))
         self.n = 0
     def __call__(self, comp, n):
         try:

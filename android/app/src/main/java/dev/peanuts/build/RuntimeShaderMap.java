@@ -46,6 +46,174 @@ public final class RuntimeShaderMap {
         return missingKeys(runtimeKeys(tools, titleId), titleId, library);
     }
 
+    /** Exact-version file applicability, shared with the on-device split checks. No capture or selected-set waiver. */
+    public static Set<String> otherVersionKeys(String map, String game, long version) {
+        Set<String> others = new HashSet<>(), keys = new HashSet<>(), applicable = new HashSet<>();
+        for (String line : game.split("\n")) {
+            String[] c = line.split("\t", 2);
+            if (c.length == 2 && c[0].trim().equals("shader_versions"))
+                for (String v : c[1].trim().split("\\s+")) if (v.matches("v[0-9]+")) others.add(v);
+        }
+        if (!others.remove("v" + version)) return keys;
+        for (String line : map.split("\n")) {
+            String[] c = line.split("\t", 6);
+            if (c.length <= 4 || !c[0].endsWith(".bin")) continue;
+            boolean other = false;
+            for (String v : others) {
+                int at = c[4].indexOf("@" + v), end = at + v.length() + 1;
+                if (c[4].startsWith("/" + v + "/") || at >= 0 && (end >= c[4].length() || !Character.isDigit(c[4].charAt(end)))) {
+                    other = true; break;
+                }
+            }
+            if (other) keys.add(c[3]); else applicable.add(c[3]);
+        }
+        keys.removeAll(applicable);
+        return keys;
+    }
+
+    public static final class Coverage {
+        public final int total, present;
+        public final java.util.List<String> approvedOmissions;
+        private Coverage(int total, java.util.List<String> omissions) {
+            this.total = total;
+            this.present = total - omissions.size();
+            this.approvedOmissions = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(omissions));
+        }
+        public String text() {
+            return present + "/" + total + " native shaders"
+                    + (approvedOmissions.isEmpty() ? " (complete)" : " with " + approvedOmissions.size() + " known exceptions: " + String.join(", ", approvedOmissions));
+        }
+    }
+
+    /** Validate required shaders for the selected registered build; only the reviewed Hogwarts pair may fail translation. */
+    public static Coverage coverage(InputStream tools, String titleId, long version, File library) throws IOException {
+        String root = "dm/games/" + titleId + "/";
+        java.util.Map<String, String> tables = new java.util.HashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(tools)) {
+            for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+                if (!e.getName().startsWith(root)) continue;
+                String name = e.getName().substring(root.length());
+                if (!name.equals("shader_map.tsv") && !name.equals("game.tsv") && !name.equals("shader_optional.tsv") && !name.equals("vk_delta.tsv")) continue;
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                for (int n; (n = zip.read(buffer)) != -1; ) out.write(buffer, 0, n);
+                if (tables.put(name, new String(out.toByteArray(), StandardCharsets.UTF_8)) != null)
+                    throw new IOException("Duplicate shader profile table: " + name);
+            }
+        }
+        String map = tables.get("shader_map.tsv"), game = tables.get("game.tsv");
+        if (map == null || game == null) throw new IOException("The exact-version shader profile is missing for " + titleId + ".");
+        boolean registered = false;
+        for (String line : game.split("\n")) {
+            String[] c = line.trim().split("\t");
+            if (c.length >= 4 && c[0].equals("build") && c[1].equals("v" + version)) registered = true;
+        }
+        if (!registered) throw new IOException("The selected shader version is not registered: " + version);
+        Set<String> mayLack = otherVersionKeys(map, game, version);
+        for (String line : tables.getOrDefault("shader_optional.tsv", "").split("\n"))
+            if (!line.isEmpty() && !line.startsWith("#")) mayLack.add(line.split("\t", 2)[0]);
+        Set<Long> keys = new HashSet<>();
+        for (String line : map.split("\n")) {
+            String[] c = line.split("\t");
+            if (c.length < 5 || !c[0].endsWith(".bin")) continue;
+            if (!c[3].matches("[0-9a-f]{16}")) throw new IOException("Invalid shader profile key: " + c[3]);
+            if (!mayLack.contains(c[3])) keys.add(Long.parseUnsignedLong(c[3], 16));
+        }
+        if (keys.isEmpty()) throw new IOException("The selected shader profile has no required keys.");
+        Set<String> approved = new HashSet<>();
+        if (titleId.equals("0100F7E00C70E000") && version == 327680) {
+            approved.add("6d69c07dd8606f7e"); approved.add("d30cc1c32b57b33f");
+            java.util.Map<String, String> identity = new java.util.HashMap<>();
+            for (String line : game.split("\n")) {
+                String[] c = line.trim().split("\t");
+                if (c.length < 4 || !c[0].equals("build") || !c[1].equals("v327680")) continue;
+                for (int i = 3; i < c.length; i++) {
+                    String[] pair = c[i].split("=", 2);
+                    if (pair.length == 2) identity.put(pair[0], pair[1]);
+                }
+            }
+            if (identity.size() != 3 || !"0c00fc37b0610fbdb2cf73aed0cc73e7".equals(identity.get("main"))
+                    || !"d0c48eef6dc2f1e7ac8b8dd5b5b03a60".equals(identity.get("subsdk0"))
+                    || !"1ea0b9fe6cd6867b18e374a5d53d7950".equals(identity.get("sdk")))
+                throw new IOException("The approved Hogwarts 1.0.5 module profile changed.");
+            Set<String> declared = new HashSet<>(), manifestKeys = new HashSet<>();
+            for (String line : tables.getOrDefault("vk_delta.tsv", "").split("\n")) {
+                String[] c = line.trim().split("\t");
+                if (c.length != 2 || !c[0].matches("[0-9a-f]{16}")) continue;
+                if (!manifestKeys.add(c[0])) throw new IOException("Duplicate Hogwarts manifest key.");
+                if (c[1].equals("-")) declared.add(c[0]);
+            }
+            Set<String> expected = new HashSet<>();
+            for (long key : keys) expected.add(String.format(java.util.Locale.ROOT, "%016x", key));
+            if (keys.size() != 65047 || !mayLack.isEmpty() || !expected.containsAll(approved)
+                    || !declared.equals(approved) || !manifestKeys.equals(expected))
+                throw new IOException("The approved Hogwarts 1.0.5 shader exception contract changed.");
+        }
+        int total = keys.size();
+        missingCompleteKeys(keys, titleId, library);
+        java.util.List<String> omissions = new java.util.ArrayList<>();
+        for (long key : keys) omissions.add(String.format(java.util.Locale.ROOT, "%016x", key));
+        java.util.Collections.sort(omissions);
+        if (!approved.containsAll(omissions))
+            throw new IOException("Native shader coverage is incomplete: " + omissions.size() + " required IDs missing: "
+                    + omissions.subList(0, Math.min(32, omissions.size())) + " (at most 32 shown).");
+        return new Coverage(total, omissions);
+    }
+
+    private static long u32(RandomAccessFile f) throws IOException { return Integer.toUnsignedLong(Integer.reverseBytes(f.readInt())); }
+
+    private static void range(long off, long count, long stride, long size) throws IOException {
+        if (off < 128 || off > size || count > (size - off) / stride)
+            throw new IOException("The shader library contains an incomplete table or blob.");
+    }
+
+    /** dmsh_abi_vk.h: validate every entry's modules, bindings and c1 ranges, not just a nonzero module-count byte. */
+    private static void missingCompleteKeys(Set<Long> keys, String titleId, File library) throws IOException {
+        try (RandomAccessFile f = new RandomAccessFile(library, "r")) {
+            if (f.length() < 128 || u32(f) != 0x4B56534DL || u32(f) != 1)
+                throw new IOException("Invalid native shader library header.");
+            byte[] game = new byte[16]; f.seek(40); f.readFully(game);
+            if (!titleId.equals(new String(game, StandardCharsets.US_ASCII))) throw new IOException("The shader library belongs to another game.");
+            f.seek(72);
+            long ec = u32(f), eo = u32(f), bc = u32(f), bo = u32(f), mc = u32(f), mo = u32(f);
+            long blob = Long.reverseBytes(f.readLong()), bytes = Long.reverseBytes(f.readLong());
+            range(eo, ec, 64, f.length()); range(bo, bc, 24, f.length()); range(mo, mc, 16, f.length());
+            if (bytes < 0) throw new IOException("Invalid shader blob size.");
+            range(blob, bytes, 1, f.length());
+            if (eo + ec * 64 > bo || bo + bc * 24 > mo || mo + mc * 16 > blob)
+                throw new IOException("Overlapping shader library tables.");
+            long previous = 0;
+            for (long i = 0; i < ec; i++) {
+                long entry = eo + i * 64;
+                f.seek(entry); long key = Long.reverseBytes(f.readLong());
+                if (i > 0 && Long.compareUnsigned(previous, key) >= 0) throw new IOException("Unsorted or duplicate shader library keys.");
+                previous = key;
+                f.seek(entry + 17); int n = f.readUnsignedByte();
+                f.seek(entry + 20); long first = u32(f), bind = u32(f);
+                int bindings = Short.toUnsignedInt(Short.reverseBytes(f.readShort()));
+                f.seek(entry + 44); long c1 = u32(f), len = u32(f);
+                f.seek(entry + 56); c1 |= u32(f) << 32;
+                if (n == 0 || first > mc || n > mc - first || bind > bc || bindings > bc - bind || c1 < 0 || c1 > bytes || len > bytes - c1)
+                    throw new IOException("Invalid or zero-module shader entry: " + String.format(java.util.Locale.ROOT, "%016x", key));
+                int variants = 0;
+                for (int m = 0; m < n; m++) {
+                    f.seek(mo + (first + m) * 16);
+                    long off = u32(f), size = u32(f), stored = u32(f);
+                    int variant = f.readUnsignedByte(), codec = f.readUnsignedByte();
+                    off |= (long) Short.toUnsignedInt(Short.reverseBytes(f.readShort())) << 32;
+                    if (size < 20 || size % 4 != 0 || stored < 4 || off > bytes || stored > bytes - off
+                            || codec > 1 || codec == 0 && stored != size || m == 0 && variant != 0 || variant > 4 || (variants & (1 << variant)) != 0)
+                        throw new IOException("Invalid or truncated shader module.");
+                    variants |= 1 << variant;
+                    f.seek(blob + off);
+                    if (u32(f) != (codec == 0 ? 0x07230203L : 0xFD2FB528L))
+                        throw new IOException("Invalid shader module payload.");
+                }
+                keys.remove(key);
+            }
+        }
+    }
+
     /** A first build may lack only boot-generated outputs; every file-based key must still be present. Null preserves normal failure handling. */
     public static java.util.List<String> missingRuntime(File profile, File found) throws IOException {
         Set<String> expected = new HashSet<>(), runtime = new HashSet<>(), have = new HashSet<>();

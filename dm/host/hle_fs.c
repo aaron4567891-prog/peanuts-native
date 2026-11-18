@@ -17,6 +17,7 @@
 #include "nup_image.h"
 #include "../peanuts/peanuts_nsp.h"   // PEANUTS: DM_ROMFS=nsp:<dump>[|<dump>]: the RomFS read straight from the player's dumps (an image whose file entries have IMG_ENT_NSP)
 #include "save_sync.h"
+#include "shared_save.h"
 
 // Every take-over in this file runs on the big host stack (hle_bigstack.c): path buffers are sized by PATH_MAX and one file open takes 6-7 KB of stack, while a game's save thread can have as little as 8 KB (Super Mario 3D World + Bowser's Fury)
 #undef HLE_FORCE
@@ -695,6 +696,7 @@ HLE_FORCE("_ZN2nn2fs18DeleteCacheStorageEi", "fsp-srv; cache storage → deletes
 HLE_FORCE("_ZN2nn2fs17MountCacheStorageEPKc", "fsp-srv; cache storage 0 → host directory (SDK 11 one-argument form, Monster Hunter Rise)", Result, h_fs_MountCache0, const char *name) { return h_fs_MountCache(name, 0); }
 // Save data size (Monster Hunter Rise, SDK 11): the save directory has no size of its own, so it reports 256 MB of data and journal, more than a game asks for; extending succeeds without doing anything
 HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save data size: 256 MB data + 256 MB journal", Result, h_fs_SaveSize, int64_t *size, int64_t *journal, const void *uid) {
+    if (dm_shared_save()) { char dir[1024]; if (dm_shared_account_dir(uid, dir, sizeof dir) < 0) return RES_TARGET_NOT_FOUND; }
     (void)uid; if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
 }
 // The largest save data the game may extend to (Octopath Traveler 0, SDK 19: Unreal's save system asks before its first save, about 13 minutes in; the SDK's version read the fsp-srv
@@ -709,6 +711,7 @@ HLE_FORCE("_ZN2nn2fs16GetFreeSpaceSizeEPlPKc", "fsp-srv; free space of a mount: 
     (void)path; if (out) *out = 256 << 20; return RES_OK;
 }
 HLE_FORCE("_ZN2nn2fs14ExtendSaveDataERKNS_7account3UidEll", "fsp-srv; extend save data: the host directory has no size limit", Result, h_fs_ExtendSave, const void *uid, int64_t size, int64_t journal) {
+    if (dm_shared_save()) { char dir[1024]; if (dm_shared_account_dir(uid, dir, sizeof dir) < 0) return RES_TARGET_NOT_FOUND; }
     (void)uid; LOG("fs extend save data to %lld bytes (journal %lld): nothing to do", (long long)size, (long long)journal); return RES_OK;
 }
 // Each user's save directory (hle_account.c dm_account_save_dir): the first user's (the fixed Uid every earlier run had) is DM_SAVE, so its save stays where it was; another
@@ -723,12 +726,17 @@ static int user_save_dir(const void *uid, char *dd, size_t cap) {
     return dm_account_save_dir(uid, b, dd, cap);
 }
 static int user_save_exists(const void *uid) {   // the first user's save exists from the game's point of view (made at mount, as before); another user's once EnsureSaveData made it
-    char dd[1024]; if (user_save_dir(uid, dd, sizeof dd)) return 1;
+    char dd[1024]; int kind = user_save_dir(uid, dd, sizeof dd);
+    if (kind < 0) return 0;
+    if (kind && !dm_shared_save()) return 1;
     struct stat st; return stat(dd, &st) == 0 && S_ISDIR(st.st_mode);
 }
 HLE_FORCE("_ZN2nn2fs14EnsureSaveDataERKNS_7account3UidE", "fsp-srv; the user's save directory (the first user's is made at mount time)", Result, h_fs_EnsureSave, const void *uid) {
     char dd[1024];
-    if (!user_save_dir(uid, dd, sizeof dd) && mkdir(dd, 0755) == 0) LOG("fs save data of another user made: %s", dd);
+    int kind = user_save_dir(uid, dd, sizeof dd);
+    if (kind < 0) return RES_TARGET_NOT_FOUND;
+    if (dm_shared_save()) { struct stat st; return stat(dd, &st) == 0 && S_ISDIR(st.st_mode) ? RES_OK : RES_TARGET_NOT_FOUND; }
+    if (!kind && mkdir(dd, 0755) == 0) LOG("fs save data of another user made: %s", dd);
     return RES_OK;
 }
 // Another application's save data (Tears of the Kingdom asks by application ID and would mount it read-only): the host keeps only this game's own saves, one per user
@@ -743,7 +751,10 @@ HLE_FORCE("_ZN2nn2fs21MountSaveDataReadOnlyEPKcNS_13ApplicationIdERKNS_7account3
 HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data → the user's host directory (DM_SAVE for the first user)", Result, h_fs_MountSave, const char *name, const void *uid) { dm_thread_service_request();
     // No default directory: silently landing on a directory with no characters distorts the "character select" measurement (this once caused a misjudgment). Runs always use a fresh copy of save_ref
     char dd[1024];
-    if (user_save_dir(uid, dd, sizeof dd))
+    int kind = user_save_dir(uid, dd, sizeof dd);
+    if (kind < 0) return RES_TARGET_NOT_FOUND;
+    if (dm_shared_save()) { struct stat st; if (stat(dd, &st) || !S_ISDIR(st.st_mode)) return RES_TARGET_NOT_FOUND; }
+    if (kind)
         save_sync_mount(dd, DM_GAME_ID);   // DM_SAVE_SYNC: the cloud's save comes in before the work directory is cloned from the committed one (save_sync.h)
     else { static int once; if (!once++) LOG("fs save data of another user: %s (save sync, DM_SAVE_SYNC, covers the first user's save only)", dd); }
     return mount_ex(name, dd, 0, 1, 0);
@@ -754,6 +765,12 @@ HLE_FORCE("_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE", "fsp-srv; save data 
 // UserSave (account, main+0x8b0c84), and at boot its save manager deletes CommonSave:/userdata.dat (main+0x8b1910, through its file device's DeleteFile); in one shared directory that
 // was UserSave's own userdata.dat, so every boot started a new save. Decided by main's imports: of the games on hand only this one imports both, and ACNH's islands stay where they are
 HLE_FORCE("_ZN2nn2fs19MountDeviceSaveDataEPKc", "fsp-srv; device save data → the host save directory (one player, as the account save), or a save of its own when main mounts account save data too", Result, h_fs_MountDeviceSave, const char *name) { dm_thread_service_request();
+    if (dm_shared_save()) {
+        char explicit_dir[1024];
+        if (dm_shared_device_dir(explicit_dir, sizeof explicit_dir) < 0) return RES_TARGET_NOT_FOUND;
+        struct stat st; if (stat(explicit_dir, &st) || !S_ISDIR(st.st_mode)) return RES_TARGET_NOT_FOUND;
+        return mount_ex(name, explicit_dir, 0, 1, 0);
+    }
     if (!dm_game_imports("_ZN2nn2fs13MountSaveData")) return h_fs_MountSave(name, NULL);
     const char *d = getenv("DM_SAVE");
     if (!d) die("DM_SAVE is not set: point it at a writable copy of a save directory");
@@ -762,8 +779,15 @@ HLE_FORCE("_ZN2nn2fs19MountDeviceSaveDataEPKc", "fsp-srv; device save data → t
     strlcat(dd, "_device", sizeof dd);
     return mount_ex(name, dd, 0, 1, 0);
 }
-HLE_FORCE("_ZN2nn2fs21GetDeviceSaveDataSizeEPlS1_", "fsp-srv; device save data size: 256 MB data + 256 MB journal", Result, h_fs_DeviceSaveSize, int64_t *size, int64_t *journal) { return h_fs_SaveSize(size, journal, NULL); }
-HLE_FORCE("_ZN2nn2fs20ExtendDeviceSaveDataEll", "fsp-srv; extend device save data: the host directory has no size limit", Result, h_fs_ExtendDeviceSave, int64_t size, int64_t journal) { return h_fs_ExtendSave(NULL, size, journal); }
+HLE_FORCE("_ZN2nn2fs21GetDeviceSaveDataSizeEPlS1_", "fsp-srv; device save size", Result, h_fs_DeviceSaveSize, int64_t *size, int64_t *journal) {
+    if (dm_shared_save()) { char dir[1024]; if (dm_shared_device_dir(dir, sizeof dir) < 0) return RES_TARGET_NOT_FOUND;
+        if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK; }
+    return h_fs_SaveSize(size, journal, NULL);
+}
+HLE_FORCE("_ZN2nn2fs20ExtendDeviceSaveDataEll", "fsp-srv; extend device save data", Result, h_fs_ExtendDeviceSave, int64_t size, int64_t journal) {
+    if (dm_shared_save()) { char dir[1024]; return dm_shared_device_dir(dir, sizeof dir) < 0 ? RES_TARGET_NOT_FOUND : RES_OK; }
+    return h_fs_ExtendSave(NULL, size, journal);
+}
 // The restore flag marks save data the system restored from a backup (cloud save data backup), which a game may check once and then clear with the commit option below; the host never restores
 HLE_FORCE("_ZN2nn2fs22GetSaveDataRestoreFlagEPbPKc", "fsp-srv; save data restored from a backup: never", Result, h_fs_RestoreFlag, uint8_t *out, const char *name) { (void)name; *out = 0; return RES_OK; }
 static _Atomic uint64_t g_save_commits;   // number of successful commits (used by the front end when going to background to wait for "the game's current save has been committed")

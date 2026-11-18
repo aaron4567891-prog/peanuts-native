@@ -341,18 +341,10 @@ final class ShaderLibs {
 
     /** The keys of the profile's map whose source is tagged with a listed version other than the dump's: shaders only those versions have */
     static Set<String> otherVersionKeys(File profile, long version) throws IOException {
-        Set<String> keys = new HashSet<>();
-        List<String> others = otherVersions(profile, version);
-        if (others.isEmpty()) return keys;
-        for (String l : Files.readAllLines(new File(profile, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)) {
-            String[] c = l.split("\t", 6);
-            if (c.length <= 4 || !c[0].endsWith(".bin")) continue;
-            for (String v : others) {
-                int at = c[4].indexOf("@" + v), end = at + v.length() + 1;
-                if (c[4].startsWith("/" + v + "/") || at >= 0 && (end >= c[4].length() || !Character.isDigit(c[4].charAt(end)))) { keys.add(c[3]); break; }
-            }
-        }
-        return keys;
+        if (otherVersions(profile, version).isEmpty()) return new HashSet<>();
+        return dev.peanuts.build.RuntimeShaderMap.otherVersionKeys(
+                new String(Files.readAllBytes(new File(profile, "shader_map.tsv").toPath()), StandardCharsets.UTF_8),
+                new String(Files.readAllBytes(new File(profile, "game.tsv").toPath()), StandardCharsets.UTF_8), version);
     }
 
     /** The one line for the log when a dump lacks only what other listed versions have (PackService), as scripts/pack_android.py prints it */

@@ -44,6 +44,7 @@ final class Job {
 
     final File file;
     private JSONObject o;
+    private PrepareControl control;
 
     private Job(File file, JSONObject o) {
         this.file = file;
@@ -159,6 +160,10 @@ final class Job {
     synchronized void save() throws IOException {
         try {
             o.put("updated", System.currentTimeMillis());
+            if (embedded() && control != null) {
+                control.saveJob(file, o.toString(1).getBytes(StandardCharsets.UTF_8));
+                return;
+            }
         } catch (JSONException e) {
             throw new IOException(e);
         }
@@ -188,7 +193,40 @@ final class Job {
     synchronized File work() { return new File(o.optString("work")); }
     synchronized File pack() { return new File(o.optString("pack")); }
     /** The folder of shader libraries (v-<V>/) the pack step copies from: the job's own build (ondevice/lib), or the pack's shaders/ when only the code is redone */
-    synchronized File shaderCache() { String s = o.optString("shader_cache", ""); return s.isEmpty() ? new File(dir(), "lib") : new File(s); }
+    synchronized File shaderCache() {
+        if (embedded()) {
+            try { validateEmbeddedCaches(); }
+            catch (IOException e) { throw new IllegalStateException(e.getMessage(), e); }
+            return new File(dir(), "lib");
+        }
+        String s = o.optString("shader_cache", "");
+        return s.isEmpty() ? new File(dir(), "lib") : new File(s);
+    }
+
+    /** Embedded caches are derived from the checked generation, never adopted from persisted standalone metadata. */
+    synchronized void validateEmbeddedCaches() throws IOException {
+        if (embedded() && !o.optString("shader_cache", "").isEmpty())
+            throw new IOException("This native job refers to an adopted shader cache. Prepare a new generation; existing caches have not been moved or deleted.");
+    }
+
+    /** Embedded jobs never adopt a live pack or remember a relaxed standalone build. */
+    synchronized boolean embedded() { return o.optJSONObject("embedded") != null; }
+
+    synchronized JSONObject embeddedInfo() throws IOException {
+        try { return new JSONObject(o.getJSONObject("embedded").toString()); }
+        catch (JSONException e) { throw new IOException("The native preparation identity is missing.", e); }
+    }
+
+    synchronized void embeddedInfo(JSONObject info) throws JSONException {
+        o.put("embedded", info).put("try_anyway", false);
+    }
+
+    synchronized void control(PrepareControl value) { control = value; }
+
+    synchronized PrepareControl control() {
+        if (control == null) throw new IllegalStateException("The owned native job control has not been opened.");
+        return control;
+    }
 
     /** A folder the job may call its own (and so offer to delete): one that does not exist yet, or is empty, when the job is made */
     static boolean isNew(File dir) {
@@ -626,27 +664,27 @@ final class Job {
     }
 
     /**
-     * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done. In the app's
-     * own storage, not beside the job on shared storage: no other app can put files there for the split to read, and its syncs do not go through FUSE.
-     * One folder a game; the files carry a digest of their inputs, so another job of the same game starts it over.
+     * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done.
+     * Standalone retains its internal per-title cache; embedded jobs keep every bulk output in their checked selected-volume generation.
      */
     synchronized File splitScan(Context c) {
-        return new File(c.getNoBackupFilesDir(), "split.scan/" + titleId());
+        return embedded() ? new File(dir(), "split.scan") : new File(c.getNoBackupFilesDir(), "split.scan/" + titleId());
     }
 
     /** PEANUTS: an Unreal game's decoded shader code archives (shader_split.py DM_UE_DECODE, ue_ondevice.py), in the app's own storage: the decode swaps its folder in by renaming */
     synchronized File ueShaders(Context c) {
-        return new File(c.getNoBackupFilesDir(), "ue/" + titleId());
+        return embedded() ? new File(dir(), "ue") : new File(c.getNoBackupFilesDir(), "ue/" + titleId());
     }
 
-    /** The shaders step's results (Outputs.results): in the app's own storage, one folder a game */
+    /** Embedded results never consult standalone's internal or legacy per-title cache. */
     synchronized File results(Context c) {
-        return Outputs.results(dir(), c.getNoBackupFilesDir(), titleId());
+        return embedded() ? new File(dir(), "xlate") : Outputs.results(dir(), c.getNoBackupFilesDir(), titleId());
     }
 
     /** Deletes the shaders step's results, wherever results() kept them */
     synchronized void deleteResults(Context c) {
-        for (File f : Outputs.resultFolders(dir(), c.getNoBackupFilesDir(), titleId())) deleteTree(f);
+        if (embedded()) deleteTree(new File(dir(), "xlate"));
+        else for (File f : Outputs.resultFolders(dir(), c.getNoBackupFilesDir(), titleId())) deleteTree(f);
     }
 
     /** Deletes a folder of the job's own outputs: ondevice/ paths, and the pack the job made itself (Ondevice's Manage, asked first; never the dump or the saves) */

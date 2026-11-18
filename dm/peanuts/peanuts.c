@@ -820,7 +820,7 @@ static void rt_start(void) {
       if (L && dm_account_start_save_dir) {
           char base[1024]; while (L > 1 && c.save_dir[L - 1] == '/') L--;
           if (L < sizeof base) { memcpy(base, c.save_dir, L); base[L] = 0;
-              if (!dm_account_start_save_dir(base, sd, sizeof sd)) { LOG("[peanuts] companion: the save folder is the starting user's, %s", sd); c.save_dir = sd; } } } }
+              if (dm_account_start_save_dir(base, sd, sizeof sd) >= 0) { LOG("[peanuts] companion: the save folder is the starting user's, %s", sd); c.save_dir = sd; } } } }
     c.memory.read = rt_mem_read; c.memory.write = rt_mem_write; c.memory.pointer_at = rt_mem_pointer; c.memory.heap_range = rt_heap_range;
     c.pad.set_button = rt_pad_button; c.pad.set_stick = rt_pad_stick; c.pad.read = rt_pad_read;
     c.ui.publish_ui = rt_ui_publish; c.ui.publish_ui_partial = rt_ui_publish_partial;

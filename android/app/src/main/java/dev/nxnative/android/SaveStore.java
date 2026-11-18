@@ -522,8 +522,52 @@ final class SaveStore {
         }
     }
 
+    /** Explicit canonical parts only; never infer a device sibling or seed an empty save. */
+    static void recoverShared(String accountPath, String devicePath) throws IOException {
+        List<File> explicit = new ArrayList<>();
+        for (String path : new String[] {accountPath, devicePath}) {
+            if (path == null) continue;
+            File part = new File(path);
+            if (!part.isAbsolute() || !part.getCanonicalPath().equals(path))
+                throw new IOException("Shared save path is not canonical: " + path);
+            for (File previous : explicit)
+                if (same(previous, part) || path.startsWith(previous.getPath() + File.separator)
+                        || previous.getPath().startsWith(path + File.separator))
+                    throw new IOException("Shared save parts overlap.");
+            explicit.add(part);
+        }
+        if (explicit.isEmpty()) throw new IOException("No shared save part is declared.");
+        explicit.sort(java.util.Comparator.comparing(File::getPath));
+        List<Lock> locks = new ArrayList<>();
+        try {
+            for (File part : explicit) locks.add(lock(part));
+            for (File part : explicit) {
+                File set = setFile(part);
+                if (!set.exists()) continue;
+                if (!set.isFile()) throw new IOException("Invalid shared save restore journal: " + set);
+                for (String line : Files.readAllLines(set.toPath(), StandardCharsets.UTF_8)) {
+                    String[] pair = line.split("\t", -1);
+                    if (pair.length != 2) throw new IOException("Invalid shared save restore journal: " + set);
+                    File target = new File(pair[0]), source = new File(pair[1]);
+                    if (explicit.stream().noneMatch(p -> same(target, p)) || !markerOk(source, target)
+                            || !source.getName().equals(target.getName() + RESTORE_SUFFIX))
+                        throw new IOException("Shared save journal names an unbound part: " + set);
+                }
+            }
+            for (File part : explicit) {
+                recoverLocked(part, explicit, true);
+                if (part.exists() && (!part.isDirectory() || !part.canRead() || !part.canWrite()))
+                    throw new IOException("Shared save storage is unavailable: " + part);
+            }
+        } finally { for (int i = locks.size() - 1; i >= 0; i--) locks.get(i).close(); }
+    }
+
     /** recover, the caller holding the save's lock (a game start keeps it while the game runs) */
     static boolean recoverLocked(File save) throws IOException {
+        return recoverLocked(save, java.util.Arrays.asList(save, device(save)), false);
+    }
+
+    private static boolean recoverLocked(File save, List<File> explicit, boolean shared) throws IOException {
         boolean did = false;
         File set = setFile(save);
         if (set.isFile()) {   // a restore stopped after its set file: every pair it names gets its marker (a copy without one is complete, or the set file would not be there)
@@ -531,7 +575,7 @@ final class SaveStore {
                 String[] c = line.split("\t");
                 if (c.length != 2) continue;
                 File b = new File(c[0]), a = new File(c[1]);
-                if (!(same(b, save) || same(b, device(save))) || !a.getName().equals(b.getName() + RESTORE_SUFFIX) || !markerOk(a, b))
+                if (explicit.stream().noneMatch(part -> same(b, part)) || !a.getName().equals(b.getName() + RESTORE_SUFFIX) || !markerOk(a, b))
                     throw new IOException(set + " names " + line.replace('\t', ' ') + ", not this save's parts: the save is left as it is; move that file away to use the save");
                 // no swap has started while the set file is there: a part whose .pend1 is missing, empty or names anything but this pair's copy gets it written again
                 if (a.isDirectory() && !marker(b, 2).exists() && !names(marker(b, 1), a, b)) writeSynced(marker(b, 1), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
@@ -539,7 +583,7 @@ final class SaveStore {
             if (!set.delete()) throw new IOException("cannot remove " + set);
             did = true;
         }
-        for (File b : new File[] {save, device(save)}) did |= recoverPart(b);
+        for (File b : explicit) did |= recoverPart(b, shared);
         return did;
     }
 
@@ -572,7 +616,7 @@ final class SaveStore {
         try (FileChannel c = FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ)) { c.force(true); } catch (IOException | RuntimeException e) { /* not every filesystem takes it */ }
     }
 
-    private static boolean recoverPart(File b) throws IOException {
+    private static boolean recoverPart(File b, boolean shared) throws IOException {
         boolean did = false;
         File old = new File(b.getPath() + ".old");   // the host's earlier three-directory-rename scheme (b -> b.old, a -> b), as plat_swap_recover handles it
         if (Files.exists(old.toPath(), LinkOption.NOFOLLOW_LINKS)) {
@@ -596,6 +640,12 @@ final class SaveStore {
                 return true;
             }
             if (!b.isDirectory() && !b.mkdirs()) throw new IOException("cannot create " + b);
+            if (shared && af.isDirectory()) {
+                File metadata = new File(b, ".yuzu_save_size"), stagedMetadata = new File(af, ".yuzu_save_size");
+                if (Files.isRegularFile(metadata.toPath(), LinkOption.NOFOLLOW_LINKS)
+                        && !Files.exists(stagedMetadata.toPath(), LinkOption.NOFOLLOW_LINKS))
+                    writeSynced(stagedMetadata, Files.readAllBytes(metadata.toPath()));
+            }
             apply(af, b, k == 1);
             if (af.exists()) deleteTree(af);
             return true;
