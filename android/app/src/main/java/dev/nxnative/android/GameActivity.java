@@ -89,6 +89,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (BuildConfig.NX_EMBEDDED) PickedNup.install(this);
         fitOrientation();
         setShowWhenLocked(true);
         setTurnScreenOn(true);
@@ -184,7 +185,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
         setContentView(root);
         immersive();
-        if (!dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
+        if (!BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
             dev.peanuts.Companion.start(this, getIntent().getStringExtra("name"));   // PEANUTS: the companion on the second display
             dev.peanuts.launch.RecentGames.touch(this, getIntent().getStringExtra("peanuts_list_id") != null ? getIntent().getStringExtra("peanuts_list_id") : id, getIntent().getStringExtra("name"));   // PEANUTS: last-3-played dynamic shortcuts (LAUNCHERS.md), by the title ID the list holds (an edition's start: MainActivity.start)
         }   // PEANUTS
@@ -556,7 +557,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static final long READINESS_WAIT_MS = 8000;
 
     /** true: the start waits for the check (it calls start() again when the player may go on) */
-    private boolean readinessHold(String id) {
+    private boolean readinessHold(String id) throws IOException {
         if (readinessDone) return false;
         File files = getExternalFilesDir(null);
         Prefs.pinDriver(this, id);   // a recommended driver stays the one this check probes for the whole start (Prefs.pinDriver)
@@ -569,6 +570,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         genv.addAll(envLines(Prefs.gameEnv(this, id)));
         genv.addAll(quietEnv(new File(files, "env-" + id + ".txt")));
         String[] denv = Readiness.gameEnv(genv, PROTECTED);
+        if (BuildConfig.NX_EMBEDDED) {
+            List<String> isolated = new ArrayList<>(List.of(denv));
+            isolated.removeIf(line -> line.startsWith("DM_VK_HOOKDIR="));
+            isolated.add("DM_VK_HOOKDIR=" + EmbeddedHooks.directory(this));
+            denv = isolated.toArray(new String[0]);
+        }
+        final String[] probeEnv = denv;
         readinessEnv = denv.length;
         probedChoice = probedChoice(denv, id);
         overlay.setText(getIntent().getStringExtra("name") + ": checking this phone's GPU…");
@@ -578,7 +586,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             answered[0] = true;
             readinessDecide(id, probeFacts);
         };
-        new Thread(() -> { probeFacts = Native.readiness(denv); probeDone = true; ui.post(decide); }, "nxreadiness").start();
+        new Thread(() -> { probeFacts = Native.readiness(probeEnv); probeDone = true; ui.post(decide); }, "nxreadiness").start();
         ui.postDelayed(() -> { if (!probeDone) probeFacts = "unchecked=the GPU check did not answer in " + READINESS_WAIT_MS / 1000 + " s"; decide.run(); }, READINESS_WAIT_MS);
         return true;
     }
@@ -763,8 +771,16 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // the save is the application's: a program pack (a Switch 2 Edition's program 1, its pack.tsv's application row) keeps the game's save, as on the console;
             // its temp, logs and host are its own. So every start of it (the card's edition switch, a frontend, a shortcut) plays the same save
             String saveId = pack.application.isEmpty() ? id : pack.application;
-            File save = dev.peanuts.build.ShaderCapture.save(this);   // PEANUTS: a preparation boot never opens the player's save
-            if (save == null) save = saveDir(files, game, saveId);   // PEANUTS
+            File save;
+            if (BuildConfig.NX_EMBEDDED) {
+                if (!id.equals(saveId) || !id.matches("[0-9A-F]{16}")) throw new IOException("Invalid native test save title");
+                save = mkdirs(new File(getFilesDir(), "native-test-saves/" + id));
+                holdLock(save);
+                saveHow = "isolated native test save";
+            } else {
+                save = dev.peanuts.build.ShaderCapture.save(this);
+                if (save == null) save = saveDir(files, game, saveId);
+            }
             File temp = mkdirs(new File(files, "temp/" + id)), root = mkdirs(new File(files, "root"));   // PEANUTS: save is chosen above
             // The DLC links live in internal app storage: the external files folder is shared storage (FUSE), which refuses symbolic links (errno not yet confirmed on a phone; a refused link is now a [RED] line), so
             // every link failed there and no game saw its DLC (docs/reference/packing.md "DLC links in shared storage"). Their targets stay where they are
@@ -834,6 +850,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // DM_TEST_CRASH (a test crash, ExitWatch): the test app only
             if (!testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
             env.addAll(user);
+            if (BuildConfig.NX_EMBEDDED) env.add("DM_VK_HOOKDIR=" + EmbeddedHooks.directory(this));
             dev.peanuts.build.ShaderCapture.environment(this, env);   // PEANUTS: isolated silent capture, after user overrides
             for (String k : Readiness.unknownSwitches(user, KNOWN_SWITCHES)) unknownNotes.add(Readiness.unknownLine(k, switchFrom(k, files, id), KNOWN_SWITCHES));
             boolean stretch = false;
@@ -1014,7 +1031,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         dev.peanuts.sync.PeanutsSaveSync.gameEnded(this);   // PEANUTS: Save sync uploads the save once this process is gone
         backToFrontend();
         finish();
-        // On its own handler: onDestroy clears ui's callbacks
+        if (!BuildConfig.NX_EMBEDDED) finishProcess();
+    }
+
+    private static void finishProcess() {
+        // On its own handler: onDestroy clears the game callbacks.
         new Handler(Looper.getMainLooper()).postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 300);
     }
 
@@ -1041,6 +1062,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (route != null) { audio.unregisterAudioDeviceCallback(route); route = null; }
         }
         super.onDestroy();
+        if (BuildConfig.NX_EMBEDDED && isFinishing()) {
+            ExitWatch.stopped();
+            finishProcess();
+        }
     }
 
     /** Play on another game while this one runs reaches this activity (singleTask, the same :game process): this game stays, and the user is told to stop it first */
@@ -1084,7 +1109,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return out;
     }
 
-    static boolean testApp() { return !BuildConfig.NX_PLAY; }
+    static boolean testApp() { return !BuildConfig.NX_EMBEDDED && !BuildConfig.NX_PLAY; }
 
     private static File mkdirs(File d) throws IOException {
         if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot create " + d);
