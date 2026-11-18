@@ -893,3 +893,17 @@ Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; `t_android_sp
 | `dm/games/0100F7E00C70E000/README.md` | 4 lines | the note's Rendering items and link | Peanuts-owned profile |
 
 A shader-chain change: every game's library is of a new version (the ABI is unchanged, so an older library plays until its game is prepared again). Checked offline only: the full Hogwarts Legacy library built with the old and the new translator in a Linux container (65,045 of 65,047 shaders in both; 130 compute shaders differ, every other module and record equal; every module valid for spirv-val), the replay's pool feedback pass on the changed light-volume modules (`vka_spv_pool_fb`, valid output), `test_table_pool_handle.py` (fails on the old translator). The phone's translator library (`libdmsh_xlate.so`) must be built from this tree for the APK (`dmsh_xlate_android/build.sh lib`). Not run: a device, Metal, another game's library.
+
+**A table's textures made at the draw** ([A table of handles longer than the translator's 32-element array](../docs/reference/shaders.md#a-table-of-handles-longer-than-the-translators-32-element-array-android), its "Also"):
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_bind.h`, `vka_bind.c` | 1 each | `vka_tabpool_record` (the sampler's record keeps the table's uniform slot, offset and length) and `vka_tabpool_ids` (the texture IDs of the table's first entries, each table once) | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_shader.c` | 1 | `tabpool_of` writes its records through `vka_tabpool_record` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_draw.c` | 2 | `make_images` makes those textures (or gives one made already its pool slot) before the draw; `DM_VK_TABLE_PREMAKE` | `// PEANUTS begin`/`end`, `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_TABLE_PREMAKE` in the live table | `/* PEANUTS */` |
+| `dm/host/tests/t_android_shlib.c` | 1 | the case: two arrays over one table | `// PEANUTS:` |
+| `docs/env_switches.tsv` | 1 row | `DM_VK_TABLE_PREMAKE` | `[PEANUTS]` |
+| `docs/reference/shaders.md` | 2 lines | the entry's "Also" and its check | inside the entry (`<!-- PEANUTS -->`) |
+
+Checked on the AYN Thor (Turnip Gen8 V38) with Hogwarts Legacy only; `t_android_shlib` built with gcc in a Linux container (arm64, no sanitizers); not run: the Odin 2, Qualcomm's driver, other games. No shader-chain file is changed.

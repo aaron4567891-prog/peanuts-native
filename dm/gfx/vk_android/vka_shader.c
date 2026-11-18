@@ -427,8 +427,7 @@ static const tp_ent *tabpool_of(const vka_shlib *L, const dmsh_vk_entry *e) {
         const dmsh_vk_bind *b = vka_shlib_binds(L, e);
         n.b = malloc((e->bind_count ? e->bind_count : 1) * sizeof *n.b);
         if (n.b) { memcpy(n.b, b, e->bind_count * sizeof *b);
-                   for (int j = 0; j < n.nt; j++) { dmsh_vk_bind *x = &n.b[rec[j]]; x->kind = x->skind; x->reg = x->sreg; x->off = x->soff == 0xFFFF ? 0 : x->soff; x->skind = 0; x->count = 1;
-                                                    x->desc = VK_DESCRIPTOR_TYPE_SAMPLER; x->flags |= VKA_BF_TABPOOL; } }
+                   for (int j = 0; j < n.nt; j++) vka_tabpool_record(&n.b[rec[j]]); }   // PEANUTS: (vka_bind.c: the sampler's record, with the table's place kept for the draw)
     }
     if (err[0] && atomic_fetch_add(&g_tp_refused, 1) < 8) VRED("shader %016llx: its texture arrays over tables of handles stay 32 long (entries past 31 read element 31): %s", (unsigned long long)e->key, err);
     pthread_mutex_lock(&g_tpmu);
