@@ -9,6 +9,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
@@ -23,7 +24,7 @@ def vk_functions(*names):
     keep: list[ast.stmt] = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
     keep += [n for n in tree.body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('SPLIT', 'KEY_FNS', 'KEY_CONSTS') for t in n.targets)
              or isinstance(n, ast.Assign) and any(isinstance(t, ast.Tuple) and any(isinstance(e, ast.Name) and e.id == 'KEY_FNS' for e in t.elts) for t in n.targets)]
-    ns = {'ast': ast, 'os': os, 'sys': sys, 'struct': struct, 'hashlib': hashlib, 'HERE': str(TOOLS)}
+    ns = {'ast': ast, 'os': os, 'sys': sys, 'struct': struct, 'hashlib': hashlib, 'HERE': str(TOOLS), 'Any': Any}
     keep.sort(key=lambda n: n.lineno)
     exec(compile(ast.Module(body=keep, type_ignores=[]), 'vk_android_build.py', 'exec'), ns)
     return ns
