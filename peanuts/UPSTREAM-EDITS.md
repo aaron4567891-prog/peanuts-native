@@ -1319,3 +1319,7 @@ Not run on a phone. No shader-chain file is changed. Upstream candidate: yes (th
 **AudioOut stereo statistic** (diagnostic, every output's statistics line): `dm/host/hle_audio.c`, 5 hunks (`lr_*` in `aout`, the count in `pull_x`, `audio_report`, `stats_take`, `stats_log`), `// PEANUTS` each.
 
 Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the unit tests (no Linux toolchain here), Qualcomm's driver, other games. No shader-chain file is changed.
+
+### Round 26, local branches inside exclusive windows (2026-11-19)
+
+Trails in the Sky 2nd Chapter 1.0.3 failed to rewrite at `main+0x34ae60`: a local branch to its own store-exclusive was classified as an out-of-line retry. `dm/tools/patch_nso.py` now relocates local branches in the window and accepts an unconditional exit only after `clrex` that cannot be bypassed (`PEANUTS(upstream-candidate)`). The synthetic Android rewrite test decodes both emitted paths and checks that unsafe entries still fail. The real title's three modules rewrite successfully. No shader-chain change.
