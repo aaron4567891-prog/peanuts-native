@@ -1323,3 +1323,5 @@ Checked on the Odin 2 (Turnip Gen8 V38) with Hogwarts Legacy only; not run: the 
 ### Round 26, local branches inside exclusive windows (2026-11-19)
 
 Trails in the Sky 2nd Chapter 1.0.3 failed to rewrite at `main+0x34ae60`: a local branch to its own store-exclusive was classified as an out-of-line retry. `dm/tools/patch_nso.py` now relocates local branches in the window and accepts an unconditional exit only after `clrex` that cannot be bypassed (`PEANUTS(upstream-candidate)`). The synthetic Android rewrite test decodes both emitted paths and checks that unsafe entries still fail. The real title's three modules rewrite successfully. No shader-chain change.
+
+The GLSLC splitter now uses the section table when a nominally headerless compute area has valid headered code beyond its control length (`PEANUTS(upstream-candidate)`). Trails' compute shader `ae4027f44fae34ef` translates and validates with the corrected offset; all 198 shaders in the base representative sample produced valid Vulkan 1.3 SPIR-V. No shader-chain change.
