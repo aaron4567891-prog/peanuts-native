@@ -2,7 +2,9 @@ host/dmhost
 host/dmhost_*
 host/*.dSYM/
 *.bin
+# PEANUTS: ship the recorded Vulkan pipeline keys for Trails in the Sky 2nd Chapter and DAVE THE DIVER.
 !/games/01007A2027548000/vk_prewarm.bin
+!/games/010097F018538000/vk_prewarm.bin
 *.pkl
 __pycache__/
 # Intermediate build outputs of the shader translation tool (dotnet writes them next to the sources)
