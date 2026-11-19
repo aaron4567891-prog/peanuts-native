@@ -251,6 +251,13 @@ The launcher's JNI shim (`android/app/src/main/cpp/nxlaunch.c`) includes the hos
 | `nxhost_ndsr_status()` | from the in-game panel when it opens: 1 once the game has dispatched a neural upscaler network that the Upscaler can replace (`vka_draw.c`), else 0; the panel shows its Upscaler rows only then |
 | `nxhost_text_input_callback(fn, ctx)` | by the shim at `Native.start`: the keyboard applet's input box, a dialog `TextInput` shows over the game while the guest thread that opened the keyboard waits ([PORTING.md](PORTING.md#the-software-keyboard)) |
 
+The embedded variant gives `GameActivity` the task affinity `${applicationId}.native`.
+The embedding caller must explicitly supply `Intent.FLAG_ACTIVITY_NEW_TASK`:
+affinity and `singleTask` alone can leave a result launch in the caller's task,
+allowing Android's crash cleanup to finish the recovery UI too. An immediate
+canceled activity result is expected; observe the actual native exit and
+shared-save lease release instead of interpreting that result as game exit.
+
 
 ## Advanced switches
 

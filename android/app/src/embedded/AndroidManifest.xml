@@ -10,10 +10,12 @@
             android:exported="false"
             android:process=":peanuts_pack"
             android:foregroundServiceType="dataSync" />
+        <!-- A native crash must not also finish the embedding activity in its task. -->
         <activity
             android:name="dev.nxnative.android.GameActivity"
             android:exported="false"
             android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.native"
             android:enableOnBackInvokedCallback="false"
             android:process=":peanuts_game"
             android:screenOrientation="sensorLandscape"
