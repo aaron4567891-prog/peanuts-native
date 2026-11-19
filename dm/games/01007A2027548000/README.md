@@ -2,9 +2,9 @@
 
 <!-- PEANUTS: local Android bring-up profile. -->
 
-Switch update 1.0.3 (`v327680`), Nintendo SDK 21.4.4, ARM64, NVN. `main` imports Nintendo's movie module (`subsdk0`); the host supplies `rtld`. The NPDM declares 16 MiB of system resources, and `main` sets a heap. The memory layout is the profile survey's estimate until the heap request is measured on Android.
+Switch update 1.0.3 (`v327680`), Nintendo SDK 21.4.4, ARM64, NVN. `main` imports Nintendo's movie module (`subsdk0`); the host supplies `rtld`. The NPDM declares 16 MiB of system resources. Before `nnMain`, the game requests a `0x81200000`-byte heap and an `0x2d1400000`-byte address region after roughly 1 GiB of SDK allocations. The profile reserves 2.25 GiB for the heap and 16 GiB of virtual address space for alias mappings; the provisional 128 MiB heap and 4.375 GiB alias caps stopped startup.
 
-**Android status: bring-up; gameplay is not verified.** Use a dump with update 1.0.3. The default Android profile roster includes Trails; pass `-PnxGames=01007A2027548000` for a Trails-only build. The base release is not registered.
+**Android status: bring-up.** Native boot, controllable gameplay in Rolent, audio and saving were exercised on a Retroid Pocket Flip 2 (Adreno 650, Turnip T30). Rolent does not hold 60 FPS on that device at unchanged graphics settings. Use a dump with update 1.0.3. The default Android profile roster includes Trails; pass `-PnxGames=01007A2027548000` for a Trails-only build. The base release is not registered.
 
 ## Rewrite and shaders
 
