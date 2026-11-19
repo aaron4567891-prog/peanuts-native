@@ -4,12 +4,11 @@
 
 Switch update 1.0.3 (`v327680`), Nintendo SDK 21.4.4, ARM64, NVN. `main` imports Nintendo's movie module (`subsdk0`); the host supplies `rtld`. The NPDM declares 16 MiB of system resources. Before `nnMain`, the game requests a `0x81200000`-byte heap and an `0x2d1400000`-byte address region after roughly 1 GiB of SDK allocations. The profile reserves 2.25 GiB for the heap and 16 GiB of virtual address space for alias mappings; the provisional 128 MiB heap and 4.375 GiB alias caps stopped startup.
 
-**Android status: bring-up.** Native boot, controllable gameplay in Rolent, audio and saving were exercised on a Retroid Pocket Flip 2 (Adreno 650, Turnip T30). Rolent does not hold 60 FPS on that device at unchanged graphics settings. Use a dump with update 1.0.3. The default Android profile roster includes Trails; pass `-PnxGames=01007A2027548000` for a Trails-only build. The base release is not registered.
+**Android status: bring-up.** Native boot, controllable gameplay in Rolent, audio, saving and manual reload were exercised on a Retroid Pocket Flip 2 (Adreno 650, Turnip T30). At unchanged graphics settings, the stationary city view averaged about 47 renderer FPS and 35 displayed FPS; the best temporary timing probe reached about 49 displayed FPS. Locked 60 FPS and texture stability throughout the city are not verified. Use a dump with update 1.0.3. The default Android profile roster includes Trails; pass `-PnxGames=01007A2027548000` for a Trails-only build. The base release is not registered.
 
 ## Rewrite and shaders
 
 - The full 1.0.3 scan covers 134,631 RomFS files and finds 11,340 unique shaders: 2,116 vertex, 9,181 pixel and 43 compute. `shader_files.tsv` keeps every shader-bearing file for the Android targeted split, including copies not named in the map.
 - `main+0x34ae60` branches to its own store-exclusive. The Android rewriter relocates that branch within the exclusive window; the occupied path executes `clrex` before branching out.
 - RomFS `.nvn` files and `main` contain GLSLC outputs. [One compute output's code starts past its nominal control length](../../../docs/reference/shaders.md#glslc-outputs-in-main-and-in-loose-files). The splitter reads the section offset to recover its code header instead of passing constant data to the translator.
-
-Device verification should cover a cold boot, the first controllable 3D scene, audio and input, and save/reload using a separate test save.
+- The game reads the texture builder's depth/stencil mode during startup. The host returns the builder's stored aspect rather than the unimplemented dispatch's zero return.
