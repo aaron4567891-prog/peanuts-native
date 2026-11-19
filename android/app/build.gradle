@@ -1,25 +1,39 @@
 // The nxnative launcher: one APK with the host (libnxhost.so, built from android/host) and the launcher's JNI shim (libnxlaunch.so). No game code and no game data:
 // the user's pack and game folder stay on the phone's storage (android/README.md, android/TESTING.md)
 plugins {
-    id 'com.android.application' version '8.13.2'
+    id 'com.android.application' version '8.13.2' apply false
+    id 'com.android.library' version '8.13.2' apply false
 }
+
+def nxEmbedded = project.path == ':peanutsHost'
+apply plugin: nxEmbedded ? 'com.android.library' : 'com.android.application'
+
+def nxPython = providers.gradleProperty('nxPython').getOrElse('python3')
 
 // The games this APK runs: -PnxGames=<title ID>,<title ID>,... (default: gradle.properties' nxGames, every game supported on Android). Each has its profile (dm/games/<title ID>) compiled into a host of its
 // own, libnxhost_<title ID>.so with its libnxlaunch_<title ID>.so (src/main/cpp/CMakeLists.txt): the host has its profile compiled in, as dm/host/Makefile's GAME, so a game
 // runs only in an APK built with its profile. The first is the default (the graphics self-test loads its host)
-def nxGames = (providers.gradleProperty('nxGames').getOrElse('') ?: providers.gradleProperty('nxGame').getOrElse('')).split(',').collect { it.trim() }.findAll { it }.unique()
+// Duet derives this list from its existing native_games.tsv catalog before configuring :peanutsHost.
+// Never inherit Banana's standalone Switch 2 defaults or fall back to a single prepared title.
+if (nxEmbedded && !rootProject.ext.has('nxEmbeddedGames'))
+    throw new GradleException('Embedded Peanuts requires rootProject.ext.nxEmbeddedGames from Duet native_games.tsv')
+def nxEmbeddedGames = nxEmbedded ? rootProject.ext.nxEmbeddedGames : []
+if (nxEmbedded && (!(nxEmbeddedGames instanceof List) || nxEmbeddedGames.isEmpty() || !nxEmbeddedGames.every { it instanceof String && it ==~ /0100[0-9A-F]{12}/ }))
+    throw new GradleException('rootProject.ext.nxEmbeddedGames must be a nonempty list of Switch 1 title IDs from Duet native_games.tsv')
+def nxGames = (providers.gradleProperty('nxGames').getOrElse('') ?: providers.gradleProperty('nxGame').getOrElse(nxEmbedded ? nxEmbeddedGames.join(',') : '')).split(',').collect { it.trim() }.findAll { it }.unique()
 if (!nxGames) throw new GradleException('nxGames: no game (gradle.properties names every supported one; -PnxGames=<title ID>,... builds fewer)')
 nxGames.each { g ->
     if (!(g ==~ /[0-9A-F]{16}/)) throw new GradleException("nxGames: each game must be a title ID (16 upper-case hex digits), not $g")
+    if (nxEmbedded && !g.startsWith('0100')) throw new GradleException("Embedded Peanuts supports Switch 1 profiles only, not $g")
 }
 // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so for nxGames instead of one compiled-in pair per title.
 // Each title still needs its own runtime profile data (dm/peanuts/profile/gen_runtime_profile.py), packed into assets below, not a compiled header.
-def nxGenericHost = providers.gradleProperty('nxGenericHost').getOrElse(providers.gradleProperty('nxApp').getOrElse('') == 'peanuts' ? 'true' : 'false') == 'true'   // PEANUTS: on by default for the Peanuts app; -PnxGenericHost=false gives one host per title
+def nxGenericHost = nxEmbedded || providers.gradleProperty('nxGenericHost').getOrElse(providers.gradleProperty('nxApp').getOrElse('') == 'peanuts' ? 'true' : 'false') == 'true'   // PEANUTS: on by default for the Peanuts app; -PnxGenericHost=false gives one host per title
 // -PnxPlay=true builds a second app (dev.nxnative.android.play, "Banana Native") that installs beside the test app, so test installs leave it alone
 def nxPlay = providers.gradleProperty('nxPlay').getOrElse('false') == 'true'
 // -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Banana Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
-def nxApp = providers.gradleProperty('nxApp').getOrElse('')
+def nxApp = nxEmbedded ? 'peanuts' : providers.gradleProperty('nxApp').getOrElse('')
 if (nxApp && !(nxApp ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxApp must be lower-case letters and digits, not $nxApp")
 if (nxApp && nxPlay) throw new GradleException('nxApp and nxPlay build different apps: give one of them')
 // -PnxLive=true builds the public release (dev.bananative.android, "Banana Native"): the play app's behaviour (saves/<id>, no test switches), not debuggable, signed
@@ -39,7 +53,7 @@ def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxApp ? "Banana Nati
 def nxAppId = providers.gradleProperty('nxAppId').getOrElse(nxApp)   // PEANUTS: -PnxAppId=<suffix> (with -PnxApp=peanuts) installs a development build beside the Peanuts Native app, with its own data
 if (nxAppId && !(nxAppId ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxAppId must be lower-case letters and digits, not $nxAppId")   // PEANUTS
 // The build tag the launcher shows over the game and in its main screen, and writes as the first line of each game log: branch@commit[+dirty] (no build time: the commit and the signer identify a build)
-def gitOut = { List<String> a -> try { providers.exec { commandLine(['git'] + a); ignoreExitValue = true }.standardOutput.asText.get().trim() } catch (Exception e) { '' } }
+def gitOut = { List<String> a -> try { providers.exec { workingDir(file('../..')); commandLine(['git'] + a); ignoreExitValue = true }.standardOutput.asText.get().trim() } catch (Exception e) { '' } }
 def commit = gitOut(['rev-parse', '--short=12', 'HEAD'])
 def branch = gitOut(['rev-parse', '--abbrev-ref', 'HEAD'])
 def dirty = gitOut(['status', '--porcelain', '--untracked-files=no']) ? '+dirty' : ''
@@ -57,6 +71,7 @@ def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
 // simulated engine instead (FakeEngine: the flow without the tools, for UI work; no stage needed, the pack it makes is a placeholder that is never started)
 def nxPackEngine = providers.gradleProperty('nxPackEngine').getOrElse('native')
 if (!(nxPackEngine in ['fake', 'native'])) throw new GradleException("nxPackEngine must be native or fake, not $nxPackEngine")
+if (nxEmbedded && nxPackEngine != 'native') throw new GradleException('The embedded Peanuts host requires nxPackEngine=native; fake packs cannot be used by Duet')
 // What the on-device job checks a dump against and stamps its outputs with: the profile's builds (game.tsv build rows: version, then module=NSO build ID) and the
 // shader chain versions (a job translated with other versions starts its translation over, ONDEVICE.md "Versions")
 def repo = file('../..')
@@ -87,7 +102,7 @@ def shaderKeysOf = { String game ->
 }
 def shaderTotalOf = { String game -> shaderKeysOf(game).size() }
 def nxRewriter = { def m = (new File(repo, 'scripts/pack_android.py').text =~ /(?m)^REWRITER = \(([^)]*)\)/); if (!m.find()) throw new GradleException('scripts/pack_android.py has no REWRITER tuple'); (m.group(1) =~ /'([^']+)'/).collect { it[1] }.join(' ') }()
-def shaderInputsOf = { String game -> try { def r = providers.exec { commandLine('python3', new File(repo, 'dm/gfx/tools/dmsh_chain.py').path, '--inputs'); environment('DM_GAME', game); ignoreExitValue = true }.standardOutput.asText.get().trim(); r ==~ /[0-9a-f]{12}/ ? r : 'unknown' } catch (Exception e) { 'unknown' } }
+def shaderInputsOf = { String game -> try { def r = providers.exec { commandLine(nxPython, new File(repo, 'dm/gfx/tools/dmsh_chain.py').path, '--inputs'); environment('DM_GAME', game); ignoreExitValue = true }.standardOutput.asText.get().trim(); r ==~ /[0-9a-f]{12}/ ? r : 'unknown' } catch (Exception e) { 'unknown' } }
 // The games' profiles as the launcher reads them (Profile.java): one line per game, tab-separated: title ID, name, the shader count Prepare translates (shaderTotalOf:
 // vk_android_build.py's total), the shader inputs digest (dmsh_chain.py --inputs: a pack's library is current only when its stamp
 // shaders/v-<V>/inputs.tsv names it, as pack_android.py's library_current asks; "unknown" without a Python 3 at build time: the launcher then checks the library's path
@@ -300,12 +315,18 @@ android {
     ndkVersion '28.2.13676358'
 
     defaultConfig {
-        applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'   // PEANUTS: nxAppId
-        resValue 'string', 'app_name', nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : 'Banana Native test'
         minSdk 33
-        targetSdk 35
-        versionCode nxVersionCode
-        versionName nxVersion
+        if (nxEmbedded) {
+            buildConfigField 'String', 'APPLICATION_ID', '"dev.nxnative.android.peanuts"'
+            buildConfigField 'String', 'VERSION_NAME', '"' + nxVersion + '"'
+            buildConfigField 'int', 'VERSION_CODE', "$nxVersionCode"
+        } else {
+            applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'
+            targetSdk 35
+            versionCode nxVersionCode
+            versionName nxVersion
+        }
+        resValue 'string', 'app_name', nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : 'Banana Native test'
         ndk { abiFilters 'arm64-v8a' }
         // The games this APK runs, with what the launcher needs of their profiles (Profile.java)
         buildConfigField 'String', 'NX_PROFILES', "\"$nxProfiles\""
@@ -316,6 +337,7 @@ android {
         buildConfigField 'String', 'NX_PEANUTS_ID', "\"$nxPeanutsId\""   // PEANUTS: see nxPeanutsId above
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         // The play app and the release behave alike (saves/<id>, the user's build tag, no test switches); every other app is a test app
+        buildConfigField 'boolean', 'NX_EMBEDDED', "$nxEmbedded"
         buildConfigField 'boolean', 'NX_PLAY', "${nxPlay || nxLive}"
         // The public release (dev.bananative.android) alone checks GitHub for a newer release at start (Updater; a test app only through its update.txt)
         buildConfigField 'boolean', 'NX_LIVE', "$nxLive"
@@ -339,6 +361,10 @@ android {
             cmake {
                 // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so that loads any of nxGames' profiles at
                 // run time, instead of a compiled-in pair per title - gated here, not on by default, so the per-title path (today's APK) stays available.
+                if (nxEmbedded) {
+                    arguments "-DNX_EMBEDDED=ON"
+                    if (providers.gradleProperty('nxPython').isPresent()) arguments "-DPython3_EXECUTABLE=$nxPython"
+                }
                 if (nxGenericHost) {
                     arguments '-DNX_GENERIC_HOST=ON', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                     targets(*(['nxhost', 'nxlaunch', 'nxadreno', 'hook_impl', 'main_hook'] + (nxApp == 'peanuts' ? ['nximport'] : [])))
@@ -359,18 +385,24 @@ android {
         }
         if (nxApp == 'peanuts') { release { res.srcDirs += 'src/peanuts/res' }; debug { res.srcDirs += 'src/peanuts/res' } }   // PEANUTS: peanut icon/background overlay (a build type's res overrides main's by name)
         // The service and its permissions, merged over the main manifest (a build type's manifest is an overlay)
-        release { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
-        debug { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
+        if (nxEmbedded) {
+            main.manifest.srcFile 'src/embedded/AndroidManifest.xml'
+        } else {
+            release { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
+            debug { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
+        }
     }
-    signingConfigs {
-        if (nxLive || nxRelease) live { storeFile file(signStore); storePassword signPass; keyAlias signAlias; keyPassword signPass }   // PEANUTS: nxRelease too
-    }
-    buildTypes {
-        debug { jniDebuggable true }
-        release {
-            minifyEnabled false
-            debuggable !(nxLive || nxRelease)       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable (PEANUTS: nxRelease too)
-            signingConfig nxLive || nxRelease ? signingConfigs.live : signingConfigs.debug
+    if (!nxEmbedded) {
+        signingConfigs {
+            if (nxLive || nxRelease) live { storeFile file(signStore); storePassword signPass; keyAlias signAlias; keyPassword signPass }   // PEANUTS: nxRelease too
+        }
+        buildTypes {
+            debug { jniDebuggable true }
+            release {
+                minifyEnabled false
+                debuggable !(nxLive || nxRelease)       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable (PEANUTS: nxRelease too)
+                signingConfig nxLive || nxRelease ? signingConfigs.live : signingConfigs.debug
+            }
         }
     }
     externalNativeBuild {
@@ -428,7 +460,7 @@ def nxFont = tasks.register('nxExtFont') {
     doLast {
         def out = nxFontOut.get().file('nintendo_ext.ttf').asFile
         out.parentFile.mkdirs()
-        def cmd = ['python3', tool.path, out.path, letters]
+        def cmd = [nxPython, tool.path, out.path, letters]
         def p
         try { p = new ProcessBuilder(cmd).redirectErrorStream(true).start() } catch (IOException e) { p = null; logger.warn("[RED] nintendo_ext.ttf not made (python3: $e.message): button icons in game text will be drawn as '?'") }
         if (p != null) {
@@ -448,16 +480,16 @@ if (nxApp == 'peanuts') {
     // PEANUTS: an incremental package can retain an entire replaced tools.zip as dead space. Recreate the final archive from its built inputs.
     tasks.matching { it.name == 'packageRelease' }.configureEach { outputs.upToDateWhen { false } }
 }
-tasks.register('apk', Copy) {
+if (!nxEmbedded) tasks.register('apk', Copy) {
     dependsOn 'assembleRelease'
     from(layout.buildDirectory.dir('outputs/apk/release')) { include '*.apk' }
     into layout.projectDirectory.dir('out')
     rename { nxRelease ? "peanuts-native-${nxVersion}.apk" :   /* PEANUTS: nxRelease */ nxLive ? "banana-native-${nxVersion}.apk" : nxPlay ? 'nxnative-android-play.apk' : nxApp ? "nxnative-android-${nxApp}.apk" : 'nxnative-android.apk' }
 }
 
-// The on-device packer's native side (android/ONDEVICE.md "In the APK"; not with -PnxPackEngine=fake). android/ondevice/build.sh makes its stage on the Mac;
-// -PnxPackStage=<that stage> (or the environment's NX_PACK_STAGE) names it. Into the APK go:
-//   lib/arm64-v8a/libpython3.14.so, libnxpack.so      (jniLibs: loaded by PackNative in the :pack process only)
+// The on-device packer's native side (android/ONDEVICE.md "In the APK"; not with -PnxPackEngine=fake). peanuts/scripts/ondevice-stage.sh makes its stage on Linux;
+// -PnxPackStage=<that stage> (or the environment's NX_PACK_STAGE) names it. Into the APK/AAR go:
+//   lib/arm64-v8a/libpython3.14.so, libnxpack.so      (jniLibs: loaded by PackNative in :pack, or :peanuts_pack when embedded)
 //   lib/arm64-v8a/libdmsh_xlate.so, libSPIRV-Tools-shared.so   the translator and the validator, which vk_android_build.py loads through ctypes in that process
 //   lib/arm64-v8a/libzbicdec.so   the ZBIC decoder (dm/third_party/zstd-zbic), which nso.py loads through ctypes for the segments of system 22.0.0+ modules
 //   lib/arm64-v8a/libcra.so       the unscramble of Camelot's archive (dm/gfx/tools/cra_unscramble.c), which cra.py loads through ctypes in the shader split
@@ -465,45 +497,10 @@ tasks.register('apk', Copy) {
 //   assets/pack/tools.zip    the repository's tools the job runs (scripts, dm/tools, dm/games/<game>, dm/gfx/tools without the Mac binaries, and the other sources DMSH_CHAIN
 //                            hashes), likewise
 //   assets/pack/version.txt  the two zips' digest: PackNative unpacks them again only when it changes
+def nxPack = layout.buildDirectory.dir('nxpack')
+def toolsZip
 if (nxPackEngine == 'native') {
-    def stageProp = providers.gradleProperty('nxPackStage').orElse(providers.environmentVariable('NX_PACK_STAGE')).getOrNull()
-    if (!stageProp) throw new GradleException('The APK carries the on-device packer: pass -PnxPackStage=<android/ondevice/build.sh work dir>/stage (or set NX_PACK_STAGE); -PnxPackEngine=fake builds a simulated one instead')
-    def stage = file(stageProp)
-    def nxPack = layout.buildDirectory.dir('nxpack')
-    def need = ['lib/libpython3.14.so', 'lib/libnxpack.so', 'lib/libzbicdec.so', 'lib/libcra.so', 'lib/libdmsh_xlate.so', 'lib/libSPIRV-Tools-shared.so', 'python/lib/python3.14/os.py']
-    // PEANUTS: HAL's .cmp containers need lz4.frame; an older stage silently lost Kirby's 9,693 particle shaders (issue #78).
-    need += ['python/lib/python3.14/site-packages/lz4/frame/__init__.py', 'python/lib/python3.14/site-packages/lz4/frame/_frame.cpython-314-aarch64-linux-android.so']
-    need.each { if (!new File(stage, it).isFile()) throw new GradleException("$stage has no $it: run android/ondevice/build.sh <work dir> (it makes <work dir>/stage)") }
-    // The stage's translator must be built from this tree: vk_android_build.py check_translator refuses any other on the phone, so an APK with a stale one fails
-    // every Prepare at the shaders step (2026-11-10: a stage made before a translator change). xlate_tree.py --check-lib reads the digests the library embeds
-    // (it is arm64 Android code: it does not run here); it runs at every build, as the stage can be rebuilt between two builds
-    def xlateCheck = tasks.register('nxPackXlateCheck') {
-        def lib = new File(stage, 'lib/libdmsh_xlate.so'), tool = new File(repo, 'dm/gfx/tools/xlate_tree.py')
-        doLast {
-            def p
-            try { p = new ProcessBuilder('python3', tool.path, '--check-lib', lib.path).redirectErrorStream(true).start() }
-            catch (IOException e) { throw new GradleException("python3 is needed to check $lib against this tree (dm/gfx/tools/xlate_tree.py --check-lib): $e.message") }
-            def out = p.inputStream.text.trim()
-            if (p.waitFor() != 0) throw new GradleException("The stage's translator was not built from this tree; the APK would fail every Prepare at the shaders step:\n$out")
-            logger.lifecycle(out)
-        }
-    }
-    def jni = tasks.register('nxPackJni', Sync) {
-        dependsOn xlateCheck
-        from(new File(stage, 'lib')) { include 'libpython3.14.so', 'libnxpack.so', 'libzbicdec.so', 'libcra.so', 'libdmsh_xlate.so', 'libSPIRV-Tools-shared.so' }
-        into nxPack.map { it.dir('jni/arm64-v8a') }
-    }
-    def pyZip = tasks.register('nxPackPython', Zip) {
-        from(new File(stage, 'python')) {
-            exclude '**/__pycache__/**'
-            exclude '**/site-packages/zbic.*', '**/site-packages/zbic-*/**'   // PyPI's zbic (GPL-2.0) from a stage made by 0.2.2's first build.sh: the APK carries libzbicdec.so instead
-        }
-        archiveFileName = 'python.zip'
-        destinationDirectory = nxPack.map { it.dir('zips') }
-        preserveFileTimestamps = false
-        reproducibleFileOrder = true
-    }
-    def toolsZip = tasks.register('nxPackTools', Zip) {
+    toolsZip = tasks.register('nxPackTools', Zip) {
         from(repo) {
             include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
             include 'dm/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
@@ -522,6 +519,46 @@ if (nxPackEngine == 'native') {
             exclude '**/__pycache__/**', '**/.DS_Store'
         }
         archiveFileName = 'tools.zip'
+        destinationDirectory = nxPack.map { it.dir('zips') }
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+}
+
+if (nxPackEngine == 'native') {
+    def stageProp = providers.gradleProperty('nxPackStage').orElse(providers.environmentVariable('NX_PACK_STAGE')).getOrNull()
+    if (!stageProp) throw new GradleException('The native packer requires -PnxPackStage=<own-worktree peanuts/scripts/ondevice-stage.sh work dir>/stage (or NX_PACK_STAGE); only standalone builds allow -PnxPackEngine=fake')
+    def stage = file(stageProp)
+    def need = ['lib/libpython3.14.so', 'lib/libnxpack.so', 'lib/libzbicdec.so', 'lib/libcra.so', 'lib/libdmsh_xlate.so', 'lib/libSPIRV-Tools-shared.so', 'python/lib/python3.14/os.py']
+    // PEANUTS: HAL's .cmp containers need lz4.frame; an older stage silently lost Kirby's 9,693 particle shaders (issue #78).
+    need += ['python/lib/python3.14/site-packages/lz4/frame/__init__.py', 'python/lib/python3.14/site-packages/lz4/frame/_frame.cpython-314-aarch64-linux-android.so']
+    if (nxEmbedded) need += ['python/bin/nxpack_worker', 'python/lib/python3.14/lib-dynload/_nxaes.cpython-314-aarch64-linux-android.so']
+    need.each { if (!new File(stage, it).isFile()) throw new GradleException("$stage has no $it: run peanuts/scripts/ondevice-stage.sh <work dir> from this worktree (it makes <work dir>/stage)") }
+    // The stage's translator must be built from this tree: vk_android_build.py check_translator refuses any other on the phone, so an APK with a stale one fails
+    // every Prepare at the shaders step (2026-11-10: a stage made before a translator change). xlate_tree.py --check-lib reads the digests the library embeds
+    // (it is arm64 Android code: it does not run here); it runs at every build, as the stage can be rebuilt between two builds
+    def xlateCheck = tasks.register('nxPackXlateCheck') {
+        def lib = new File(stage, 'lib/libdmsh_xlate.so'), tool = new File(repo, 'dm/gfx/tools/xlate_tree.py')
+        doLast {
+            def p
+            try { p = new ProcessBuilder(nxPython, tool.path, '--check-lib', lib.path).redirectErrorStream(true).start() }
+            catch (IOException e) { throw new GradleException("$nxPython is needed to check $lib against this tree (dm/gfx/tools/xlate_tree.py --check-lib): $e.message") }
+            def out = p.inputStream.text.trim()
+            if (p.waitFor() != 0) throw new GradleException("The stage's translator was not built from this tree; the APK would fail every Prepare at the shaders step:\n$out")
+            logger.lifecycle(out)
+        }
+    }
+    def jni = tasks.register('nxPackJni', Sync) {
+        dependsOn xlateCheck
+        from(new File(stage, 'lib')) { include 'libpython3.14.so', 'libnxpack.so', 'libzbicdec.so', 'libcra.so', 'libdmsh_xlate.so', 'libSPIRV-Tools-shared.so' }
+        into nxPack.map { it.dir('jni/arm64-v8a') }
+    }
+    def pyZip = tasks.register('nxPackPython', Zip) {
+        from(new File(stage, 'python')) {
+            exclude '**/__pycache__/**'
+            exclude '**/site-packages/zbic.*', '**/site-packages/zbic-*/**'   // PyPI's zbic (GPL-2.0) from a stage made by 0.2.2's first build.sh: the APK carries libzbicdec.so instead
+        }
+        archiveFileName = 'python.zip'
         destinationDirectory = nxPack.map { it.dir('zips') }
         preserveFileTimestamps = false
         reproducibleFileOrder = true
@@ -585,7 +622,7 @@ if (nxGenericHost) {
         outputs.dir(genDir)
         doLast {
             def run = { List<String> args ->
-                def p = new ProcessBuilder(['python3', script.path] + args).directory(repo).redirectErrorStream(true).start()
+                def p = new ProcessBuilder([nxPython, script.path] + args).directory(repo).redirectErrorStream(true).start()
                 def text = p.inputStream.text
                 if (p.waitFor() != 0) throw new GradleException("gen_runtime_profile.py ${args.join(' ')} failed:\n$text")
                 text
@@ -617,4 +654,4 @@ if (nxGenericHost) {
     tasks.named('preBuild') { dependsOn genProfiles }
 }
 
-apply from: "../../peanuts/gradle/syncthing.gradle"   // PEANUTS: Save sync's Syncthing binary (dev.peanuts.sync)
+if (!nxEmbedded) apply from: "../../peanuts/gradle/syncthing.gradle"   // PEANUTS: Save sync's Syncthing binary (dev.peanuts.sync)

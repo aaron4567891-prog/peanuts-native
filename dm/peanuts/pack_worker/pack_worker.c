@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "pack_lifetime.h"
 #ifdef __ANDROID__
 #include <dirent.h>
 #include <pthread.h>
@@ -73,6 +74,10 @@ static const char *home_of(const char *argv0, char *buf) {
 }
 
 int main(int argc, char **argv) {
+    if (nxpack_lifetime_watch()) {
+        fprintf(stderr, "[RED] nxpack_worker: preparation lifetime unavailable: %s\n", strerror(errno));
+        return 1;
+    }
     char buf[PATH_MAX];
     const char *home = home_of(argv[0], buf);
     if (!home) { fprintf(stderr, "[RED] nxpack_worker: no Python home (%s is not <home>/bin/nxpack_worker, and NXPACK_PYHOME is not set)\n", argv[0]); return 1; }

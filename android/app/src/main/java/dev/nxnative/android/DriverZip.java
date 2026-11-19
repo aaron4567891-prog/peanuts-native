@@ -32,7 +32,7 @@ final class DriverZip {
     private DriverZip() {}
 
     /** meta.json's fields: { name (may be empty), libraryName }, or null when it is not a driver's meta.json */
-    interface MetaReader { String[] read(byte[] json); }
+    interface MetaReader { String[] read(byte[] json) throws IOException; }
 
     static void deleteTree(File f) {
         File[] l = f.listFiles();
@@ -44,6 +44,44 @@ final class DriverZip {
     static String safe(String s) {
         String t = s.replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("^[._]+", "");
         return t.length() > 64 ? t.substring(0, 64) : t;
+    }
+
+    /** Embedded launch IDs are folder names, never loader paths or aliases. */
+    static File directChild(File root, String id) throws IOException {
+        if (id == null || id.isEmpty() || !safe(id).equals(id))
+            throw new IOException("invalid native GPU driver folder");
+        File child = new File(root.getCanonicalFile(), id);
+        if (!child.equals(child.getCanonicalFile()) || !child.isDirectory())
+            throw new IOException("native GPU driver is not an installed direct-child folder: " + id);
+        return child;
+    }
+
+    static File library(File dir, String name) throws IOException {
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/") || name.contains("\\"))
+            throw new IOException("invalid native GPU driver library name");
+        File file = new File(dir.getCanonicalFile(), name);
+        if (!file.equals(file.getCanonicalFile()) || !file.isFile())
+            throw new IOException("native GPU driver library is missing or outside its folder");
+        return file;
+    }
+
+    /** Strict bridge metadata, separate from the standalone installer's legacy two-field format. */
+    static String[] embeddedFields(java.util.Map<String, Object> meta, int api) throws IOException {
+        for (String key : new String[] {"name", "description", "author", "vendor", "driverVersion", "libraryName"}) {
+            Object value = meta.get(key);
+            if (!(value instanceof String) || (!key.equals("description") && ((String) value).trim().isEmpty()))
+                throw new IOException("native GPU driver meta.json has invalid " + key);
+        }
+        Object min = meta.get("minApi");
+        if (!(min instanceof Integer) || (Integer) min < 1)
+            throw new IOException("native GPU driver meta.json has invalid minApi");
+        if ((Integer) min > api) throw new IOException("native GPU driver requires Android API " + min);
+        String lib = (String) meta.get("libraryName"), name = (String) meta.get("name");
+        if (!lib.endsWith(".so") || lib.contains("/") || lib.contains("\\"))
+            throw new IOException("native GPU driver meta.json has invalid libraryName");
+        if (safe(name).isEmpty()) throw new IOException("native GPU driver name has no usable folder identifier");
+        if (safe(name).equals("system")) throw new IOException("native GPU driver name is reserved: system");
+        return new String[] {name, lib};
     }
 
     /** A killed install's leftovers: .installing goes; a .replaced-&lt;name&gt; comes back when &lt;name&gt; is missing, else goes */

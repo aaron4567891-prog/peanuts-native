@@ -85,6 +85,7 @@ final class PackNative {
     private static Context app;
     private static File root;          // filesDir/pack/<version>, once unpacked and Python started
     private static volatile boolean loaded;
+    private static volatile boolean compilerLifetimeActive;
 
     private PackNative() {}
 
@@ -95,6 +96,36 @@ final class PackNative {
     static native int run0(String tool, String[] args, String[] env, String logPath);
 
     static native int interrupt0();
+
+    private static native String lifetimeStart0(String path);
+    private static native void lifetimeStop0();
+    private static native void lifetimeEnd0();
+
+    /** The read pipe and OFD lease must exist before any compiler can be spawned. */
+    static AutoCloseable compilerLifetime(File workerFile) throws IOException {
+        PackEngine.setenv("NXPACK_LIFETIME_REQUIRED", "1"); // before Python init; never let late root threads fall back to standalone
+        final String descriptors;
+        try {
+            start();
+            descriptors = lifetimeStart0(workerFile.getPath());
+        } catch (UnsatisfiedLinkError e) {
+            throw new IOException("The packer stage lacks required compiler lifetime control. Rebuild the native stage.", e);
+        }
+        if (descriptors == null) throw new IOException("Cannot establish the private compiler lifetime lease. No compiler was started.");
+        compilerLifetimeActive = true;
+        try {
+            PackEngine.setenv("NXPACK_LIFETIME", descriptors);
+        } catch (RuntimeException e) { lifetimeEnd0(); compilerLifetimeActive = false; throw e; }
+        return () -> {
+            try {
+                PackEngine.setenv("NXPACK_LIFETIME", "");
+            }
+            finally { lifetimeEnd0(); compilerLifetimeActive = false; }
+        };
+    }
+
+    /** No Python/GIL, card access, or process enumeration on the cancellation path. */
+    static void stopCompilers() { if (compilerLifetimeActive) lifetimeStop0(); }
 
     static int packRun(String tool, String[] argv, String logPath) {
         File r;

@@ -82,6 +82,29 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.runs['exit_code.py'], [3, []])
         self.assertEqual(self.runs['ok.py'], [0, ['done']])
 
+    def test_lifetime_env_reaches_preinitialized_python_and_late_threads_fail_closed(self):
+        driver = '''import json, os, sys
+ns = {}
+exec(compile(sys.argv[1], 'dm_pack.c RUNNER', 'exec'), ns)
+for key in ('NXPACK_LIFETIME', 'NXPACK_LIFETIME_REQUIRED'): os.environ.pop(key, None)
+code = ns['run'](sys.argv[2], [], ['NXPACK_LIFETIME=12:14', 'NXPACK_LIFETIME_REQUIRED=1'], sys.argv[3])
+sys.path.insert(0, sys.argv[4])
+from split_pool import lifetime_fds
+try: lifetime_fds(['nxpack_worker']); late = 'allowed'
+except RuntimeError: late = 'refused'
+with open(sys.argv[3]) as f: lines = f.read().splitlines()
+print(json.dumps([code, lines, late, os.environ.get('NXPACK_LIFETIME_REQUIRED')]))
+'''
+        with tempfile.TemporaryDirectory() as d:
+            tool, log = Path(d, 'env.py'), Path(d, 'env.log')
+            tool.write_text('''import json, os
+print(json.dumps([os.environ.get("NXPACK_LIFETIME"), os.environ.get("NXPACK_LIFETIME_REQUIRED")]))
+''')
+            r = subprocess.run([sys.executable, '-c', driver, runner_source(), str(tool), str(log), str(REPO / 'dm/gfx/tools')],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(json.loads(r.stdout), [0, ['["12:14", "1"]'], 'refused', '1'])
+
 
 if __name__ == '__main__':
     unittest.main()

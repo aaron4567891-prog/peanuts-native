@@ -54,6 +54,7 @@ public final class PeanutsSaveSync {
 
     /** The game's process is about to end (Stop): its save goes to the PC once the process has let go of the save's lock (a job, retried) */
     public static void gameEnded(Context c) {
+        if (dev.nxnative.android.BuildConfig.NX_EMBEDDED) return;
         try { get(c).afterExit(SWITCH); } catch (RuntimeException e) { Log.w("SaveSync", "after exit", e); }
     }
 

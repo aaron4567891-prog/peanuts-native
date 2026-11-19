@@ -6,9 +6,12 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -30,12 +33,71 @@ import java.util.zip.ZipOutputStream;
  *     and, from a game's sheet, that game's. The pack is unpacked (or copied) into &lt;packs&gt;/&lt;title ID&gt;.partial; an entry whose name would land outside it
  *     (an absolute path, "..", a backslash: zip slip) refuses the whole zip. The copy is checked: Pack.read (its format, every module's patched.bin), its code
  *     finished (Pack.unfinishedModule) and a shader library of some version in it (an older one goes through the usual restamp / shader update at Play). Only then
- *     is it swapped in (swapIn): the pack already in &lt;packs&gt;/&lt;title ID&gt; is kept as &lt;title ID&gt;.replaced until the new one has its name, then removed.
- *     A swap that stopped between the two renames is put back by recover.</li>
+ *     is it swapped in (swapIn): data and directory entries are synced before publication; the old pack stays as &lt;title ID&gt;.replaced until the new name is durable.
+ *     An interrupted, uncommitted swap is rolled back by recover using its .replace-pending journal.</li>
  * </ul>
  */
 final class PackZip {
     static final String PARTIAL = ".partial", REPLACED = ".replaced";
+    private static final String PENDING = ".replace-pending";
+
+    @FunctionalInterface
+    interface Durability { void sync(File file) throws IOException; }
+
+    /** Real fsync, including directories on Android/Linux. Unsupported filesystems fail, never silently downgrade durability. */
+    static void sync(File file) throws IOException {
+        try (FileChannel channel = FileChannel.open(file.toPath(), StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (UnsupportedOperationException e) {
+            throw new IOException("Native storage cannot durably sync " + file, e);
+        }
+    }
+
+    static void directory(File dir) throws IOException {
+        if (dir.isDirectory()) return;
+        File parent = dir.getAbsoluteFile().getParentFile();
+        if (parent == null) throw new IOException("cannot create " + dir);
+        directory(parent);
+        if (!dir.mkdir() && !dir.isDirectory()) throw new IOException("cannot create " + dir);
+        sync(parent);
+    }
+
+    static void writeSynced(File file, byte[] bytes) throws IOException {
+        writeSynced(file, bytes, PackZip::sync);
+    }
+
+    private static void writeSynced(File file, byte[] bytes, Durability durability) throws IOException {
+        File parent = file.getAbsoluteFile().getParentFile();
+        directory(parent);
+        File tmp = new File(parent, file.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(bytes);
+            out.getFD().sync();
+        }
+        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        durability.sync(parent);
+    }
+
+    /** Probe this mounted volume before exporting inputs or compiling, not after a long build. */
+    static void checkDurability(File volume) throws IOException {
+        File probe = null, renamed = null;
+        try {
+            sync(volume);
+            probe = Files.createTempDirectory(volume.toPath(), ".native-durability-").toFile();
+            writeSynced(new File(probe, "probe"), new byte[] {1});
+            renamed = new File(probe.getPath() + ".renamed");
+            Files.move(probe.toPath(), renamed.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            sync(volume);
+            Files.delete(new File(renamed, "probe").toPath());
+            Files.delete(renamed.toPath());
+            sync(volume);
+        } catch (IOException | UnsupportedOperationException e) {
+            throw new IOException("This native-data volume cannot provide durable pack publication. Choose a volume supporting file and directory fsync and atomic renames. " + e.getMessage(), e);
+        } finally {
+            if (probe != null) SaveStore.deleteTree(probe);
+            if (renamed != null) SaveStore.deleteTree(renamed);
+        }
+    }
 
     private PackZip() {}
 
@@ -224,6 +286,8 @@ final class PackZip {
         if (want != null && !want.equals(id)) throw new IOException("that pack is for " + id + ", not " + want);
         File target = new File(packs, id), part = new File(packs, id + PARTIAL);
         if (SaveStore.inside(source, packs) || SaveStore.inside(packs, source)) throw new IOException(source + " is the app's own pack folder (or holds it): nothing to import");
+        directory(packs);
+        recoverChecked(target); // recover before a new import can reuse the interrupted transaction's staging name
         if (part.exists()) SaveStore.deleteTree(part);   // an import that stopped: only this code writes there
         if (part.exists()) throw new IOException("cannot clear " + part);
         try {
@@ -248,22 +312,92 @@ final class PackZip {
         }
     }
 
-    /** Puts a checked .partial folder in place of target; the pack that was there is kept until the new one has its name, then removed */
-    static void swapIn(File part, File target) throws IOException {
-        File old = new File(target.getPath() + REPLACED);
-        recover(target);
-        if (old.exists()) SaveStore.deleteTree(old);   // target is there (recover): a removal that stopped
-        if (target.exists() && !target.renameTo(old)) throw new IOException("cannot move the current pack " + target + " aside");
-        if (!part.renameTo(target)) {
-            if (old.exists() && !old.renameTo(target)) throw new IOException("cannot name the new pack " + target + ", and the old one stays as " + old);
-            throw new IOException("cannot name the new pack " + target + "; the old one is kept");
+    private static void syncTree(File dir, Durability durability) throws IOException {
+        File[] children = dir.listFiles();
+        if (children == null) throw new IOException("cannot list " + dir);
+        for (File child : children) {
+            if (Files.isSymbolicLink(child.toPath())) throw new IOException("a pack cannot contain links: " + child);
+            if (child.isDirectory()) syncTree(child, durability);
+            else if (child.isFile()) durability.sync(child);
+            else throw new IOException("a pack holds files and directories only: " + child);
         }
-        SaveStore.deleteTree(old);
+        durability.sync(dir);
     }
 
-    /** A swap that stopped after the current pack went aside and before the new one had its name: the current one comes back */
+    /** Durable checked replacement, sharing the importer's existing .replaced recovery path. */
+    static void swapIn(File part, File target) throws IOException { swapIn(part, target, PackZip::sync); }
+
+    static void swapIn(File part, File target, Durability durability) throws IOException {
+        File parent = target.getAbsoluteFile().getParentFile();
+        if (!part.getAbsoluteFile().getParentFile().equals(parent) || !part.getName().endsWith(PARTIAL))
+            throw new IOException("a replacement must be a .partial generation beside its target");
+        File old = new File(target.getPath() + REPLACED), pending = new File(target.getPath() + PENDING);
+        recoverChecked(target, durability);
+        syncTree(part, durability);             // includes the embedded index and every shader/code file
+        durability.sync(parent);               // retain the staging name as well as its contents
+        durability.sync(parent.getParentFile()); // persist a newly created packs directory as well
+        if (old.exists()) {
+            syncTree(target, durability);       // a previous commit left only its cleanup behind
+            durability.sync(parent);
+            SaveStore.deleteTree(old);
+            if (old.exists()) throw new IOException("cannot retire the previous pack " + old);
+            durability.sync(parent);
+        }
+        boolean replacing = target.exists();
+        writeSynced(pending, (part.getName() + "\n" + (replacing ? "replace" : "create")).getBytes(StandardCharsets.UTF_8), durability);
+        try {
+            if (replacing) {
+                Files.move(target.toPath(), old.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                durability.sync(parent);
+            }
+            Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            durability.sync(parent);           // old data is still intact until the new name is durable
+            Files.delete(pending.toPath());
+            durability.sync(parent);           // durable journal removal commits the replacement
+        } catch (IOException | RuntimeException failure) {
+            try { rollback(part, target, old, pending, replacing, durability); }
+            catch (IOException | RuntimeException recovery) { failure.addSuppressed(recovery); }
+            throw failure;
+        }
+        SaveStore.deleteTree(old);              // cleanup is not part of the commit; an interrupted delete is harmless
+    }
+
+    private static void rollback(File part, File target, File old, File pending, boolean replacing, Durability durability) throws IOException {
+        File parent = target.getAbsoluteFile().getParentFile();
+        if (old.exists()) {
+            if (target.exists()) {
+                if (part.exists()) throw new IOException("cannot restore the previous pack without overwriting " + part);
+                Files.move(target.toPath(), part.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            }
+            Files.move(old.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } else if (!replacing && !part.exists() && target.exists()) {
+            Files.move(target.toPath(), part.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        }
+        durability.sync(parent); // restore the old name even if another fsync fails; keep its journal until this succeeds
+        Files.deleteIfExists(pending.toPath());
+        durability.sync(parent);
+    }
+
+    static void recoverChecked(File target) throws IOException { recoverChecked(target, PackZip::sync); }
+
+    private static void recoverChecked(File target, Durability durability) throws IOException {
+        File old = new File(target.getPath() + REPLACED), pending = new File(target.getPath() + PENDING);
+        if (pending.exists()) {
+            if (!pending.isFile() || pending.length() > 255) throw new IOException("invalid pack publication journal " + pending);
+            String[] record = new String(Files.readAllBytes(pending.toPath()), StandardCharsets.UTF_8).split("\n", -1);
+            if (record.length != 2 || !record[0].matches("[0-9A-Za-z._-]+") || !record[0].endsWith(PARTIAL)
+                    || record[0].equals(target.getName()) || !("replace".equals(record[1]) || "create".equals(record[1])))
+                throw new IOException("invalid staging generation in " + pending);
+            rollback(new File(target.getAbsoluteFile().getParentFile(), record[0]), target, old, pending, "replace".equals(record[1]), durability);
+        } else if (!target.exists() && old.isDirectory()) {
+            Files.move(old.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+            durability.sync(target.getAbsoluteFile().getParentFile());
+        }
+    }
+
+    /** Standalone callers keep their API; recovery errors are no longer mistaken for success. */
     static void recover(File target) {
-        File old = new File(target.getPath() + REPLACED);
-        if (!target.exists() && old.isDirectory()) old.renameTo(target);
+        try { recoverChecked(target); }
+        catch (IOException e) { throw new java.io.UncheckedIOException(e); }
     }
 }

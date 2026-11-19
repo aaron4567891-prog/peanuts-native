@@ -164,6 +164,21 @@ final class PickedNup implements Nup.Opener {
         }
     }
 
+    /** Uses the integrating app's existing document access without taking or releasing a grant. */
+    static File existingDocument(Context c, Uri uri) throws IOException {
+        String name = displayName(c.getContentResolver(), uri);
+        String problem = PickedPath.nameProblem(name);
+        if (problem != null) throw new IOException(problem);
+        String key = PickedPath.key(uri.toString());
+        File file = PickedPath.standIn(AppStorage.root(c), key, name);
+        if (!prefs(c).edit().putString(key, uri.toString()).commit()) {
+            throw new IOException("Could not remember the game document.");
+        }
+        try (ParcelFileDescriptor ignored = descriptor(c, file)) {
+            return file;
+        }
+    }
+
     /** Remove from list: the permission goes back unless another entry uses the same document (the stand-in folder, with Prepare's work files, stays) */
     static void forget(Context c, File f) {
         String u = uriOf(c, f), k = PickedPath.keyOf(AppStorage.root(c), f);

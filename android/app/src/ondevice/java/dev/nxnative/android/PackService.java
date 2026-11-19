@@ -29,6 +29,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -57,6 +59,7 @@ import java.util.regex.Pattern;
  */
 public final class PackService extends Service {
     static final String ACTION_START = "dev.nxnative.android.pack.START", ACTION_PAUSE = "dev.nxnative.android.pack.PAUSE";
+    static final String ACTION_CANCEL = "dev.nxnative.android.pack.CANCEL";
     /** Go on anyway: the heat pause is lifted (PackPolicy) until the job stops in this service; EXTRA_FROM says who asked */
     static final String ACTION_GO_ON = "dev.nxnative.android.pack.GO_ON";
     static final String EXTRA_JOB = "job";
@@ -123,6 +126,27 @@ public final class PackService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        if (ACTION_CANCEL.equals(action)) {
+            try {
+                String path = intent.getStringExtra(EXTRA_JOB);
+                Job requested = path == null ? null : EmbeddedGame.controlJob(this, new File(path));
+                if (requested != null) {
+                    Job current = job;
+                    // Only this owned generation may interrupt this service's worker; no pack-volume read is needed.
+                    if (current != null && current.file.equals(requested.file) && worker != null && worker.isAlive())
+                        requestStop("cancelled");
+                    if (EmbeddedGame.cancel(this, requested)) {
+                        requested.state("cancelled", "cancelled", null);
+                        publish(requested, true); // the durable private marker, not an unavailable SD job.json, owns cancellation
+                    }
+                }
+            } catch (IOException e) { Log.e(TAG, "cancel: " + e.getMessage()); }
+            if (worker == null) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                stopSelf(startId);
+            }
+            return START_NOT_STICKY;
+        }
         if (ACTION_GO_ON.equals(action)) {
             String from = intent.getStringExtra(EXTRA_FROM);
             boolean running = worker != null && worker.isAlive();
@@ -146,12 +170,26 @@ public final class PackService extends Service {
         File f = path != null ? new File(path) : Job.remembered(this);
         Job j = null;
         try {
-            if (f != null) j = Job.read(f);
+            if (f != null) {
+                if (BuildConfig.NX_EMBEDDED) j = EmbeddedGame.openJob(this, f);
+                else {
+                    j = Job.read(f);
+                    if (j.embedded()) j = EmbeddedGame.openJob(this, f);
+                }
+            }
         } catch (IOException e) {
+            j = null;
             Log.w(TAG, "job: " + e.getMessage());
         }
         // A sticky restart (no intent: the process was killed) resumes only a job that was running; a start resumes one that is not done
-        boolean go = j != null && (intent == null ? "running".equals(j.state()) : !"done".equals(j.state()) || j.apkChanged());
+        boolean go = j != null && (intent == null ? !j.embedded() && "running".equals(j.state()) : !"done".equals(j.state()) || j.apkChanged());
+        if (j != null && j.embedded()) {
+            if (EmbeddedGame.cancelled(j)) go = false;
+            if (intent == null && "running".equals(j.state())) {
+                j.state("paused", EmbeddedGame.cancelled(j) ? "cancelled" : "interrupted", null);
+                save(j, true);   // a dead embedded worker never resumes or promotes without fresh consent
+            }
+        }
         if (go && intent == null) stepLog(j, "going on after Android ended the job's process (a sticky restart; " + readings() + ")");
         if (!go && (worker == null || !worker.isAlive())) {
             // startForegroundService must be answered by startForeground even when there is nothing to do
@@ -161,6 +199,10 @@ public final class PackService extends Service {
             return START_NOT_STICKY;
         }
         if (worker != null && worker.isAlive()) {
+            if (go && j != null && j.embedded() && job != null && !j.file.equals(job.file)) {
+                j.fail(new PrepareText.Failure("Another native preparation is still stopping or running. Wait for it to stop, then tap Retry.", "", PrepareText.FIX_RETRY));
+                save(j, true);
+            }
             startForeground(job);
             return START_STICKY;
         }
@@ -250,13 +292,21 @@ public final class PackService extends Service {
 
     private void requestStop(String reason) {
         stopReason = reason;
+        Job stopping = job;
+        if (stopping != null && stopping.embedded() && !engine.simulated()) PackNative.stopCompilers();
         engine.interrupt();
         synchronized (lock) { lock.notifyAll(); }
         Thread w = worker;
         // a tool that does not stop within 20 s goes with the process: every step is restartable, and the job says paused
         main.postDelayed(() -> {
-            if (w != null && w.isAlive() && worker == w) {
-                Job j = job;
+            if (w != null && w.isAlive() && worker == w && job == stopping) {
+                Job j = stopping;
+                if (j != null && j.embedded() && "cancelled".equals(reason)) {
+                    // Compiler descendants retain byte 1 of the private lease until dead, even after this Java process exits.
+                    Log.w(TAG, "the owned native worker did not acknowledge cancellation within 20 s; ending its pack process (compiler leases still gate acknowledgement)");
+                    Process.killProcess(Process.myPid());
+                    return;
+                }
                 stepLog(j, "the tool did not stop within 20 s of the " + reason + " pause: ending the process (the step runs again on Resume)");
                 if (j != null) {
                     j.state("paused", reason, null);
@@ -334,6 +384,7 @@ public final class PackService extends Service {
      * Decided from the job that runs, read from its job.json, never from the remembered path: shared storage that is briefly unreadable deletes nothing.
      */
     private void dropOtherSplitScans(Job j) {
+        if (j.embedded()) return;   // generation-owned caches have siblings that are not other games' scan caches
         String keep = j.titleId();
         if (keep.isEmpty()) return;
         File[] games = j.splitScan(this).getParentFile().listFiles();
@@ -346,7 +397,14 @@ public final class PackService extends Service {
     private void work() {
         Job j = job;
         wake.acquire(7 * 3600_000L);
-        try {
+        try (FileChannel leaseChannel = j.embedded() ? EmbeddedGame.workerChannel(j) : null;
+             FileLock workerLease = leaseChannel == null ? null : leaseChannel.lock(0, 1, false);
+             AutoCloseable compilerLifetime = j.embedded() && !engine.simulated() ? PackNative.compilerLifetime(j.control().workerFile()) : null) {
+            if (j.embedded()) {
+                if (stopReason != null && !engine.simulated()) PackNative.stopCompilers();
+                if (EmbeddedGame.promoted(this, j)) { j.state("done", null, null); save(j, true); return; }
+                EmbeddedGame.checkJob(this, j);
+            }
             // A job of a game this app version does not include (a job.json an APK with its profile made: the launcher remembers it across installs): its steps would
             // run with no profile in tools.zip and stop at an error no one can act on. One sentence instead, and no Retry (the card shows none for FIX_NONE)
             String missing = Profile.missing(j.titleId(), j.name());
@@ -369,6 +427,7 @@ public final class PackService extends Service {
             save(j, true);
             int i;
             while ((i = j.next()) >= 0) {
+                if (j.embedded() && EmbeddedGame.cancelled(j)) { stopReason = "cancelled"; break; }
                 if (!waitWhileAuto(j)) break;
                 String s = Job.STEPS[i];
                 j.stepState(s, "running");
@@ -384,6 +443,7 @@ public final class PackService extends Service {
                 }
                 failure = null;
                 String fail = step(j, i);
+                if (j.embedded() && EmbeddedGame.cancelled(j)) stopReason = "cancelled";
                 j.ended(s);
                 if (stopReason != null) { j.stepState(s, "pending"); break; }
                 // interrupted by the policy (which may have cleared since): wait if it still holds, then run the step again
@@ -402,7 +462,12 @@ public final class PackService extends Service {
                 save(j, true);
                 if (s.equals("split")) Job.deleteTree(j.splitScan(this));   // recorded done: the scan results are no longer needed
             }
-            if (j.next() < 0) {
+            if (j.embedded() && EmbeddedGame.cancelled(j)) stopReason = "cancelled";
+            if (stopReason != null) {
+                j.state(j.embedded() && "cancelled".equals(stopReason) ? "cancelled" : "paused", stopReason, null);
+                stepLog(j, "stopped: " + stopReason);
+            } else if (j.next() < 0) {
+                if (j.embedded()) EmbeddedGame.promote(this, j);
                 j.state("done", null, null);
                 // the split and the translation results are not needed once the library is in the pack
                 try {
@@ -414,23 +479,26 @@ public final class PackService extends Service {
                 Job.deleteTree(j.ueShaders(this));   // PEANUTS: an Unreal game's decoded archives (Job.ueShaders)
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
-            } else if (stopReason != null) {
-                j.state("paused", stopReason, null);
-                stepLog(j, "paused: " + stopReason + " (" + Job.reasonText(stopReason) + ")");
             }
             save(j, true);
         } catch (Exception e) {
             Log.e(TAG, "job", e);
-            j.fail(PrepareText.crashed(Job.STEP_TEXT[j.current()], String.valueOf(e)));
+            j.fail(j.embedded() && e instanceof IOException ? new PrepareText.Failure(e.getMessage(), String.valueOf(e), PrepareText.FIX_RETRY)
+                    : PrepareText.crashed(Job.STEP_TEXT[j.current()], String.valueOf(e)));
             save(j, true);
         } finally {
+            if (j.embedded() && EmbeddedGame.cancelled(j)) {
+                j.state("cancelled", "cancelled", null);
+                save(j, true);
+            }
             if (wake.isHeld()) wake.release();
-            main.post(this::finished);
+            Thread ended = Thread.currentThread();
+            main.post(() -> finished(j, ended));
         }
     }
 
-    private void finished() {
-        Job j = job;
+    private void finished(Job j, Thread ended) {
+        if (job != j || worker != ended) return;
         worker = null;
         publish(j, true);
         stopForeground(STOP_FOREGROUND_DETACH);
@@ -446,13 +514,14 @@ public final class PackService extends Service {
         synchronized (lock) {
             String r;
             while ((r = autoReason) != null && stopReason == null) {
+                if (j.embedded() && EmbeddedGame.cancelled(j)) { stopReason = "cancelled"; break; }
                 if (!r.equals(shown)) {   // the card and the notification: why, the readings, and whether Go on anyway applies
                     shown = r;
                     j.state("paused", r, null);
-                    j.reasonDetail(readings(), PackPolicy.canOverride(r, thermal));
+                    j.reasonDetail(readings(), !j.embedded() && PackPolicy.canOverride(r, thermal));
                     save(j, true);
                 }
-                lock.wait(30_000);
+                lock.wait(j.embedded() ? 1000 : 30_000);
             }
         }
         if (stopReason != null) return false;
@@ -478,6 +547,11 @@ public final class PackService extends Service {
     private String step(Job j, int i) throws IOException {
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
+            if (j.embedded()) {
+                EmbeddedGame.checkJob(this, j);
+                j.stepProgress(s, 1, 1, "identify");
+                return null;
+            }
             DumpCheck.Result r = DumpCheck.check(j.dump(), false, j.tryAnyway());
             if (!r.ok()) {
                 failure = new PrepareText.Failure(r.error, r.detail, r.otherBuild ? PrepareText.FIX_ANYWAY : PrepareText.FIX_RETRY);
@@ -551,8 +625,8 @@ public final class PackService extends Service {
                 selected = selection(j);
                 // a split without some of the profile's optional shaders (shader_optional.tsv, splitMatchesProfile): the key list is the map's (or the selection's) other
                 // keys, so vk_android_build.py with DMSH_VK_REQUIRE_ALL=1 neither stops on them nor passes a shader that did not build
-                List<String> absent = j.tryAnyway() || engine.simulated() ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());   // PEANUTS: j.version(): also the shaders only another listed version of the game has (ShaderLibs.otherVersionKeys)
-                if (absent == null && !j.tryAnyway() && !engine.simulated()) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(   // PEANUTS: translate all file-based shaders before internal runtime capture
+                List<String> absent = j.tryAnyway() || engine.simulated() ? null : ShaderLibs.absentOptional(new File(PackNative.repo(), "dm/games/" + j.titleId()), new File(split, "shader_map.tsv"), j.version());
+                if (absent == null && !j.embedded() && !j.tryAnyway() && !engine.simulated()) absent = dev.peanuts.build.RuntimeShaderMap.missingRuntime(
                         new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"), new File(split, "shader_map.tsv"));   // PEANUTS
                 if (absent != null) {
                     if (selected == null) selected = new java.util.ArrayList<>(new java.util.TreeSet<>(ShaderLibs.mapKeys(new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv"))));
@@ -639,7 +713,7 @@ public final class PackService extends Service {
         String meminfo = BuildMemory.readMeminfo();
         long ramMb = BuildMemory.meminfoMb(meminfo, "MemTotal"), availMb = BuildMemory.meminfoMb(meminfo, "MemAvailable");
         File envRam = new File(od, "env.txt");
-        if (envRam.isFile()) for (String l : Files.readAllLines(envRam.toPath(), StandardCharsets.UTF_8)) if (l.startsWith("BUILD_RAM_MB=")) { try { ramMb = Long.parseLong(l.substring(13).trim()); } catch (NumberFormatException e) { /* ignored */ } }
+        if (!j.embedded() && envRam.isFile()) for (String l : Files.readAllLines(envRam.toPath(), StandardCharsets.UTF_8)) if (l.startsWith("BUILD_RAM_MB=")) { try { ramMb = Long.parseLong(l.substring(13).trim()); } catch (NumberFormatException e) { /* ignored */ } }
         final BuildMemory.Plan mem = BuildMemory.plan(ramMb, availMb, j.memLevel(), engine.simulated() ? 4 : CpuCores.shaderWorkers());
         final int shaderWorkers = mem.workers;
         workers = Math.min(workers, Math.max(1, mem.workers * 2));
@@ -713,7 +787,7 @@ public final class PackService extends Service {
         PackEngine.setenv("DMSH_VK_WORKERS", String.valueOf(pyLib == null ? 1 : shaderWorkers));   // PEANUTS
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)
         File envFile = new File(od, "env.txt");
-        if (envFile.isFile()) for (String l : Files.readAllLines(envFile.toPath(), StandardCharsets.UTF_8)) {
+        if (!j.embedded() && envFile.isFile()) for (String l : Files.readAllLines(envFile.toPath(), StandardCharsets.UTF_8)) {
             int eq = l.indexOf('=');
             if (eq > 0 && !l.startsWith("#")) { PackEngine.setenv(l.substring(0, eq).trim(), capped(l.substring(0, eq).trim(), l.substring(eq + 1).trim(), mem));  /* PEANUTS: an env.txt count never goes over the memory plan */ Files.write(log.toPath(), ("[env.txt] " + l.trim() + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); }
         }
@@ -724,6 +798,7 @@ public final class PackService extends Service {
         inTool = true;
         long began = SystemClock.elapsedRealtime();   // PEANUTS
         try {
+            if (j.embedded() && EmbeddedGame.cancelled(j)) { stopReason = "cancelled"; return "interrupted"; }
             if (autoReason != null || stopReason != null) return "interrupted";
             code = engine.run(tool, argv, log.getPath());
         } finally {
@@ -768,7 +843,7 @@ public final class PackService extends Service {
 
     /** The profile's selected shader keys (ShaderLibs.selection), null when it has no selected set (or the engine is simulated: no repository) */
     private List<String> selection(Job j) throws IOException {
-        if (engine.simulated()) return null;
+        if (j.embedded() || engine.simulated()) return null;
         return ShaderLibs.selection(new File(PackNative.repo(), "dm/games/" + j.titleId()));
     }
 
@@ -782,12 +857,34 @@ public final class PackService extends Service {
         return out;
     }
 
+    private void invalidateSplit(Job j, File split) {
+        try { Outputs.delete(split); }
+        catch (IOException e) { Log.w(TAG, "split: " + e.getMessage()); }
+        Job.deleteTree(j.splitScan(this));
+        j.stepState("split", "pending");
+    }
+
     private String splitMatchesProfile(Job j, File split) {
         if (engine.simulated()) return null;
         File have = new File(split, "shader_map.tsv");
         try {
             File want = new File(PackNative.repo(), "dm/games/" + j.titleId() + "/shader_map.tsv");
             if (tableRows(Files.readAllBytes(want.toPath())).equals(tableRows(Files.readAllBytes(have.toPath())))) return null;   // PEANUTS: without the comment lines (shader_split.py tables_data, upstream's since Banana Native v0.3.22; table_rows before: the header prose changed with the tool's wording on 2026-10-28, and 86 profiles carry the older prose)
+            if (j.embedded()) {
+                java.util.Set<String> missing = new java.util.TreeSet<>(ShaderLibs.mapKeys(want)), extra = new java.util.TreeSet<>(ShaderLibs.mapKeys(have));
+                missing.removeAll(ShaderLibs.mapKeys(have));
+                missing.removeAll(ShaderLibs.mayLack(want.getParentFile(), j.version()));
+                extra.removeAll(ShaderLibs.mapKeys(want));
+                java.util.List<String> missingIds = new java.util.ArrayList<>(missing), extraIds = new java.util.ArrayList<>(extra);
+                if (missing.isEmpty() && extra.isEmpty()
+                        && ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;
+                String why = "Embedded shader coverage differs from the applicable app map for v" + j.version() + ": " + missing.size() + " required missing IDs "
+                        + missingIds.subList(0, Math.min(32, missingIds.size())) + "; " + extra.size() + " unexpected IDs "
+                        + extraIds.subList(0, Math.min(32, extraIds.size())) + " (at most 32 of each shown). No gameplay-capture waiver is accepted.";
+                failure = new PrepareText.Failure(why, why, PrepareText.FIX_RETRY);
+                invalidateSplit(j, split);
+                return why;
+            }
             if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;   // a registered build that lacks only the profile's optional shaders (the shaders step leaves them out); PEANUTS: j.version(): or only what another listed version of the game has, checked before any message below
             if (dev.peanuts.build.RuntimeShaderMap.missingRuntime(want, have) != null) return null;   // PEANUTS: boot-generated shaders are completed by Build, not missing DLC
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
@@ -795,16 +892,11 @@ public final class PackService extends Service {
             String why = "cannot compare the dump's shaders with the app's list: " + e.getMessage();
             failure = new PrepareText.Failure("The app could not compare your dump's shaders with its list for " + j.name() + ". Tap Retry. If it stops again, Details has the error.",
                     why, PrepareText.FIX_RETRY);
+            invalidateSplit(j, split);
             return why;
         }
         Lack lack = lack(j, have);   // PEANUTS: what the split lacks and whether the dump has those files, read before the split's tables go
-        try {
-            Outputs.delete(split);   // a Retry splits again, from the start
-        } catch (IOException e) {
-            Log.w(TAG, "split: " + e.getMessage());   // its step is pending: the next run's Outputs.begin tries again
-        }
-        Job.deleteTree(j.splitScan(this));
-        j.stepState("split", "pending");
+        invalidateSplit(j, split);
         // a file the split could not read is not the dump's fault when the phone ran out of memory reading it: say what happened (its "unreadable:" lines)
         List<String> skipped = splitSkipped(new File(new File(j.dir(), "logs"), "split.log"));
         String mem = null;
@@ -1010,6 +1102,10 @@ public final class PackService extends Service {
         /** PEANUTS: true when another chunk is already available. */
         private boolean read() {
             boolean more;
+            if (!done && j.embedded() && EmbeddedGame.cancelled(j) && stopReason == null)
+                main.post(() -> {
+                    if (!done && job == j && stopReason == null) requestStop("cancelled");
+                }); // lifecycle/worker replacement also runs on main: a late tail must never interrupt another generation
             try (RandomAccessFile f = new RandomAccessFile(log, "r")) {
                 long len = f.length();
                 if (len <= pos) return false;
@@ -1112,7 +1208,11 @@ public final class PackService extends Service {
     }
 
     private Notification note(Job j) {
-        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        Intent open = (BuildConfig.NX_EMBEDDED
+                ? new Intent().setClassName(this, "org.yuzu.yuzu_emu.duo.nativeplay.NativeCompilationActivity").putExtra("duet_native_engine", "peanuts")
+                : new Intent(this, MainActivity.class))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (j != null && j.embedded()) open.putExtra(EXTRA_JOB, j.file.getPath());
         Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_banana_mono).setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS).setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
@@ -1126,14 +1226,15 @@ public final class PackService extends Service {
         boolean running = state.equals("running") && worker != null;
         boolean waiting = state.equals("paused") && worker != null;   // the policy's pause: it goes on by itself
         b.setContentTitle((running ? "Preparing " : waiting ? "Waiting: " : state.equals("failed") ? "Could not prepare " : "Paused: ") + name + sim);
-        Intent pause = new Intent(this, PackService.class).setAction(ACTION_PAUSE).putExtra(EXTRA_FROM, "notification");
-        Notification.Action pauseAction = new Notification.Action.Builder(null, "Pause",
+        Intent pause = new Intent(this, PackService.class).setAction(j.embedded() ? ACTION_CANCEL : ACTION_PAUSE).putExtra(EXTRA_FROM, "notification");
+        if (j.embedded()) pause.putExtra(EXTRA_JOB, j.file.getPath());
+        Notification.Action pauseAction = new Notification.Action.Builder(null, j.embedded() ? "Cancel" : "Pause",
                 PendingIntent.getService(this, 1, pause, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
         if (waiting) {
             String why = Job.reasonText(j.reason()) + (j.reasonDetail().isEmpty() ? "" : "\n" + j.reasonDetail());
             b.setContentText(Job.reasonText(j.reason())).setStyle(new Notification.BigTextStyle().bigText(j.stepText() + " · " + pct + " %\n" + why))
                     .setSubText("Step " + (i + 1) + " of " + Job.STEPS.length + " · " + pct + " %").setOngoing(true).addAction(pauseAction);
-            if (j.canGoOn()) {
+            if (!j.embedded() && j.canGoOn()) {
                 Intent goOn = new Intent(this, PackService.class).setAction(ACTION_GO_ON).putExtra(EXTRA_FROM, "notification");
                 b.addAction(new Notification.Action.Builder(null, "Go on anyway",
                         PendingIntent.getService(this, 3, goOn, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
@@ -1148,9 +1249,14 @@ public final class PackService extends Service {
         } else {
             String why = state.equals("failed") ? j.error() : Job.reasonText(j.reason());
             b.setContentText(j.stepText() + " · " + pct + " %").setStyle(new Notification.BigTextStyle().bigText(j.stepText() + " · " + pct + " %\n" + why)).setOngoing(false);
-            Intent resume = new Intent(this, PackService.class).setAction(ACTION_START).putExtra(EXTRA_JOB, j.file.getPath());
-            b.addAction(new Notification.Action.Builder(null, state.equals("failed") ? "Retry" : "Resume",
-                    PendingIntent.getForegroundService(this, 2, resume, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            if (j.embedded()) {
+                if (!EmbeddedGame.cancelled(j)) b.addAction(new Notification.Action.Builder(null, "Review / Resume",
+                        PendingIntent.getActivity(this, 2, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            } else {
+                Intent resume = new Intent(this, PackService.class).setAction(ACTION_START).putExtra(EXTRA_JOB, j.file.getPath());
+                b.addAction(new Notification.Action.Builder(null, state.equals("failed") ? "Retry" : "Resume",
+                        PendingIntent.getForegroundService(this, 2, resume, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+            }
         }
         return b.build();
     }

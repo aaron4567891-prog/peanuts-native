@@ -12,9 +12,10 @@ import os, shlex, struct, subprocess, sys, tempfile, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '../../tools')); sys.path.insert(0, HERE)
 import uepak
+from split_pool import LIFETIME_CHECK, lifetime_fds
 from romfs import os as ros
 
-HOST_CODE = ("import ctypes, sys\n"
+HOST_CODE = LIFETIME_CHECK + ("import ctypes, sys\n"
              "h = ctypes.CDLL(sys.argv[1])\n"
              "a = (ctypes.c_char_p * 3)(b'nxhost', sys.argv[2].encode(), None)\n"
              "sys.exit(h.nxhost_main(2, a))\n")
@@ -23,9 +24,10 @@ HOST_CODE = ("import ctypes, sys\n"
 class DeviceOodle(uepak.OodleHost):
     """uepak.OodleHost with the Android host: the worker command (DM_UE_HOST) runs HOST_CODE, which loads the title's host library and calls nxhost_main(modules)"""
     def __init__(self, cmd, lib, modules):
+        command = shlex.split(cmd)
         self.err = tempfile.TemporaryFile()
-        self.p = subprocess.Popen(shlex.split(cmd) + ['-I', '-c', HOST_CODE, lib, modules], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
-                                  env=dict(os.environ, DM_OODLE_SERVE='1'))
+        self.p = subprocess.Popen(command + ['-I', '-c', HOST_CODE, lib, modules], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err,
+                                  env=dict(os.environ, DM_OODLE_SERVE='1'), pass_fds=lifetime_fds(command))
         self.n = 0
 
 

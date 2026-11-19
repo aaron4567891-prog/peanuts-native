@@ -81,6 +81,13 @@ class ExitNotice(unittest.TestCase):
                          'The game reached something the app cannot handle yet, so it was stopped.')
         self.assertEqual(self.cause(RUN + 'state=host_exit\nrc=3\n', EXIT_SELF, 3), 'The game ended with an error.')
 
+    def test_startup_failure_returns_its_reason_once(self):
+        failed = RUN + 'state=start_failed\nfailure=The prepared pack is missing.\n'
+        self.assertEqual(self.java('pending', self.file(failed)), 'true')
+        self.assertEqual(self.cause(failed, SIGNALED, 9), 'The game could not start: The prepared pack is missing.')
+        self.assertIsNone(self.cause(failed + 'shown=1\n', SIGNALED, 9))
+        self.assertIsNone(self.cause(failed + 'state=stopped\n', SIGNALED, 9))
+
     def test_gpu(self):
         gpu = 'The GPU driver stopped responding, so the game had to close.'
         self.assertEqual(self.cause(RUN, EXIT_SELF, 0, log='[RED] GPU hang: fence 12 not reached in 6.0 s\n[RED] GPU hang: the host exits\nreceived GPU hang: graceful exit\n'), gpu)

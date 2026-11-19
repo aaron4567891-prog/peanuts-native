@@ -10,6 +10,7 @@ import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.RelativeSizeSpan;
+import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 
 /**
  * How the game's process ended, told to the player (android/README.md, "When the game stops unexpectedly"). The game's process keeps the run's exit record,
@@ -55,14 +57,17 @@ final class ExitWatch {
 
     // ---- The game's process ----
     private static volatile File recordFile, runLog, logDir;
-    private static volatile String runId, runName;
+    private static volatile String runId, runName, runSource, launchToken;
     private static volatile boolean owned;   // this process wrote the record (a screen restored into a new process did not)
 
     /** GameActivity.onCreate, first: the handler; fresh: a new run starts (not a screen created again, not one restored into a new process), so the record is new */
-    static void game(Context c, String id, String name, boolean fresh) {
+    static void game(Activity c, String id, String name, boolean fresh) {
         recordFile = record(c);
         logDir = LogProvider.dir(c);
         runId = id; runName = name;
+        runSource = BuildConfig.NX_EMBEDDED ? c.getIntent().getStringExtra("duet_game_path") : null;
+        launchToken = BuildConfig.NX_EMBEDDED ? c.getIntent().getStringExtra("duet_launch_token") : null;
+        if (launchToken != null && !launchToken.matches("[0-9a-fA-F-]{36}")) launchToken = null;
         Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
         if (!(prev instanceof OnCrash)) Thread.setDefaultUncaughtExceptionHandler(new OnCrash(prev));
         if (fresh && !owned) begin();
@@ -72,6 +77,8 @@ final class ExitWatch {
         owned = true;
         try {
             Files.write(recordFile.toPath(), ("v=1\ntitle=" + runId + "\nname=" + oneLine(runName) + "\npid=" + android.os.Process.myPid() + "\nstart=" + System.currentTimeMillis()
+                    + (runSource == null ? "" : "\nsource64=" + Base64.encodeToString(runSource.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP))
+                    + (launchToken == null ? "" : "\nlaunch_token=" + launchToken)
                     + "\nstate=running\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) { /* no record: no notice */ }
     }
@@ -86,6 +93,11 @@ final class ExitWatch {
 
     /** The player stopped the game (Stop, Back at a start that cannot go on): no notice */
     static void stopped() { if (owned && recordFile != null) append(recordFile, "state=stopped\n"); }
+
+    /** Embedded validation failed before native startup: preserve the reason until the parent consumes it. */
+    static void startFailed(String why) {
+        if (owned && recordFile != null) append(recordFile, "failure=" + oneLine(why).replace('\r', ' ') + "\nstate=start_failed\n");
+    }
 
     /** An end the game's screen told the player about itself (a screen restored into a new process): the launcher does not tell it again */
     static void shown(Context c) { append(record(c), "shown=1\n"); }
@@ -127,11 +139,16 @@ final class ExitWatch {
     }
 
     // ---- Android's side and the cause ----
-    /** The game's process with this pid still runs */
+    /** The exact package's game process name, in standalone or embedded builds. */
+    private static String gameProcess(Context c) {
+        return c.getPackageName() + (BuildConfig.NX_EMBEDDED ? ":peanuts_game" : ":game");
+    }
+
+    /** Whether this game pid still runs (pid 0: any instance, including a restored embedded activity). */
     static boolean alive(Context c, int pid) {
         ActivityManager am = c.getSystemService(ActivityManager.class);
         List<ActivityManager.RunningAppProcessInfo> l = am == null ? null : am.getRunningAppProcesses();
-        if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) if (p.pid == pid && p.processName != null && p.processName.endsWith(":game")) return true;
+        if (l != null) for (ActivityManager.RunningAppProcessInfo p : l) if ((pid == 0 || p.pid == pid) && gameProcess(c).equals(p.processName)) return true;
         return false;
     }
 
@@ -181,7 +198,7 @@ final class ExitWatch {
         if (!ExitNotice.pending(rec)) return null;
         int pid = (int) num(rec.get("pid"));
         if (pid == android.os.Process.myPid() || pid > 0 && alive(c, pid)) return null;
-        ApplicationExitInfo e = exitInfo(c, c.getPackageName() + ":game", pid, num(rec.get("start")) - 1000);   // PEANUTS: process-specific lookup
+        ApplicationExitInfo e = exitInfo(c, gameProcess(c), pid, num(rec.get("start")) - 1000);   // PEANUTS: process-specific lookup
         if (e == null && waitForAndroid && !ExitNotice.selfExplained(rec)) return null;
         boolean bg = e != null && e.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
@@ -236,12 +253,16 @@ final class ExitWatch {
 
     /** MainActivity.onResume: a check now, and every 2 s while it shows and a game runs */
     static void resume(MainActivity a) {
+        resume(a, null);
+    }
+
+    static void resume(Activity a, BiConsumer<String, String> onFailure) {
         pause();
         waits = 0;
         poll = new Runnable() {
             @Override public void run() {
                 if (a.isFinishing() || a.isDestroyed()) return;
-                if (check(a)) UI.postDelayed(this, 2000);
+                if (check(a, onFailure)) UI.postDelayed(this, 2000);
             }
         };
         UI.post(poll);
@@ -253,16 +274,36 @@ final class ExitWatch {
     }
 
     /** One check; true: look again later (a game runs, or its end is not known to Android yet) */
-    private static boolean check(MainActivity a) {
+    private static boolean check(Activity a, BiConsumer<String, String> onFailure) {
         if (showing != null && showing.isShowing() || digesting) return false;
         Map<String, String> rec = read(a);
         if (!ExitNotice.pending(rec)) return false;
         int pid = (int) num(rec.get("pid"));
-        if (pid > 0 && alive(a, pid)) return true;   // still running
+        if (BuildConfig.NX_EMBEDDED ? alive(a, 0) : pid > 0 && alive(a, pid)) return true;   // still running
+        String source = null;
+        if (onFailure != null) {
+            try {
+                source = new String(Base64.decode(rec.get("source64"), Base64.NO_WRAP), StandardCharsets.UTF_8);
+                if (!Base64.encodeToString(source.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP).equals(rec.get("source64"))) source = null;
+            } catch (IllegalArgumentException | NullPointerException ignored) { /* old or malformed record: consume without recovery */ }
+            String state = rec.get("state");
+            if (source == null || source.isEmpty() || pid <= 0 || num(rec.get("start")) <= 0 ||
+                    !("running".equals(state) || ExitNotice.selfExplained(rec))) {
+                shown(a);
+                return false;
+            }
+        }
         // Gone: Android writes its exit info as the process dies; a run the app did not see end waits for it up to about 6 s, then is told without it
         boolean wait = waits++ < 3;
         End end = end(a, rec, wait);
-        if (end != null) { show(a, rec, end); return false; }
+        if (end != null) {
+            if (onFailure == null) show((MainActivity) a, rec, end);
+            else {
+                shown(a);
+                onFailure.accept(source, end.why);
+            }
+            return false;
+        }
         if (wait) return true;
         shown(a);   // nothing to tell (the player swiped it away, an update, the game's own exit): not read again
         return false;
