@@ -35,6 +35,7 @@ void vcap_iface(const prog_t *p, uint64_t out[6]);
 void vcap_shlib_path(char *out, size_t n);
 
 // Accessors of the replay's own tables (vka_tex.c, vka_mem.c) and hle_nvn.c's side tables
+void vka_cap_queue_patch(cap_submit_patch *patch);   // PEANUTS: snapshot the pending submission's queue in replay order
 int vka_cap_treg(int id, tex_t *t, view_t *v, uint8_t *has_v, uint8_t *img, int *n);
 int vka_cap_sreg(int id, samp_par *p, int *n);
 int vka_cap_cpuw(uint64_t serial);

@@ -65,6 +65,17 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
     if (w) nxhost_set_window(w);
     if (!vka_init()) { VRED("selftest: no Vulkan device"); return 1; }
     int bad = 0;
+    {   // PEANUTS: replay the real record, switch to a cold queue, then restore the first.
+        uint64_t q = nvn_new_serial(), other = nvn_new_serial(); uint8_t ops[24];
+        int32_t points = 3; rec(rec(ops, OP_PATCH_SIZE, &points, sizeof points), OP_END, NULL, 0);
+        vka_rp_queue_activate(q); vka_rp_exec(ops, 0);
+        vka_rp_queue_activate(other); int cold = vka_rp_patch_points(other);
+        points = 7; rec(ops, OP_PATCH_SIZE, &points, sizeof points); vka_rp_exec(ops, 0);
+        vka_rp_queue_activate(q);
+        if (cold || vka_rp_patch_points(q) != 3 || vka_rp_patch_points(other) != 7) { VRED("selftest: patch size lost across queue switch"); bad++; }
+        vka_rp_queue_forget(q); vka_rp_queue_forget(other);
+        if (vka_rp_patch_points(q) || vka_rp_patch_points(other)) { VRED("selftest: patch size survived queue destruction"); bad++; }
+    }
     size_t sz = 64u << 20;
     uint8_t *base = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), *anon = base;
     if (base == MAP_FAILED) { VRED("selftest: no address space"); return 1; }

@@ -1487,3 +1487,9 @@ A texture in a shader-code pool placed its parts and queued a join like a buffer
 without a PID keep their worker counts. `PrepareText.java` points an interrupted build at the log for its cause.
 The service drains the tool log before the final job save and scans each chunk once. A JVM replay with two pack
 processes selected the interrupted job’s native crash. A 2,304,000-byte backlog retained the final shader summary.
+
+### Trails through Daybreak II base profile
+
+`dm/games/0100F6701FED4000/` records the 1.0.0 executable and shader inputs for host bring-up. The profile and game note carry `PEANUTS` markers; generated shader tables are listed in `peanuts/upstream-unmarked.txt`. This does not add the title to an Android release roster.
+
+`dm/gfx/nvn/` records `SetPatchSize`. `dm/gfx/vk_android/` retains it per queue and across captures, includes it in graphics/pre-raster/prewarm keys, and constructs patch-list pipelines with the guest's hull and domain stages. The current translator fixes the tessellation domain, spacing and winding; `game.tsv` admits only domain binaries verified for that translator chain. Other tessellation modes and Metal patch draws are not implemented here. See `android/SHADERS.md`.
