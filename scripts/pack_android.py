@@ -53,6 +53,29 @@ def write_lf(path, text):   # a text file with '\n' line ends in UTF-8 on every 
     with open(path, 'w', encoding='utf-8', newline='\n') as f: f.write(text)
 
 
+def verified_guest_bank(g, out, main_id):
+    rows = g.values('guest_spirv')
+    if not rows: return False
+    if len(rows) != 1 or len(rows[0]) != 4 or rows[0][0] != main_id:
+        raise Error('guest_spirv does not identify the rewritten main build')
+    _, offset, length, want = rows[0]
+    try: at, size = int(offset, 16), int(length, 16)
+    except ValueError: raise Error('guest_spirv offset and length must be hexadecimal') from None
+    main = out / 'main.patched.bin'
+    if at < 0 or size <= 0 or at + size > main.stat().st_size: raise Error('guest_spirv bank is outside the rewritten main')
+    with main.open('rb') as f:
+        f.seek(at)
+        digest = hashlib.sha256()
+        while size:
+            chunk = f.read(min(size, 1 << 16))
+            if not chunk: raise Error('short read in guest_spirv bank')
+            digest.update(chunk)
+            size -= len(chunk)
+    if digest.hexdigest() != want: raise Error('guest_spirv bank differs from the registered build')
+    print(f'guest Vulkan: verified embedded SPIR-V bank in main ({length} hex bytes, SHA-256 {want})')
+    return True
+
+
 _stage_at = [0.0]
 
 
@@ -1015,8 +1038,7 @@ def main():
     ap = argparse.ArgumentParser(description='Pack a dumped game for the Android launcher: its code modules rewritten with --target android, no RomFS')
     ap.add_argument('game', type=Path, help='the game folder (base/exefs, base/romfs or an update\'s romfs, updates/<version>/, dlc/), or a .nup file')
     ap.add_argument('--version', type=int, help='the update version to pack (default: the newest in updates/; 0 = the base game)')
-    ap.add_argument('--program', type=int, default=0, help='pack program n > 0 of a dump folder (a Switch 2 Edition\'s program 1: updates/<version>/program/1/ in the console\'s layout) instead of the game '
-                                                            '(program 0): its own profile and pack folder; program 0\'s newest RomFS and the add-ons are named beside its own RomFS')
+    ap.add_argument('--program', type=int, default=0, help='pack a member instead of program 0, from its dump folder or a v0 NUP with base/program/<index>/{exefs,romfs}')
     ap.add_argument('--out', type=Path, help='the pack folder (default: <game folder>/../<title ID>-work/android-pack)')
     ap.add_argument('-j', type=int, default=2, help='modules rewritten at once (default 2)')
     ap.add_argument('--shader-cache', type=Path, help='the folder of Vulkan shader libraries v-<V>/ (default: <title ID>-work/android-shaders/lib, the <title ID>-work beside or holding the pack folder)')
@@ -1051,9 +1073,12 @@ def main():
         app0, conorig = app, None
         vdir = folder   # PEANUTS(upstream-candidate): both version branches replace this before use; keep the path's type explicit
         if a.program:   # program n > 0: its package program/<n> stands where a version folder would; program 0's newest RomFS is its "conorig"
-            if pack_dump.nup.is_nup(folder): raise Error(f'--program {a.program}: {folder} is a .nup, which holds program 0 only; pack from the dump folder (updates/<version>/program/{a.program}/)')
-            found = pack_dump.program_dir(folder, a.program)
-            if found is None: raise Error(f'{folder}: no program/{a.program}/exefs/main.npdm in updates/<version>/ or base/ (the console\'s layout, docs/agents/01-extract.md)')
+            if pack_dump.nup.is_nup(folder) or a.program == 3:   # PEANUTS: collection members use their exact PID and both v0 trees.
+                if a.version: raise Error(f'--program {a.program}: nonzero update versions are not supported')
+                found = (0, pack_dump.base_member(folder, a.program, app0, vers))
+            else:
+                found = pack_dump.program_dir(folder, a.program)
+                if found is None: raise Error(f'{folder}: no program/{a.program}/exefs/main.npdm in updates/<version>/ or base/')
             ver, vdir = found
             conorig = pack_dump.version_part(folder, vers, max(vers, default=0), 'romfs')
             app = pack_dump.program_id(vdir / 'exefs/main.npdm')
@@ -1159,7 +1184,8 @@ def main():
         shutil.copyfile(g.dir / 'game.tsv', out / 'game.tsv')
         place_cheats(g, out)
         # a program n > 0 splits program 0's RomFS (its conorig) and the add-ons with its own main: its own RomFS holds no shaders (Wonder's program 1: one text file)
-        shaders = None if a.no_shaders else pack_shaders(a, g, work, out, vdir, (conorig, exe) if a.program else (romfs, exe), list(dlc.values()) if a.program else ())
+        guest_vk = verified_guest_bank(g, out, ids.get('main'))
+        shaders = None if guest_vk or a.no_shaders else pack_shaders(a, g, work, out, vdir, (conorig, exe) if a.program else (romfs, exe), list(dlc.values()) if a.program else ())
         scenes = scene_overlays(g, romfs, out)
         top = folder.parent if pack_dump.nup.is_nup(folder) else folder   # a NUP file's paths are `<name>.nup:<package>/...`, relative to its folder
         rel = lambda p: p.relative_to(top).as_posix()

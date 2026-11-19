@@ -328,6 +328,10 @@ void vka_pso_save(int force) {
 }
 // PEANUTS: the Android front end calls this after the profile and pack are loaded, before entering guest code.
 void vka_pso_prepare_launch(void) {
+    if (vka_guest_enabled()) {
+        atomic_store(&g_pw_start_total, 0);
+        return;  // Guest Vulkan creates its own device, swapchain and pipelines.
+    }
     const char *enabled = getenv("DM_VK_PREWARM");
     int seed = dm_vk_prewarm_seed_len && VKA_ENV("DM_VK_PREWARM_SEED", 1);
     if (seed && (!enabled || atoi(enabled) > 0) && !getenv("DM_GLSLC_CAPTURE")

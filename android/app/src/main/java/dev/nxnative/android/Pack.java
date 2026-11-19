@@ -73,15 +73,24 @@ final class Pack {
     String programSelector() { return program > 0 ? "program/" + program : null; }
 
     /**
-     * A program pack's DM_ROMFS_PROGRAM_&lt;i&gt; values for a dump folder: each romfs_program row's folder (relative to the dump, as pack_android.py writes it) when
-     * it is there; empty for another pack or a .nup (which holds program 0 only)
+     * Indexed guest mounts: existing romfs_program paths in a folder, or the application's and selected member's own trees in a member-aware NUP.
      */
-    Map<Integer, String> romfsProgramPaths(File game) {
+    Map<Integer, String> romfsProgramPaths(File game) throws IOException {
         Map<Integer, String> out = new LinkedHashMap<>();
-        if (program == 0 || Nup.isNup(game)) return out;
+        if (program == 0) return out;
+        if (Nup.isNup(game)) {
+            Nup n = Nup.open(game);
+            String own = n.programRomfs(titleId);
+            if (own != null) {
+                out.put(program, own);
+                if (n.base().romfsDir != Nup.NONE) out.put(0, Nup.spec(game, "base", "romfs"));
+            }
+            return out;
+        }
         for (Map.Entry<Integer, String> e : romfsProgram.entrySet()) {
-            File d = new File(game, e.getValue());
-            if (d.isDirectory()) out.put(e.getKey(), d.getPath());
+            File d = e.getKey() == program ? romfs(game) : new File(game, e.getValue());
+            if (e.getKey() == 0 && !d.isDirectory()) d = new File(DumpLayout.path(game, 0, "romfs"));  // a pack made from a member-aware NUP, now with the folder
+            if (d != null && d.isDirectory()) out.put(e.getKey(), d.getPath());
         }
         return out;
     }
@@ -114,7 +123,7 @@ final class Pack {
      * the older ABIs its host also plays, DMSH_VK_ABI_COMPAT), null when none; only asked when {@link #libraryProblem} finds this version's missing
      */
     static File playableLibrary(File dir, String titleId) {
-        return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
+        return guestVulkan(titleId) ? null : ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }
 
     /**
@@ -126,7 +135,45 @@ final class Pack {
     }
 
     /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
-    static File legacyLibrary(File dir, String titleId) { return ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN); }
+    static File legacyLibrary(File dir, String titleId) { return guestVulkan(titleId) ? null : ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN); }
+
+    static boolean guestVulkan(String id) {
+        Profile p = Profile.of(id);
+        return p != null && p.shaderInputs.startsWith("spirv:");
+    }
+
+    private static String embeddedShaders(File dir, Profile prof) {
+        String[] bank = prof.shaderInputs.split(":");
+        try {
+            Pack pack = read(dir);
+            if (bank.length != 5 || !pack.titleId.equals(prof.titleId) || !java.util.Arrays.asList(pack.modules).contains("main")
+                    || !bank[1].equals(BuildCheck.builds(pack).get("main")) || pack.program != Profile.program(prof.titleId))
+                return "This pack is not for the registered guest Vulkan shader build.";
+        } catch (IOException e) { return "Cannot read this pack: " + e.getMessage(); }
+        return embeddedBank(dir, prof);
+    }
+
+    /** The rewrite step has produced main, but not pack.tsv yet. The packer rechecks its build and these bytes before writing pack.tsv. */
+    static String embeddedBank(File dir, Profile prof) {
+        String[] bank = prof.shaderInputs.split(":");
+        if (bank.length != 5) return "Invalid guest Vulkan shader bank definition.";
+        try (RandomAccessFile f = new RandomAccessFile(new File(dir, "main.patched.bin"), "r")) {
+            long at = Long.parseLong(bank[2], 16), left = Long.parseLong(bank[3], 16);
+            if (at < 0 || left <= 0 || at > f.length() - left) return "The guest Vulkan shader bank is outside the rewritten main.";
+            f.seek(at);
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] block = new byte[(int)Math.min(left, 16384)];
+            while (left > 0) {
+                int n = (int)Math.min(left, block.length);
+                f.readFully(block, 0, n);
+                digest.update(block, 0, n);
+                left -= n;
+            }
+            return bank[4].equals(ShaderLibs.hex(digest.digest())) ? null : "The rewritten main's guest Vulkan shader bank differs from the registered build.";
+        } catch (IOException | java.security.NoSuchAlgorithmException | NumberFormatException e) {
+            return "Cannot verify this pack's embedded Vulkan shaders: " + e.getMessage();
+        }
+    }
 
     /**
      * The first module whose code is unfinished: its &lt;module&gt;.android.key is missing (scripts/pack_android.py removes it before a rewrite and writes it last,
@@ -148,6 +195,7 @@ final class Pack {
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
         Profile prof = Profile.of(titleId);
+        if (guestVulkan(titleId)) return embeddedShaders(dir, prof);
         String inputs = prof == null ? "unknown" : prof.shaderInputs;
         File lib = libraryOf(dir);
         if (lib != null) {
@@ -261,6 +309,10 @@ final class Pack {
         String id = titleIdOf(game);
         if (Profile.of(id) != null) return id;
         for (Profile p : Profile.otherPrograms(id)) {
+            if (Nup.isNup(game)) {
+                if (Nup.open(game).hasProgram(p.titleId)) return p.titleId;
+                continue;
+            }
             File d = DumpLayout.programDir(game, Profile.program(p.titleId));
             File npdm = d == null ? null : new File(d, "exefs/main.npdm");
             if (npdm != null && npdm.isFile() && programId(npdm).equals(p.titleId)) return p.titleId;
@@ -295,6 +347,11 @@ final class Pack {
 
     /** The RomFS folder the host mounts: the one pack.tsv names, else the game folder's romfs/, else the newest updates/<version>/romfs */
     File romfs(File game) {
+        if (program > 0) {
+            File selected = DumpLayout.programDir(game, program);
+            File own = selected == null ? null : new File(selected, "romfs");
+            return own != null && own.isDirectory() ? own : null;
+        }
         File f = new File(game, romfsRel);
         if (f.isDirectory()) return f;
         f = new File(game, "romfs");
@@ -317,6 +374,7 @@ final class Pack {
      * no such package or it has no RomFS; IOException when the .nup cannot be read
      */
     String romfsPath(File game) throws IOException {
+        if (program > 0 && Nup.isNup(game)) return Nup.open(game).programRomfs(titleId);
         String gv = gameVersion(game);
         if (program == 0 && !gv.equals(version)) {   // (a program pack's RomFS is its own program/<n> folder's, whatever program 0's versions are) the pack's build under another version of this dump: that version's RomFS (its own, else the base's), as Prepare would pack it
             long v = Long.parseLong(gv);

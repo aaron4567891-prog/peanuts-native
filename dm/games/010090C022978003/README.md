@@ -1,0 +1,20 @@
+<!-- PEANUTS: opt-in KH2 native bring-up; not a release compatibility claim. -->
+# Kingdom Hearts II Final Mix
+
+**Bring-up, not certified playable.** The local Kingdom Hearts HD 1.5+2.5 ReMIX v0 collection (`010090C022978000`, NACP 1.0.0) contains six programs. Program 0 is the collection menu. Program **3**, `010090C022978003`, owns the KH2 executable and RomFS. Reaching program 0 does not demonstrate KH2 gameplay.
+
+| Program 3 module | Build ID |
+| --- | --- |
+| `main` | `e1bced80ffd14436980f7490b1d3c3e7` |
+| `subsdk1` | `99e21f98a397434b534c1459fc38a2b8` |
+| `sdk` | `bc204aae7319bab274894f1cc3f5da92` |
+
+## Inputs and rendering
+
+Keep both the application's own ExeFS/RomFS and program 3's separate ExeFS/RomFS. The KH2 v0 RomFS has 26 files totaling 11,020,290,317 bytes, including six `kh2_*.hed`/`.pkg` pairs and `Switch/juefigs/KH2ReSource/`. A NUP that only contains the collection menu cannot supply the missing files. `pack_android.py <dump> --program 3` selects the KH2 build rather than the menu's.
+
+The program imports Vulkan directly. Its `main` contains 48 SPIR-V modules (46 distinct), not an NVN shader library. [`embedded-spirv.tsv`](embedded-spirv.tsv) records their offsets, stages, lengths and SHA-256 hashes. All distinct modules validated as Vulkan 1.0. The profile pins the hash of the bank in the rewritten main. The Android guest Vulkan bridge maps the game's VI surface to the launcher's actual window. Shader validation alone proves neither drawing nor correct presentation.
+
+## Controls and promotion criteria
+
+Use the standard controller mapping; no title-specific input patch or scripted sequence is asserted. With a separate test save, verify the KH2 title screen, start **New Game**, and capture a repeatable gameplay input that changes the player character. Check that the character, scene and HUD render correctly on the target device before marking the title playable. No resolution, frame-rate or driver override has been validated for this profile.

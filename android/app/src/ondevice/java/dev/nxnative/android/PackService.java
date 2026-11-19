@@ -563,6 +563,13 @@ public final class PackService extends Service {
         }
         File od = j.dir(), dump = j.dump(), pack = j.pack();
         String v = String.valueOf(j.version());
+        boolean guestVk = Pack.guestVulkan(j.titleId());
+        if (guestVk && (s.equals("split") || s.equals("shaders"))) {
+            String why = Pack.embeddedBank(pack, Profile.of(j.titleId()));
+            if (why != null) return why;
+            j.stepProgress(s, 1, 1, "Verified embedded SPIR-V; no NVN translation");
+            return null;
+        }
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the
         // tools take where they take the folders (android/NUP.md "Naming a package"); the dump itself goes to pack_android.py as it is, folder or .nup
         String upRomfs = DumpCheck.versionPath(dump, j.version(), "romfs"), upMain = DumpCheck.versionPath(dump, j.version(), "exefs/main");
@@ -692,6 +699,12 @@ public final class PackService extends Service {
             }
             default:
                 return "unknown step " + s;
+        }
+        if (guestVk && Profile.program(j.titleId()) > 0) {
+            int len = argv.length;
+            argv = java.util.Arrays.copyOf(argv, len + 2);
+            argv[len] = "--program";
+            argv[len + 1] = String.valueOf(Profile.program(j.titleId()));
         }
         File logs = new File(od, "logs");
         logs.mkdirs();
