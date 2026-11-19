@@ -1487,3 +1487,10 @@ A texture in a shader-code pool placed its parts and queued a join like a buffer
 without a PID keep their worker counts. `PrepareText.java` points an interrupted build at the log for its cause.
 The service drains the tool log before the final job save and scans each chunk once. A JVM replay with two pack
 processes selected the interrupted job’s native crash. A 2,304,000-byte backlog retained the final shader summary.
+
+## The Legend of Heroes: Trails beyond the Horizon 1.0.6
+
+| Upstream path | Change |
+|---|---|
+| `dm/gfx/tools/shader_split.py`, `dm/tools/tests/test_split_p3a.py` | Read GLSLC `.nvn` members from Falcom P3A archives in folders and NUPs, without extracting unrelated members. |
+| `dm/games/01007B102141A000/`, `dm/games/README.md` | Android host profile and generated shader evidence for v131072; no device or catalogue support claim. |
