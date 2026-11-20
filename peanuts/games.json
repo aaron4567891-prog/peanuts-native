@@ -53,7 +53,8 @@
     "010051C0134F8000",
     "01008BC024FDE000",
     "0100300012F2A000",
-    "01002B00111A2000"
+    "01002B00111A2000",
+    "0100B8E016F76000"
   ],
   "games": [
     {
@@ -543,6 +544,24 @@
       "since": null,
       "profile": "dm/games/0100B63016916000/game.tsv",
       "note": "dm/games/0100B63016916000/README.md"
+    },
+    {
+      "title_id": "0100B8E016F76000",
+      "name": "NieR:Automata The End of YoRHa Edition (Asian release)",
+      "profile_name": "NieR:Automata The End of YoRHa Edition",
+      "builds": [
+        {
+          "version": "v131072",
+          "number": 131072,
+          "display": "1.0.3"
+        }
+      ],
+      "readme_update": "1.0.3",
+      "package": "v131072",
+      "companion": false,
+      "since": "0.1.6",
+      "profile": "dm/games/0100B8E016F76000/game.tsv",
+      "note": "dm/games/0100B8E016F76000/README.md"
     },
     {
       "title_id": "01005270232F2000",
