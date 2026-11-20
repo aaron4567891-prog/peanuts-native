@@ -1,0 +1,2 @@
+# Retail 1.0.0: all 66 translated vertex shaders declare SPIR-V DrawParameters.
+required	feature.shaderDrawParameters	1	Shader draw parameters: every vertex shader in the base game requires them

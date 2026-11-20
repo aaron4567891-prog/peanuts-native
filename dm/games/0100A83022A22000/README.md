@@ -36,7 +36,9 @@ The effects (`.xnb`) are XNA's D3D9 effects (MOJOSHADER is linked in and parses 
 
 ## Files and shaders
 
-- The shaders the GPU runs are 163 GLSLC outputs in `rom:/shaders.nx.bin` (a u32 count, then per entry a u32 hash, a u32 size and one whole output), which `shader_split.py` reads as a loose file no other reader takes: 162 unique shaders, 83 pixel and 79 vertex, every vertex shader paired with the single-stage cover. Groups `fna` and `data` (`shader_groups`).
+- Retail 1.0.0 (v0) loads `main` and `sdk`. There is no `subsdk2` in its ExeFS. The other libraries export Vulkan (`subsdk0`) and EGL (`subsdk1`); neither Nintendo driver is loaded on Android. Unlike the NVN updates, the base uses FNA3D's SDLGPU driver: `main` imports `vkGetInstanceProcAddr`, requests `VK_NN_vi_surface`, contains MojoShader's SPIR-V emitter and imports no NVN symbols. On Thor without guest Vulkan, SDL reports no supported GPU backend and `nnMain` returns before the title screen. The loose shader survey is not proof of which shaders this renderer submits.
+- The base's `rom:/shaders.nx.bin` has 131 length-prefixed GLSLC outputs: 66 vertex and 65 pixel, all distinct. Scanning `main` and all 3,573 RomFS files gave exactly the same 131 keys. None matches an update key.
+- The updates use the existing 162-key profile (83 pixel, 79 vertex; 163 archive records). This map was captured on 1.1.1 in `e63b8eca`; 1.1.2 registered the same table in `82680546`. The map tags their shared set `v393216` and the base set `v0`, so preparing one build still requires **every** key of that build.
 - `romfs_marker`: `data/textures`.
 
 ## Code
@@ -49,7 +51,7 @@ The effects (`.xnb`) are XNA's D3D9 effects (MOJOSHADER is linked in and parses 
 - **Resolved: SIGSEGV in `vi::CreateLayer(Layer**, Display*, int, int)`** (`sdk+0x3f9bc4`, from SDL3's Switch video driver at `main+0x239304`): the overload with the layer's size; the host had only the two-argument one. It returns the static layer (`hle_vi.c`). The survey's import table had listed every vi call as unhooked: `nso_syms.py host_hooks` read only `dm/host`, and the vi hooks are in `dm/gfx` (it reads `dm/gfx` and `dm/gfx/nvn` now).
 - **AudioIn** (SDL3's audio driver lists the input devices when its audio starts): the host has no microphone. `ListAudioIns` reports none, both opens fail, and the calls that need an open AudioIn answer without touching the game's object (`hle_audio.c`).
 - **Epic Online Services** in an NRO (`rom:/nro/EOSSDK-Switch-Shipping.nro`, loaded with `ro::LoadModule`; `main` imports the `EOS_*` functions). Before the host loaded NROs, the imports stayed `UNIMPL` stubs and `EOS_Platform_Create` handed back a garbage handle; the game checks it (`[EOS] Failed to create platform`) and plays offline. **Current:** the host never loads an online SDK: an NRO that exports `EOS_Platform_Create` is left out of the pack (`dm/tools/nro_collect.py` `ONLINE_SDKS`, a `refused` row in `nro.tsv`) and `ro::LoadModule` refuses it with one log line (`refused …: an online SDK (Epic Online Services), not loaded`). Offline, local saves.
-- **The modules:** `main` imports EGL (SDL3's GL support, the same 13 EGL functions as Digimon Story Cyber Sleuth) and `vkGetInstanceProcAddr` (its Vulkan support), but FNA3D renders with NVN and names no GL function. NVIDIA's OpenGL and Vulkan drivers program the GPU through NvRm, which the host does not have, so they are never loaded (`profile_guess.py` `GPU_DRIVERS`); the EGL imports stay unbound stubs that nothing calls.
+- **The update modules:** `main` imports EGL (SDL3's GL support, the same 13 EGL functions as Digimon Story Cyber Sleuth) and `vkGetInstanceProcAddr` (its Vulkan support), but FNA3D renders with NVN and names no GL function. NVIDIA's OpenGL and Vulkan drivers program the GPU through NvRm, which the host does not have, so they are never loaded (`profile_guess.py` `GPU_DRIVERS`); the EGL imports stay unbound stubs that nothing calls.
 
 ## Mac routes
 

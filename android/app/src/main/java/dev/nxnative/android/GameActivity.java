@@ -879,7 +879,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
                     "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));   // live control lines (android/TESTING.md "Live control", android/tools/nxctl.sh); DM_CTL= in env.txt turns it off
             env.addAll(dev.peanuts.build.GenericProfile.envLines(this, id, packDir));   // PEANUTS: packDir: a modded variant's own profile.bin (GenericProfile)   // PEANUTS: -PnxGenericHost=true DM_PROFILE_PATH/DM_PROFILE_SEED; empty list otherwise
-            if (Pack.guestVulkan(id)) {
+            Profile renderProfile = Profile.of(id);
+            boolean versionVulkan = renderProfile != null && java.util.Arrays.asList(renderProfile.guestVulkanVersion.split(",")).contains("v" + pack.version);
+            if (versionVulkan || Pack.guestVulkan(id)) {
+                if (versionVulkan) {
+                    Map<String, String> row = renderProfile.buildMap().get(Long.parseLong(pack.version));
+                    if (row == null || !id.equals(pack.titleId) || pack.program != 0 || !row.equals(BuildCheck.builds(pack)) || !BuildCheck.build(pack, game).ok())
+                        throw new IOException("Guest Vulkan needs the exact registered game and pack build.");
+                }
                 String why = Pack.libraryProblem(packDir, id);
                 if (why != null) throw new IOException(why);
                 env.add("DM_GUEST_VULKAN=" + id);

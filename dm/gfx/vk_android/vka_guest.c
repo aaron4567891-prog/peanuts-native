@@ -11,6 +11,8 @@
 
 static void *loader;
 static PFN_vkGetInstanceProcAddr gipa;
+static PFN_vkGetDeviceProcAddr gdpa;
+static PFN_vkCreateComputePipelines compile_compute __attribute__((used));
 static PFN_vkCreateInstance create_instance;
 static PFN_vkEnumerateInstanceExtensionProperties enumerate_extensions;
 static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  // read by the entry below
@@ -21,6 +23,11 @@ static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  /
 __attribute__((naked)) static void compile_on_host_stack(void) {
     __asm__("adrp x16, compile_pipelines\n"
             "ldr x16, [x16, :lo12:compile_pipelines]\n"
+            "b dm_bigstack_enter");
+}
+__attribute__((naked)) static void compute_on_host_stack(void) {
+    __asm__("adrp x16, compile_compute\n"
+            "ldr x16, [x16, :lo12:compile_compute]\n"
             "b dm_bigstack_enter");
 }
 #define GUEST_WSI(X) X(vkQueuePresentKHR) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkDestroySurfaceKHR) X(vkAcquireNextImageKHR) \
@@ -35,6 +42,8 @@ static void open_loader(void) {
     if (!loader) loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (!loader) die("[RED] guest Vulkan: cannot open Android's Vulkan loader: %s", dlerror());
     gipa = (PFN_vkGetInstanceProcAddr)dlsym(loader, "vkGetInstanceProcAddr");
+    gdpa = (PFN_vkGetDeviceProcAddr)dlsym(loader, "vkGetDeviceProcAddr");
+    compile_compute = (PFN_vkCreateComputePipelines)dlsym(loader, "vkCreateComputePipelines");
     create_instance = (PFN_vkCreateInstance)dlsym(loader, "vkCreateInstance");
     enumerate_extensions = (PFN_vkEnumerateInstanceExtensionProperties)dlsym(loader, "vkEnumerateInstanceExtensionProperties");
     compile_pipelines = (PFN_vkCreateGraphicsPipelines)dlsym(loader, "vkCreateGraphicsPipelines");
@@ -42,7 +51,7 @@ static void open_loader(void) {
 #define LOAD(f) real_##f = (PFN_##f)dlsym(loader, #f); if (!real_##f) die("[RED] guest Vulkan: selected loader lacks " #f);
     GUEST_WSI(LOAD)
 #undef LOAD
-    if (!gipa || !create_instance || !enumerate_extensions) die("[RED] guest Vulkan: selected loader lacks Vulkan instance dispatch");
+    if (!gipa || !gdpa || !compile_compute || !create_instance || !enumerate_extensions) die("[RED] guest Vulkan: selected loader lacks Vulkan instance dispatch");
     VLOG("guest Vulkan: Android loader (%s), mapping VI surfaces to the game window", vka_driver_tag() ? vka_driver_tag() : "system");
 }
 
@@ -230,10 +239,26 @@ int vka_guest_enabled(void) {
     return guest_title_selected(getenv("DM_GUEST_VULKAN"), DM_GAME_ID);
 }
 
-void *vka_guest_import(const char *name) {
-    if (name[0] != 'v' || name[1] != 'k') return NULL;
-    if (!vka_guest_enabled()) return NULL;
-    pthread_once(&once, open_loader);
+// SDL queries these in addition to the direct-import list. Resolve only Vulkan commands
+// reviewed for the guest ABI, and only when the selected instance/device exposes them.
+static const char *const sdl_commands[] = {
+    "vkCmdBeginDebugUtilsLabelEXT", "vkCmdBlitImage", "vkCmdClearColorImage",
+    "vkCmdClearDepthStencilImage", "vkCmdCopyBuffer", "vkCmdDispatch",
+    "vkCmdDispatchIndirect", "vkCmdDrawIndexedIndirect", "vkCmdDrawIndirect",
+    "vkCmdEndDebugUtilsLabelEXT", "vkCmdInsertDebugUtilsLabelEXT", "vkCmdSetDepthBias",
+    "vkCreatePipelineCache", "vkDestroyPipelineCache", "vkEnumerateInstanceLayerProperties",
+    "vkGetFenceStatus", "vkGetPhysicalDeviceFormatProperties", "vkGetPhysicalDeviceImageFormatProperties",
+    "vkGetPhysicalDeviceProperties2KHR", "vkGetPipelineCacheData", "vkResetCommandBuffer",
+    "vkResetCommandPool", "vkResetDescriptorPool", "vkSetDebugUtilsObjectNameEXT"
+};
+
+static PFN_vkVoidFunction guest_gipa(VkInstance instance, const char *name);
+static PFN_vkVoidFunction guest_gdpa(VkDevice device, const char *name);
+
+static void *guest_override(const char *name) {
+    if (!strcmp(name, "vkGetInstanceProcAddr")) return guest_gipa;
+    if (!strcmp(name, "vkGetDeviceProcAddr")) return guest_gdpa;
+    if (!strcmp(name, "vkCreateComputePipelines")) return compute_on_host_stack;
     if (!strcmp(name, "vkCreateInstance")) return create;
     if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) return enumerate;
     if (!strcmp(name, "vkCreateViSurfaceNN")) return surface;
@@ -241,11 +266,35 @@ void *vka_guest_import(const char *name) {
 #define WRAPPED(f) if (!strcmp(name, #f)) return guest_##f;
     GUEST_WSI(WRAPPED)
 #undef WRAPPED
-    for (size_t i = 0; i < sizeof direct / sizeof *direct; ++i) if (!strcmp(name, direct[i])) {
-        void *fn = dlsym(loader, direct[i]);
-        if (!fn) die("[RED] guest Vulkan: selected Android loader does not export %s", direct[i]);
-        return fn;
-    }
     return NULL;
+}
+
+static int listed(const char *name, const char *const *names, size_t n) {
+    for (size_t i = 0; i < n; ++i) if (!strcmp(name, names[i])) return 1;
+    return 0;
+}
+
+static PFN_vkVoidFunction guest_proc(VkInstance instance, VkDevice device, const char *name) {
+    if (!name || strncmp(name, "vk", 2)) return NULL;
+    PFN_vkVoidFunction wrapper = (PFN_vkVoidFunction)guest_override(name);
+    if (!wrapper && !listed(name, direct, sizeof direct / sizeof *direct) &&
+        !listed(name, sdl_commands, sizeof sdl_commands / sizeof *sdl_commands)) return NULL;
+    const char *host = !strcmp(name, "vkCreateViSurfaceNN") ? "vkCreateAndroidSurfaceKHR" : name;
+    PFN_vkVoidFunction fn = device ? gdpa(device, host) : gipa(instance, host);
+    return fn && wrapper ? wrapper : fn;
+}
+
+static PFN_vkVoidFunction guest_gipa(VkInstance i, const char *name) { return guest_proc(i, VK_NULL_HANDLE, name); }
+static PFN_vkVoidFunction guest_gdpa(VkDevice d, const char *name) { return d ? guest_proc(VK_NULL_HANDLE, d, name) : NULL; }
+
+void *vka_guest_import(const char *name) {
+    if (name[0] != 'v' || name[1] != 'k' || !vka_guest_enabled()) return NULL;
+    pthread_once(&once, open_loader);
+    void *fn = guest_override(name);
+    if (fn) return fn;
+    if (!listed(name, direct, sizeof direct / sizeof *direct)) return NULL;
+    fn = dlsym(loader, name);
+    if (!fn) die("[RED] guest Vulkan: selected Android loader does not export %s", name);
+    return fn;
 }
 #endif

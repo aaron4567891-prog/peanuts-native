@@ -376,6 +376,18 @@ class Launcher(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.rstrip('\n').split(' ', 1)[1]
 
+    def test_absolum_builds_keep_their_own_shader_sets(self):
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import pack_android as pack
+        g = pack.game.load('0100A83022A22000')
+        all_keys = pack.map_keys(g.table('shader_map.tsv'))
+        base = {c[3] for line in g.table('shader_map.tsv').read_text().splitlines()
+                if len(c := line.split('\t')) == 5 and c[4].startswith('/v0/')}
+        self.assertEqual((len(base), len(all_keys - base)), (131, 162))
+        for v, absent in ((0, all_keys - base), (393216, base), (458752, base), (65536, set())):
+            self.assertEqual(pack.may_lack(g, v), absent)
+            self.assertEqual(self.java('maylack', g.dir, v), ','.join(sorted(absent)))
+
     def test_header_as_python_reads_it(self):
         p = self.tmp / 'h/v-222222222222/dmsh_vk.lib'
         write_lib(p, '222222222222', abi='0123456789ab', shaders=[('00000000000000aa', [spirv(10, 1)], b'')])
