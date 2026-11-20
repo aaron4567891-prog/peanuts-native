@@ -510,6 +510,16 @@ def nxPack = layout.buildDirectory.dir('nxpack')
 def toolsZip
 if (nxPackEngine == 'native') {
     toolsZip = tasks.register('nxPackTools', Zip) {
+        // Hogwarts 1.0.5 has two reviewed omissions. A strict build ignores a stale
+        // reference, so shipping one makes Prepare fail only after all 65,047 shaders.
+        if ('0100F7E00C70E000' in nxGames) doFirst {
+            def game = '0100F7E00C70E000'
+            def rows = new File(repo, "dm/games/$game/vk_delta.tsv").readLines()
+            if (!deltaCurrent(game, rows) || !rows.contains("game\t$game".toString()) ||
+                    !rows.contains("inputs\t${shaderInputsOf(game)}".toString())) {
+                throw new GradleException('Regenerate the full Hogwarts Vulkan reference for this compiler and shader profile before packaging.')
+            }
+        }
         from(repo) {
             include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
             include 'dm/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
@@ -617,6 +627,9 @@ if (nxGenericHost) {
         // PEANUTS: release seeds captured on the device are private build inputs.
         def manifest = new File(repo, 'peanuts/prewarm-sha256.tsv')
         def seedDir = providers.environmentVariable('PN_PREWARM_SEEDS').getOrElse('')
+        if (nxEmbedded && (seedDir || !seeds.isEmpty())) {
+            throw new GradleException('Embedded distributions must not include captured Vulkan seeds. Unset PN_PREWARM_SEEDS and use a source tree without dm/games/*/vk_prewarm.bin.')
+        }
         def expectedSeeds = manifest.readLines('UTF-8').collectEntries { line ->
             def fields = line.split('\t')
             [(fields[0]): fields[1]]
