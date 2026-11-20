@@ -40,6 +40,12 @@ static inline uint64_t vka_pw_hash(const pwrec *r, const void *kb) { pwrec c = *
 // Vk enum bounds the check uses (vka_pso.c asserts them against the Vulkan headers)
 enum { VKA_PW_TOPO_MAX = 10 /* PATCH_LIST */, VKA_PW_POLY_MAX = 2 /* POINT */, VKA_PW_LOGIC_MAX = 15 /* SET */, VKA_PW_BLENDF_MAX = 18 /* ONE_MINUS_SRC1_ALPHA */, VKA_PW_BLENDOP_MAX = 4 /* MAX */,
        VKA_PW_FS_VARIANT_MAX = 4 /* VKA_FS_RETYPE */ };
+// PEANUTS: a saved key names the actual pair and its input count; zero is never a default for a patch draw.
+enum { VKA_PW_PATCH_MAX = 32 };
+static inline int vka_pw_patch_ok(const vka_gkey *k, int has_tcs, int has_tes, uint32_t max_points) {
+    if (k->topo != VKA_PW_TOPO_MAX) return !k->patch_points && !has_tcs && !has_tes;
+    return has_tcs && has_tes && k->patch_points && k->patch_points <= VKA_PW_PATCH_MAX && k->patch_points <= max_points;
+}
 // A record of a file before it is used: a file from another build, a truncated or damaged one must not reach pstate_fill (an ncolor of 200 indexes past cf[8]). 0 = skipped
 static inline int vka_pw_rec_ok(const pwrec *r, const uint8_t *kb) {
     if (r->kind > VKA_PW_MESH || !r->key[0] || r->klen > sizeof(vka_gkey)) return 0;
@@ -49,6 +55,8 @@ static inline int vka_pw_rec_ok(const pwrec *r, const uint8_t *kb) {
     vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r->klen);
     if (k.ncolor > 8 || k.fs_variant > VKA_PW_FS_VARIANT_MAX || (k.samples != 1 && k.samples != 2 && k.samples != 4 && k.samples != 8)) return 0;
     if (k.topo > VKA_PW_TOPO_MAX || k.poly_mode > VKA_PW_POLY_MAX || k.alpha_func > 8 || k.logic_op > VKA_PW_LOGIC_MAX) return 0;
+    if (!vka_pw_patch_ok(&k, r->key[3] != 0, r->key[4] != 0, VKA_PW_PATCH_MAX)) return 0;
+    if (r->key[3] && r->key[3] == r->key[4]) return 0;   // one library entry has one stage
     if (k.depth_clamp > 1 || k.a2c > 1 || k.logic_en > 1 || k.gl_depth > 1 || k.gs_fx > 1 || k.vin_static > 1) return 0;
     for (int i = 0; i < 8; i++) if (k.att[i].en > 1 || k.att[i].src > VKA_PW_BLENDF_MAX || k.att[i].dst > VKA_PW_BLENDF_MAX || k.att[i].srca > VKA_PW_BLENDF_MAX
                                     || k.att[i].dsta > VKA_PW_BLENDF_MAX || k.att[i].op > VKA_PW_BLENDOP_MAX || k.att[i].opa > VKA_PW_BLENDOP_MAX) return 0;

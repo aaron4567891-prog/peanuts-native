@@ -49,6 +49,42 @@ static void test_records(void) {
     vka_gkey k2 = k; k2.topo = 4; CHECK(vka_pw_hash(&g, &k) != vka_pw_hash(&g, &k2), "the state is part of the identity");
 }
 
+// PEANUTS: a patch's input count survives the short dynamic-vertex-input key; never supply one to an old record.
+static void test_patches(void) {
+    vka_gkey k[2] = {key_tri(), key_tri()};
+    pwrec r[2] = {{.kind = VKA_PW_GFX, .klen = offsetof(vka_gkey, va), .key = {1, 2, 0, 3, 4}}};
+    r[1] = r[0]; k[0].topo = k[1].topo = 10; k[0].patch_points = 1; k[1].patch_points = 32;
+    uint8_t buf[2 * (sizeof(pwrec) + sizeof(vka_gkey)) + sizeof(pwhdr2)];
+    size_t len = build(buf, r, k, 2), o = 0; uint32_t n = 0; uint64_t hashes[2] = {0};
+    CHECK(vka_pw_header(buf, len, &o, &n) == VKA_PW_OK && n == 2, "patch list header");
+    for (int i = 0; i < 2; i++) {
+        pwrec x; const uint8_t *kb; int ok;
+        if (!vka_pw_next(buf, len, &o, &x, &kb, &ok) || !ok) { CHECK(0, "patch %d unreadable", i); return; }
+        vka_gkey restored = {0}; memcpy(&restored, kb, x.klen);
+        CHECK(restored.patch_points == (i ? 32 : 1) && x.key[3] == 3 && x.key[4] == 4, "patch size and stage pair restored");
+        uint32_t old_vin_static; memcpy(&old_vin_static, kb + 208, sizeof old_vin_static);
+        CHECK(old_vin_static > 1, "older readers must reject rather than prewarm a guessed patch size");
+        hashes[i] = vka_pw_hash(&x, kb);
+    }
+    CHECK(hashes[0] != hashes[1], "different input patch sizes must not share a cache record");
+    CHECK(!vka_pw_patch_ok(&k[1], 1, 1, 31) && !vka_pw_patch_ok(&k[0], 1, 1, 0), "another driver's limit or missing tessellation feature");
+    k[0].patch_points = 33; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "over the NVN limit");
+    k[0].patch_points = 0; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "no inferred size for an old patch record");
+    k[0].patch_points = 4; r[0].key[3] = 0; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "missing control stage");
+    r[0].key[3] = 3; r[0].key[4] = 0; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "missing evaluation stage");
+    r[0].key[4] = 3; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "one library key cannot be both tessellation stages");
+    r[0].key[4] = 4; k[0].topo = 3; k[0].patch_points = 0; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "stage pair on triangles");
+    r[0].key[3] = r[0].key[4] = 0; k[0].patch_points = 4; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "patch size on triangles");
+    r[0].kind = VKA_PW_MESH; k[0].topo = 10; CHECK(!vka_pw_rec_ok(r, (uint8_t *)k), "mesh patch record");
+
+    // Previous little-endian format: 32-bit vin_static = 1 at byte 208, with no patch count.
+    const pwhdr2 old_header = {.magic = "NXVKPW2", .gkey_size = 992, .n = 1, .layout = 923826477};
+    const uint8_t old_static[992] = {[40] = 1, [41] = 1, [42] = 3, [208] = 1};
+    pwrec old = {.kind = VKA_PW_GFX, .klen = sizeof old_static, .key = {1, 2}};
+    CHECK(vka_pw_header((const uint8_t *)&old_header, sizeof old_header, &o, &n) == VKA_PW_OK &&
+          vka_pw_rec_ok(&old, old_static), "previous nonpatch static key still usable");
+}
+
 static void test_file(void) {
     static uint8_t buf[1 << 16]; vka_gkey k = key_tri(); uint32_t kl = (uint32_t)offsetof(vka_gkey, va);
     pwrec r[4] = {{.kind = VKA_PW_GFX, .klen = kl, .key = {1, 2}}, {.kind = VKA_PW_CS, .key = {3}}, {.kind = VKA_PW_MESH, .klen = kl, .key = {4, 5, 6}}, {.kind = 9, .klen = kl, .key = {7}}};
@@ -97,7 +133,7 @@ static void test_seeds(void) {
 }
 
 int main(void) {
-    test_records(); test_file(); test_seeds();
+    test_records(); test_patches(); test_file(); test_seeds();
     if (g_fail) { printf("t_android_pwlist: %d failures\n", g_fail); return 1; }
     printf("t_android_pwlist: ok\n");
     return 0;

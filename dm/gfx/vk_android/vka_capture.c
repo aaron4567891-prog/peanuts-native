@@ -471,6 +471,7 @@ static void cap_head(void) {
     const char *commit = getenv("DM_BUILD_COMMIT"), *tmp = getenv("DM_TEMP"), *pc = getenv("DM_VK_PCACHE");
     vcap_shlib_path(lib, sizeof lib);
     KV("format\t%u\n", CAP_VERSION); KV("backend\tvulkan\n"); KV("iface\t%d\n", VCAP_IFACE); KV("chain\t%s\n", DMSH_CHAIN); KV("vk_chain\t%s\n", DMSH_VK_CHAIN);
+    KV("submit_patch\t1\n");   // PEANUTS: every Vulkan SUBM in this file carries its inherited queue patch size
     KV("commit\t%s\n", commit && *commit ? commit : "unknown"); KV("title\t%s\n", DM_GAME_ID); KV("build\t%s\n", dm_main_build());
     KV("frame\t%d\n", g_cap_frame); KV("frames\t1\n"); KV("mtl_frame\t%llu\n", (unsigned long long)vka_frame()); KV("vk_shlib\t%s\n", lib);
     if (pc && *pc) KV("vk_pcache\t%s\n", pc); else if (tmp && *tmp) { char dp[1100]; vka_pcache_name(dp, sizeof dp, tmp, vka_driver_tag(), VKA_PCACHE_GEN); KV("vk_pcache\t%s\n", dp); }   // (vka_pso.c's default)
@@ -560,7 +561,12 @@ static void mkdir_p(const char *path) {   // the capture's folder
 void nvn_cap_submit(int n, const uint64_t *h) {
     if (!nvn_cap_enabled() || !g_cap_frame || g_cap_presents + 1 != (uint64_t)g_cap_frame) return;
     uint64_t t0 = now_ns();
-    mtl_finish();
+    // PEANUTS: as for a pool snapshot, earlier work (including parked queues) must have finished before sampling queue state.
+    if (!vka_wait_done(vka_fence_last(), UINT64_MAX)) {
+        cap_fail("prior submissions did not finish before the queue snapshot");
+        if (g_cap_active) cap_close(&g_cap_w);
+        g_cap_active = 0; g_cap_done = 1; return;   // no PRES: a partial capture is not replayable
+    }
     g_cap_cur_submit = ++g_cap_submit;
     if (!g_cap_active) {
         mkdir_p(g_cap_path);
@@ -581,6 +587,7 @@ void nvn_cap_submit(int n, const uint64_t *h) {
     CLOG("submit %u: registries and their textures %.1f s, records and their textures %.1f s, pool bytes %.1f s", g_cap_cur_submit, (t2 - t1) / 1e9, (t3 - t2) / 1e9, (now_ns() - t3) / 1e9);
     if (g_cap_nsync) { uint32_t ns = g_cap_nsync; cap_put(&g_cap_w, CAP_SYNC, g_cap_cur_submit, &ns, 4, 0); }
     cap_buf s = {0}; uint32_t nn = (uint32_t)n; cap_buf_put(&s, &nn, 4); cap_buf_put(&s, top, (size_t)n * 4);
+    cap_submit_patch patch; vka_cap_queue_patch(&patch); cap_buf_put(&s, &patch, sizeof patch);   // PEANUTS
     cap_put(&g_cap_w, CAP_SUBM, g_cap_cur_submit, s.p, s.n, 0); cap_buf_free(&s); free(top);
     g_cap_ns += now_ns() - t0;
 }

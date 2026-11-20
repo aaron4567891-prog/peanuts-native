@@ -6,6 +6,7 @@
 #include "../../gfx/vk_android/vka_bind.h"
 #include "../../gfx/vk_android/vka_abi_compat.h"
 #include "../../gfx/vk_android/vka_gml.h"
+#include "../../gfx/vk_android/vka_tess.h"   // PEANUTS: only measured domain modes are admitted.
 typedef unsigned treg_ent;   // a serial is enough to check registration identity
 #include "../../gfx/vk_android/vka_treg.h"
 #include "../../gfx/nvn/dmsh_chain.h"
@@ -465,6 +466,18 @@ static void test_gml(void) {
 }
 
 int main(void) {
+    {   // PEANUTS: never use a different library chain, malformed key or substring of another profile field.
+        FILE *f = tmpfile();
+        if (!f) return 1;
+        fputs("name\tvk_tess_triangles\t123456789abc\t0000000000000001\n"
+              "vk_tess_triangles\tabcdef123456\t0000000000000002\n"
+              "vk_tess_triangles\t123456789abc\t0000000000000003bad\n"
+              "vk_tess_triangles\t123456789abc\t00123456789abcde\r\n", f);
+        rewind(f);
+        uint64_t keys[1] = {0};
+        CHECK(vka_tess_keys(f, "123456789abc", keys, 1) == 1 && keys[0] == 0x00123456789abcdeull, "only the exact TES and Vulkan chain match");
+        fclose(f);
+    }
     test_made();
     test_entry_hash();
     test_compat();
