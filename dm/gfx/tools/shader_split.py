@@ -4136,7 +4136,7 @@ def single_shader_version(mains):
         return None
     build = build_id(mains[0])
     match = [v for v, modules in GAME.builds().items() if modules.get('main') == build and v in versions]
-    return match[0] if len(match) == 1 else None
+    return _game.shader_sets(GAME, versions)[match[0]] if len(match) == 1 else None
 
 
 def profile_source_version(source):

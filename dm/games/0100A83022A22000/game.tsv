@@ -14,14 +14,17 @@ ipa	Absolum.ipa
 app_category	public.app-category.action-games
 
 # ---- Versions ----
+build	v0	1.0.0	main=1d60d39fc40ec2ead6bad3bb794c1581	sdk=f118ae1c2e7728471aaf1a0d58484968
 build	v393216	1.1.1	main=916f5b8d61baa16d0939404ea047e129	subsdk2=ca1378cdd05a63438ef12ee7fbd5ca9c	sdk=f118ae1c2e7728471aaf1a0d58484968
 build	v458752	1.1.2	main=f2d7d0e177d1e60c33678a9a57ba2056	subsdk2=ca1378cdd05a63438ef12ee7fbd5ca9c	sdk=f118ae1c2e7728471aaf1a0d58484968
 package	v458752
-shader_versions	v458752
+shader_versions	v0 v393216 v458752
+shader_set_alias	v458752	v393216
+guest_vulkan_version	v0
 
 # ---- Files ----
 # load order as on Horizon: main, subsdk*, sdk (subsdk2 = NintendoSDK_movie, for FNA3D's video player). Not loaded: subsdk0 (NVIDIA's Vulkan driver) and subsdk1 (NVIDIA's OpenGL driver):
-# main imports EGL and Vulkan for SDL3's GL / Vulkan support, but FNA3D renders with NVN, and both drivers program the GPU through NvRm, which the host does not have
+# The updates render with NVN. Retail 1.0.0 uses SDL_GPU's Vulkan backend and vi surface; the Android host supplies Vulkan rather than loading the Switch NVIDIA drivers.
 modules	main subsdk2 sdk
 romfs_marker	data/textures
 zip_store	.bin:.bnk:.dat:.mp4:.nro:.otf:.metallib

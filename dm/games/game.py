@@ -64,6 +64,15 @@ class Game:
         return out
 
 
+def shader_sets(g, listed):
+    """Listed build → canonical source tag. A shader_set_alias never registers a build or relaxes its module checks."""
+    sets = {v: v for v in listed}
+    for alias, source in g.values('shader_set_alias'):
+        if alias in sets and source in sets:
+            sets[alias] = source
+    return sets
+
+
 def extra_dirs():   # profile folders outside the repository (DM_GAMES_DIR), searched after dm/games
     return [Path(p) for p in os.environ.get('DM_GAMES_DIR', '').split(':') if p]
 

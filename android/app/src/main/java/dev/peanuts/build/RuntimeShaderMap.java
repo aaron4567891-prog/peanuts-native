@@ -8,6 +8,11 @@ import java.io.InputStreamReader;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -71,15 +76,28 @@ public final class RuntimeShaderMap {
         return missingKeys(runtimeKeys(tools, titleId), titleId, library);
     }
 
+    /** Canonical shader sets other than this registered version's, in declaration order. An unlisted version gets no exemptions. */
+    public static List<String> otherVersions(String game, long version) {
+        Map<String,String> sets = new LinkedHashMap<>(), aliases = new LinkedHashMap<>();
+        for (String line : game.split("\n")) {
+            String[] c = line.trim().split("\t");
+            if (c.length == 2 && c[0].equals("shader_versions"))
+                for (String v : c[1].trim().split("\\s+")) if (v.matches("v[0-9]+")) sets.put(v, v);
+            if (c.length == 3 && c[0].equals("shader_set_alias")) aliases.put(c[1], c[2]);
+        }
+        aliases.forEach((a, s) -> { if (sets.containsKey(a) && sets.containsKey(s)) sets.put(a, s); });
+        String selected = sets.get("v" + version);
+        if (selected == null) return new ArrayList<>();
+        Set<String> others = new LinkedHashSet<>(sets.values());
+        others.remove(selected);
+        return new ArrayList<>(others);
+    }
+
     /** Exact-version file applicability, shared with the on-device split checks. No capture or selected-set waiver. */
     public static Set<String> otherVersionKeys(String map, String game, long version) {
-        Set<String> others = new HashSet<>(), keys = new HashSet<>(), applicable = new HashSet<>();
-        for (String line : game.split("\n")) {
-            String[] c = line.split("\t", 2);
-            if (c.length == 2 && c[0].trim().equals("shader_versions"))
-                for (String v : c[1].trim().split("\\s+")) if (v.matches("v[0-9]+")) others.add(v);
-        }
-        if (!others.remove("v" + version)) return keys;
+        List<String> others = otherVersions(game, version);
+        Set<String> keys = new HashSet<>(), applicable = new HashSet<>();
+        if (others.isEmpty()) return keys;
         for (String line : map.split("\n")) {
             String[] c = line.split("\t", 6);
             if (c.length <= 4 || !c[0].endsWith(".bin")) continue;

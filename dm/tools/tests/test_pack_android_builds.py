@@ -22,6 +22,7 @@ class Profile:   # what dump_modules asks of a game profile
     def __init__(self, modules, builds): self._m, self._b = modules, builds
     def words(self, key): return self._m.split()
     def builds(self): return self._b
+    def values(self, key): return []
 
 
 def nso(path, build_id):

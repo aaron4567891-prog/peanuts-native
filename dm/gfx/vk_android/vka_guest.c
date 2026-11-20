@@ -11,6 +11,8 @@
 
 static void *loader;
 static PFN_vkGetInstanceProcAddr gipa;
+static PFN_vkGetDeviceProcAddr gdpa;
+static PFN_vkCreateComputePipelines compile_compute __attribute__((used));
 static PFN_vkCreateInstance create_instance;
 static PFN_vkEnumerateInstanceExtensionProperties enumerate_extensions;
 static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  // read by the entry below
@@ -21,6 +23,11 @@ static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  /
 __attribute__((naked)) static void compile_on_host_stack(void) {
     __asm__("adrp x16, compile_pipelines\n"
             "ldr x16, [x16, :lo12:compile_pipelines]\n"
+            "b dm_bigstack_enter");
+}
+__attribute__((naked)) static void compute_on_host_stack(void) {
+    __asm__("adrp x16, compile_compute\n"
+            "ldr x16, [x16, :lo12:compile_compute]\n"
             "b dm_bigstack_enter");
 }
 #define GUEST_WSI(X) X(vkQueuePresentKHR) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkDestroySurfaceKHR) X(vkAcquireNextImageKHR) \
@@ -35,6 +42,8 @@ static void open_loader(void) {
     if (!loader) loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (!loader) die("[RED] guest Vulkan: cannot open Android's Vulkan loader: %s", dlerror());
     gipa = (PFN_vkGetInstanceProcAddr)dlsym(loader, "vkGetInstanceProcAddr");
+    gdpa = (PFN_vkGetDeviceProcAddr)dlsym(loader, "vkGetDeviceProcAddr");
+    compile_compute = (PFN_vkCreateComputePipelines)dlsym(loader, "vkCreateComputePipelines");
     create_instance = (PFN_vkCreateInstance)dlsym(loader, "vkCreateInstance");
     enumerate_extensions = (PFN_vkEnumerateInstanceExtensionProperties)dlsym(loader, "vkEnumerateInstanceExtensionProperties");
     compile_pipelines = (PFN_vkCreateGraphicsPipelines)dlsym(loader, "vkCreateGraphicsPipelines");
@@ -42,7 +51,7 @@ static void open_loader(void) {
 #define LOAD(f) real_##f = (PFN_##f)dlsym(loader, #f); if (!real_##f) die("[RED] guest Vulkan: selected loader lacks " #f);
     GUEST_WSI(LOAD)
 #undef LOAD
-    if (!gipa || !create_instance || !enumerate_extensions) die("[RED] guest Vulkan: selected loader lacks Vulkan instance dispatch");
+    if (!gipa || !gdpa || !compile_compute || !create_instance || !enumerate_extensions) die("[RED] guest Vulkan: selected loader lacks Vulkan instance dispatch");
     VLOG("guest Vulkan: Android loader (%s), mapping VI surfaces to the game window", vka_driver_tag() ? vka_driver_tag() : "system");
 }
 
@@ -69,7 +78,8 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
 
 // A binding cannot present to a replacement window. The swap extent is in the same
 // pre-transform buffer coordinates as the VI source crop (not the display size).
-typedef struct Binding { struct Binding *next; uintptr_t handle; uint64_t epoch; VkExtent2D extent; } Binding;
+typedef struct { VkPhysicalDevice gpu; VkSurfaceKHR surface; VkSurfaceCapabilitiesKHR caps; } SurfaceSample;
+typedef struct Binding { struct Binding *next; uintptr_t handle; uint64_t epoch; VkExtent2D extent; SurfaceSample sample; } Binding;
 static Binding *surfaces, *swaps;
 static pthread_mutex_t bindings_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t present_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -96,6 +106,17 @@ static uint64_t binding(Binding **list, uintptr_t handle, int remove, VkExtent2D
     return epoch;
 }
 
+// The queried physical device and *unmodified* host capabilities travel with this
+// surface, then its compositor-rotated swapchain. Never query by a global device.
+static void binding_sample(Binding **list, uintptr_t handle, SurfaceSample *sample, int store) {
+    pthread_mutex_lock(&bindings_mu);
+    for (Binding *b = *list; b; b = b->next) if (b->handle == handle) {
+        if (store) b->sample = *sample; else *sample = b->sample;
+        break;
+    }
+    pthread_mutex_unlock(&bindings_mu);
+}
+
 static VkResult surface(VkInstance instance, const VkViSurfaceCreateInfoNN *in, const VkAllocationCallbacks *alloc, VkSurfaceKHR *out) {
     PFN_vkCreateAndroidSurfaceKHR fn = (PFN_vkCreateAndroidSurfaceKHR)gipa(instance, "vkCreateAndroidSurfaceKHR");
     if (!fn) return VK_ERROR_EXTENSION_NOT_PRESENT;
@@ -107,7 +128,10 @@ static VkResult surface(VkInstance instance, const VkViSurfaceCreateInfoNN *in, 
     VkAndroidSurfaceCreateInfoKHR ci = {.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, .window = win};
     Binding *b = malloc(sizeof *b);
     VkResult r = b ? fn(instance, &ci, alloc, out) : VK_ERROR_OUT_OF_HOST_MEMORY;
-    if (r == VK_SUCCESS) bind_handle(&surfaces, b, (uintptr_t)*out, epoch); else free(b);
+    if (r == VK_SUCCESS) {
+        b->sample = (SurfaceSample){0};
+        bind_handle(&surfaces, b, (uintptr_t)*out, epoch);
+    } else free(b);
     ANativeWindow_release(win);
     vka_guest_end_wsi();
     VLOG("guest vkCreateViSurfaceNN: %d", r);
@@ -128,6 +152,10 @@ static VkResult guest_vkCreateSwapchainKHR(VkDevice d, const VkSwapchainCreateIn
     pthread_mutex_unlock(&present_mu);
     if (r == VK_SUCCESS) {
         b->extent = ci->imageExtent;
+        b->sample = (SurfaceSample){0};
+        if (ci->preTransform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+            binding_sample(&surfaces, (uintptr_t)ci->surface, &b->sample, 0);
+        VLOG("guest swapchain %ux%u, preTransform %#x", ci->imageExtent.width, ci->imageExtent.height, ci->preTransform);
         bind_handle(&swaps, b, (uintptr_t)*out, epoch);
     } else free(b);
     vka_guest_end_wsi();
@@ -142,7 +170,22 @@ static void guest_vkDestroySwapchainKHR(VkDevice d, VkSwapchainKHR s, const VkAl
     if (!vka_guest_begin_wsi(binding(&surfaces, (uintptr_t)s, 0, NULL))) return VK_ERROR_SURFACE_LOST_KHR; \
     VkResult r = real_##name args; vka_guest_end_wsi(); return r; }
 SURFACE_QUERY(vkGetPhysicalDeviceSurfaceSupportKHR, (VkPhysicalDevice d, uint32_t queue, VkSurfaceKHR s, VkBool32 *out), (d, queue, s, out))
-SURFACE_QUERY(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, (VkPhysicalDevice d, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out), (d, s, out))
+static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice d, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out) {
+    if (!vka_guest_begin_wsi(binding(&surfaces, (uintptr_t)s, 0, NULL))) return VK_ERROR_SURFACE_LOST_KHR;
+    VkResult r = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d, s, out);
+    if (r == VK_SUCCESS) {
+        SurfaceSample sample = {.gpu = d, .surface = s, .caps = *out};
+        binding_sample(&surfaces, (uintptr_t)s, &sample, 1);
+        VkSurfaceTransformFlagBitsKHR vi = guest_vi_transform(out);
+        if (vi != out->currentTransform) {
+            static _Atomic int logged;
+            if (!atomic_exchange(&logged, 1)) VLOG("guest VI transform %#x (Android %#x, extent %ux%u); compositor rotates", vi, out->currentTransform, out->currentExtent.width, out->currentExtent.height);
+            out->currentTransform = vi;
+        }
+    }
+    vka_guest_end_wsi();
+    return r;
+}
 SURFACE_QUERY(vkGetPhysicalDeviceSurfaceFormatsKHR, (VkPhysicalDevice d, VkSurfaceKHR s, uint32_t *n, VkSurfaceFormatKHR *out), (d, s, n, out))
 SURFACE_QUERY(vkGetPhysicalDeviceSurfacePresentModesKHR, (VkPhysicalDevice d, VkSurfaceKHR s, uint32_t *n, VkPresentModeKHR *out), (d, s, n, out))
 #undef SURFACE_QUERY
@@ -191,6 +234,19 @@ static VkResult guest_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
         VLOG("guest VI source [%d,%d..%d,%d] on %ux%u (empty = full)", rect.left, rect.top, rect.right, rect.bottom, extent.width, extent.height);
     }
     VkResult r = real_vkQueuePresentKHR(q, info);
+    if (r == VK_SUBOPTIMAL_KHR && info->swapchainCount == 1 &&
+        (!info->pResults || info->pResults[0] == VK_SUBOPTIMAL_KHR)) {
+        SurfaceSample sample = {0};
+        binding_sample(&swaps, (uintptr_t)info->pSwapchains[0], &sample, 0);
+        if (sample.gpu && guest_vi_transform(&sample.caps) != sample.caps.currentTransform) {
+            VkSurfaceCapabilitiesKHR now = {0};
+            VkResult checked = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(sample.gpu, sample.surface, &now);
+            r = checked == VK_SUCCESS ? guest_compositor_present(r, &sample.caps, &now) : checked;
+            if (info->pResults) info->pResults[0] = r;
+            static _Atomic int logged;
+            if (r == VK_SUCCESS && !atomic_exchange(&logged, 1)) VLOG("guest VI present: compositor rotation unchanged, keeping swapchain");
+        }
+    }
     pthread_mutex_unlock(&present_mu);
     vka_guest_end_wsi();
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {
@@ -230,10 +286,26 @@ int vka_guest_enabled(void) {
     return guest_title_selected(getenv("DM_GUEST_VULKAN"), DM_GAME_ID);
 }
 
-void *vka_guest_import(const char *name) {
-    if (name[0] != 'v' || name[1] != 'k') return NULL;
-    if (!vka_guest_enabled()) return NULL;
-    pthread_once(&once, open_loader);
+// SDL queries these in addition to the direct-import list. Resolve only Vulkan commands
+// reviewed for the guest ABI, and only when the selected instance/device exposes them.
+static const char *const sdl_commands[] = {
+    "vkCmdBeginDebugUtilsLabelEXT", "vkCmdBlitImage", "vkCmdClearColorImage",
+    "vkCmdClearDepthStencilImage", "vkCmdCopyBuffer", "vkCmdDispatch",
+    "vkCmdDispatchIndirect", "vkCmdDrawIndexedIndirect", "vkCmdDrawIndirect",
+    "vkCmdEndDebugUtilsLabelEXT", "vkCmdInsertDebugUtilsLabelEXT", "vkCmdSetDepthBias",
+    "vkCreatePipelineCache", "vkDestroyPipelineCache", "vkEnumerateInstanceLayerProperties",
+    "vkGetFenceStatus", "vkGetPhysicalDeviceFormatProperties", "vkGetPhysicalDeviceImageFormatProperties",
+    "vkGetPhysicalDeviceProperties2KHR", "vkGetPipelineCacheData", "vkResetCommandBuffer",
+    "vkResetCommandPool", "vkResetDescriptorPool", "vkSetDebugUtilsObjectNameEXT"
+};
+
+static PFN_vkVoidFunction guest_gipa(VkInstance instance, const char *name);
+static PFN_vkVoidFunction guest_gdpa(VkDevice device, const char *name);
+
+static void *guest_override(const char *name) {
+    if (!strcmp(name, "vkGetInstanceProcAddr")) return guest_gipa;
+    if (!strcmp(name, "vkGetDeviceProcAddr")) return guest_gdpa;
+    if (!strcmp(name, "vkCreateComputePipelines")) return compute_on_host_stack;
     if (!strcmp(name, "vkCreateInstance")) return create;
     if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) return enumerate;
     if (!strcmp(name, "vkCreateViSurfaceNN")) return surface;
@@ -241,11 +313,35 @@ void *vka_guest_import(const char *name) {
 #define WRAPPED(f) if (!strcmp(name, #f)) return guest_##f;
     GUEST_WSI(WRAPPED)
 #undef WRAPPED
-    for (size_t i = 0; i < sizeof direct / sizeof *direct; ++i) if (!strcmp(name, direct[i])) {
-        void *fn = dlsym(loader, direct[i]);
-        if (!fn) die("[RED] guest Vulkan: selected Android loader does not export %s", direct[i]);
-        return fn;
-    }
     return NULL;
+}
+
+static int listed(const char *name, const char *const *names, size_t n) {
+    for (size_t i = 0; i < n; ++i) if (!strcmp(name, names[i])) return 1;
+    return 0;
+}
+
+static PFN_vkVoidFunction guest_proc(VkInstance instance, VkDevice device, const char *name) {
+    if (!name || strncmp(name, "vk", 2)) return NULL;
+    PFN_vkVoidFunction wrapper = (PFN_vkVoidFunction)guest_override(name);
+    if (!wrapper && !listed(name, direct, sizeof direct / sizeof *direct) &&
+        !listed(name, sdl_commands, sizeof sdl_commands / sizeof *sdl_commands)) return NULL;
+    const char *host = !strcmp(name, "vkCreateViSurfaceNN") ? "vkCreateAndroidSurfaceKHR" : name;
+    PFN_vkVoidFunction fn = device ? gdpa(device, host) : gipa(instance, host);
+    return fn && wrapper ? wrapper : fn;
+}
+
+static PFN_vkVoidFunction guest_gipa(VkInstance i, const char *name) { return guest_proc(i, VK_NULL_HANDLE, name); }
+static PFN_vkVoidFunction guest_gdpa(VkDevice d, const char *name) { return d ? guest_proc(VK_NULL_HANDLE, d, name) : NULL; }
+
+void *vka_guest_import(const char *name) {
+    if (name[0] != 'v' || name[1] != 'k' || !vka_guest_enabled()) return NULL;
+    pthread_once(&once, open_loader);
+    void *fn = guest_override(name);
+    if (fn) return fn;
+    if (!listed(name, direct, sizeof direct / sizeof *direct)) return NULL;
+    fn = dlsym(loader, name);
+    if (!fn) die("[RED] guest Vulkan: selected Android loader does not export %s", name);
+    return fn;
 }
 #endif

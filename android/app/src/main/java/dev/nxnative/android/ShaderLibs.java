@@ -333,10 +333,10 @@ final class ShaderLibs {
 
     /** The listed versions other than the dump's, when the dump's version is listed; else none (a single-version profile, a version the tables were not made from) */
     static List<String> otherVersions(File profile, long version) {
-        List<String> listed = shaderVersions(profile);
-        if (!listed.contains("v" + version)) return new ArrayList<>();
-        listed.removeIf(v -> v.equals("v" + version));
-        return listed;
+        try {
+            return dev.peanuts.build.RuntimeShaderMap.otherVersions(
+                    new String(Files.readAllBytes(new File(profile, "game.tsv").toPath()), StandardCharsets.UTF_8), version);
+        } catch (IOException e) { return new ArrayList<>(); }
     }
 
     /** The keys of the profile's map whose source is tagged with a listed version other than the dump's: shaders only those versions have */

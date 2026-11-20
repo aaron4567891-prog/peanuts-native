@@ -4,6 +4,8 @@ Update 1.1.2 (v458752) over the base game (v0), SDK 18.3.2. FNA (XNA 4 reimpleme
 
 Status: brought up on 1.1.2 on the Mac: the logo movie, the licence agreement, the main menu, the campfire character select, the `WOF_Intro` intro movie and into the first level (the story's intro blurbs past, no error to frame 17,400 of a 300 s scripted route), at 60 fps with real sound and saves; about 2.5 GB resident (2531 MB at frame 14,700).
 
+**Android readiness: opening gameplay verified** on retail 1.0.0, AYN Odin 2, Android 13, Turnip v27.0.0-R1 (Adreno 740). [The guarded route](#android-route-retail-100) reached player-controlled Galandra in Grandery. This is not a full-game, combat, Thor or update compatibility claim; the Android profile remains opt-in.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -36,7 +38,12 @@ The effects (`.xnb`) are XNA's D3D9 effects (MOJOSHADER is linked in and parses 
 
 ## Files and shaders
 
-- The shaders the GPU runs are 163 GLSLC outputs in `rom:/shaders.nx.bin` (a u32 count, then per entry a u32 hash, a u32 size and one whole output), which `shader_split.py` reads as a loose file no other reader takes: 162 unique shaders, 83 pixel and 79 vertex, every vertex shader paired with the single-stage cover. Groups `fna` and `data` (`shader_groups`).
+- Retail 1.0.0 (v0) loads `main` and `sdk`. There is no `subsdk2` in its ExeFS. The other libraries export Vulkan (`subsdk0`) and EGL (`subsdk1`); neither Nintendo driver is loaded on Android. Unlike the NVN updates, the base uses FNA3D's SDLGPU driver: `main` imports `vkGetInstanceProcAddr`, requests `VK_NN_vi_surface`, contains MojoShader's SPIR-V emitter and imports no NVN symbols. On Thor without guest Vulkan, the first failed query is `vkGetInstanceProcAddr(NULL, "vkEnumerateInstanceExtensionProperties")` (`main+0x1556d0a` names the command). SDL reports no supported GPU backend and `nnMain` returns before the title screen. The loose shader survey is not proof of which shaders this renderer submits.
+- Odin 2, Turnip Adreno 740: the Android Vulkan bridge created the instance and VI surfaces; the logos and title drew. The first title was sideways although the swapchain already had the right 1920×1080 size. Retail `main+0x1e60d4` reads `capabilities.currentTransform` and `+0x1e6100` copies it to `preTransform`, without rotating the game's pixels. VI now exposes identity when supported so Android's compositor, not the guest, handles panel rotation. No resize or crop workaround.
+- The compositor-rotation retest showed an upright title, menu and character select, but recreated 3,271 VI surfaces and swapchains in roughly a minute. Android 13's `QueuePresentKHR` reports `VK_SUBOPTIMAL_KHR` when the queued image's transform differs from the panel hint; SDL responds by rebuilding its swapchain. For a single compositor-rotated VI swapchain the bridge checks the live host capabilities against those seen at creation. Only an unchanged, successfully queued frame is treated as optimal for VI. Resize, rotation, out-of-date and lost-surface results still reach the guest.
+- Base route landmarks differ from the updates: `data/videos/logos_switch.ogv` and `WOF_Intro_switch.ogv` are Ogg/Theora, not the H.264 movie-module path. All 23 loose `data/*.xnb` effects begin with the D3D9 effect token `0xfeff0901`.
+- The base's `rom:/shaders.nx.bin` has 131 length-prefixed GLSLC outputs: 66 vertex and 65 pixel, all distinct. Scanning `main` and all 3,573 RomFS files gave exactly the same 131 keys. None matches an update key.
+- The updates use the existing 162-key profile (83 pixel, 79 vertex; 163 archive records). This map was captured on 1.1.1 in `e63b8eca`; 1.1.2 registered the same table in `82680546`. The map tags their shared set `v393216` and the base set `v0`, so preparing one build still requires **every** key of that build.
 - `romfs_marker`: `data/textures`.
 
 ## Code
@@ -49,7 +56,17 @@ The effects (`.xnb`) are XNA's D3D9 effects (MOJOSHADER is linked in and parses 
 - **Resolved: SIGSEGV in `vi::CreateLayer(Layer**, Display*, int, int)`** (`sdk+0x3f9bc4`, from SDL3's Switch video driver at `main+0x239304`): the overload with the layer's size; the host had only the two-argument one. It returns the static layer (`hle_vi.c`). The survey's import table had listed every vi call as unhooked: `nso_syms.py host_hooks` read only `dm/host`, and the vi hooks are in `dm/gfx` (it reads `dm/gfx` and `dm/gfx/nvn` now).
 - **AudioIn** (SDL3's audio driver lists the input devices when its audio starts): the host has no microphone. `ListAudioIns` reports none, both opens fail, and the calls that need an open AudioIn answer without touching the game's object (`hle_audio.c`).
 - **Epic Online Services** in an NRO (`rom:/nro/EOSSDK-Switch-Shipping.nro`, loaded with `ro::LoadModule`; `main` imports the `EOS_*` functions). Before the host loaded NROs, the imports stayed `UNIMPL` stubs and `EOS_Platform_Create` handed back a garbage handle; the game checks it (`[EOS] Failed to create platform`) and plays offline. **Current:** the host never loads an online SDK: an NRO that exports `EOS_Platform_Create` is left out of the pack (`dm/tools/nro_collect.py` `ONLINE_SDKS`, a `refused` row in `nro.tsv`) and `ro::LoadModule` refuses it with one log line (`refused …: an online SDK (Epic Online Services), not loaded`). Offline, local saves.
-- **The modules:** `main` imports EGL (SDL3's GL support, the same 13 EGL functions as Digimon Story Cyber Sleuth) and `vkGetInstanceProcAddr` (its Vulkan support), but FNA3D renders with NVN and names no GL function. NVIDIA's OpenGL and Vulkan drivers program the GPU through NvRm, which the host does not have, so they are never loaded (`profile_guess.py` `GPU_DRIVERS`); the EGL imports stay unbound stubs that nothing calls.
+- **The update modules:** `main` imports EGL (SDL3's GL support, the same 13 EGL functions as Digimon Story Cyber Sleuth) and `vkGetInstanceProcAddr` (its Vulkan support), but FNA3D renders with NVN and names no GL function. NVIDIA's OpenGL and Vulkan drivers program the GPU through NvRm, which the host does not have, so they are never loaded (`profile_guess.py` `GPU_DRIVERS`); the EGL imports stay unbound stubs that nothing calls.
+
+## Android route (retail 1.0.0)
+
+Start from a fresh save. Wait for the indicated screen before each input; the Mac frame numbers below are not cues for this build.
+
+1. From the upright title, open **New Game**. Select **Galandra** at the camp, then press **A** at **Start**.
+2. Let the Ogg intro finish. Advance each of the two forest dialogue lines after it appears. Wait for the **Pass of Roncesvalles / Grandery** field before testing movement.
+3. Hold the left stick right. Galandra moved past Karl and the campfire, then into the mountain scenery. Y was pressed, but a landed hit was not verified.
+
+The final APK (`12ed25b166579fa94c1f5e705b754ab6bcdbd5978950e772e887db20b69de277`) made **four swapchains and four VI surfaces over 145.84 seconds**, versus 3,271 of each in the earlier orientation-only run. The control recording is 37.98 s / 2,279 frames (SHA-256 `dc6a407d4125e9fd6268ce44a48aa6a1a238aff68c90c1d407bc6c27501f3294`). Menus, foreground and scenery were upright during the observed route.
 
 ## Mac routes
 
