@@ -3,7 +3,9 @@
 
 ## Status and build
 
-Host preparation for **1.0.6 (v131072)** only. The patch CNMT `01007B102141A800` names application `01007B102141A000`; the version label comes from its `control.nacp`. Its program-0 ExeFS supplies `main`, the Nintendo movie library (`subsdk0`, imported by `main`) and `sdk` 20.5.21. Their IDs are in [game.tsv](game.tsv). The base reports 1.0.2 (`main=b008189564487bf4e18dfa587286f6c1`); its executable is not registered. On Odin 2 the original profile entered `nninitStartup` and opened its heap, then stopped during static initialization before the title screen. The larger alias region below has not been tested on hardware; rendering, saves and performance remain unverified.
+Switch update **1.0.6 (v131072)** only. The patch CNMT `01007B102141A800` names application `01007B102141A000`; the version label comes from its `control.nacp`. Its program-0 ExeFS supplies `main`, the Nintendo movie library (`subsdk0`, imported by `main`) and `sdk` 20.5.21. Their IDs are in [game.tsv](game.tsv). The base reports 1.0.2 (`main=b008189564487bf4e18dfa587286f6c1`); its executable is not registered.
+
+**Odin 2 bring-up:** the original profile opened its heap but stopped before presenting. With the larger alias region it reserved 13.01 GiB, retained the same 1.84 GiB heap and presented at least 144 frames. The opening capture on Turnip v27.0.0-R1 shows tiled, overlapping colored glyphs above a black area instead of a readable image. Presenting frames is not evidence of correct rendering or playable gameplay. The newer private runtime is a comparison candidate, not a verified fix.
 
 ## Shaders
 
