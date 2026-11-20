@@ -78,11 +78,11 @@ ANativeWindow *vka_guest_acquire_window(uint64_t *epoch) {
     return w;
 }
 
-int vka_guest_begin_wsi(uint64_t epoch) {
+ANativeWindow *vka_guest_begin_wsi(uint64_t epoch) {
     pthread_mutex_lock(&g_pmu);
-    int ok = !g_thread_up && guest_window_enter(&g_guest_window, epoch);
+    ANativeWindow *w = !g_thread_up && guest_window_enter(&g_guest_window, epoch) ? g_win_new : NULL;
     pthread_mutex_unlock(&g_pmu);
-    return ok;
+    return w;
 }
 
 void vka_guest_end_wsi(void) {
