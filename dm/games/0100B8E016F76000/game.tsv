@@ -1,4 +1,4 @@
-# NieR:Automata, Asian release (title 0100B8E016F76000).
+# NieR:Automata 1.0.3 (v131072), Asian release (title 0100B8E016F76000): the global profile 010056B015FE8000 with this release's main build.
 # Format: see dm/games/README.md; bring-up evidence and status: README.md.
 
 # ---- Identity ----
@@ -14,10 +14,8 @@ pad_layout	full
 
 # ---- Versions ----
 build	v131072	1.0.3	main=98397a10419894652f372d4dc1b6fc2c	subsdk0=be1ee79a9968a35a6b63fc8f1036a6d4	sdk=e8cdceb1e77a8465fe20f21928e8d296
-build	v0	1.0.1	main=c76e3e47492626dc717182b14e6309ca	subsdk0=be1ee79a9968a35a6b63fc8f1036a6d4	sdk=e8cdceb1e77a8465fe20f21928e8d296
 package	v131072
-shader_versions	v0 v131072
-shader_set_alias	v0	v131072
+shader_versions	v131072
 
 # ---- Files ----
 # every module main imports from
@@ -35,7 +33,7 @@ app_pool	0xCD500000
 sys_resource	0x1000000
 
 # ---- Rendering ----
-# Dynamic-resolution and 60 fps patches apply to the registered 1.0.3 main only.
+# The native clock measures elapsed time; dynamic-resolution thresholds target 60 fps in patches.py.
 present_interval	display
 fps_target	60
 # The renderer subtracts two raw timestamp reports to measure its GPU cost.
