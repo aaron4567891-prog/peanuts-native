@@ -25,6 +25,7 @@ The global profile's keys:
 - iPhone 15 Pro (player's report, handheld mode): 60 fps through most of the flight; the heaviest later scenes (1,100–2,070 draws a frame) fell to about 15 fps once the phone was thermally serious, with up to 28 ms of translation and 56 ms of GPU work a frame. The dynamic-resolution control was not yet in that build.
 
 - Current reconciliation: all 1,225 shaders and 96 mesh pairs build for Mac and iOS on chain `a78f966a7b38`, with a separate Asian-profile stamp. The shader inputs match the verified global package. The Asian executable and iPhone runtime were not locally retested for this reconciliation.
+- Asian base 1.0.1 (v0): control data and executable headers identify `main` as `c76e3e47492626dc717182b14e6309ca`; `subsdk0` and `sdk` match 1.0.3. The base split matches all 1,225 stage/key pairs, 31 compute answers and 902 vertex/pixel pairs. Its three Android modules and Vulkan library build without the 1.0.3 main patches. This is a pack check, not an Android gameplay result.
 
 ## Found on this game
 

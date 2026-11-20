@@ -1,4 +1,4 @@
-# Game profile of FINAL FANTASY TACTICS - The Ivalice Chronicles (Switch, update 1.4.0 = v393216). Plays on the Mac and on the iPhone
+# Game profile of FINAL FANTASY TACTICS - The Ivalice Chronicles (Switch). Update 1.4.0 plays on the Mac and on the iPhone.
 # Format: see dm/games/README.md
 # Square Enix's engine on SDK 19.3.9 (sdk byte-identical to Hades II's), NVN: main imports only nvnBootstrapLoader, and the bundled OpenGL driver (subsdk0) is not loaded. Files are loose in
 # resources/ and resources_nx/ (textures .tex, models, CRI ADX audio, CRI USM movies decoded by the game's own CRI Mana on the CPU)
@@ -16,8 +16,11 @@ pad_layout	full
 
 # ---- Versions ----
 build	v393216	1.4.0	main=3cfd457814dd647f4cd0f0ae9f9454d2	sdk=d83a56a5558798414c78ec722867a7da
+# PEANUTS: observed in the 1.2.0 update ExeFS; the 1.4.0 main's job-pool patch is not registered for this build.
+build	v262144	1.2.0	main=aaaa1ed3b0a458d66ab322e166622286	sdk=d83a56a5558798414c78ec722867a7da
 package	v393216
-shader_versions	v393216
+shader_versions	v262144 v393216
+shader_set_alias	v262144	v393216
 
 # ---- Files ----
 # load order as on Horizon: main, sdk; not loaded, main takes nothing from it the host does not supply: subsdk0 (NintendoSDK_OpenGL)
