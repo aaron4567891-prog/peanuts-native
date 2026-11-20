@@ -51,9 +51,29 @@
     "0100A3D008C5C000",
     "01008F6008C5E000",
     "010051C0134F8000",
-    "01008BC024FDE000"
+    "01008BC024FDE000",
+    "0100300012F2A000",
+    "01002B00111A2000"
   ],
   "games": [
+    {
+      "title_id": "0100300012F2A000",
+      "name": "Advance Wars 1+2: Re-Boot Camp",
+      "profile_name": "Advance Wars 1+2: Re-Boot Camp",
+      "builds": [
+        {
+          "version": "v0",
+          "number": 0,
+          "display": "1.0.0"
+        }
+      ],
+      "readme_update": "1.0.0",
+      "package": "v0",
+      "companion": false,
+      "since": "0.1.6",
+      "profile": "dm/games/0100300012F2A000/game.tsv",
+      "note": "dm/games/0100300012F2A000/README.md"
+    },
     {
       "title_id": "01006F8002326000",
       "name": "Animal Crossing: New Horizons",
@@ -369,6 +389,29 @@
       "since": null,
       "profile": "dm/games/010055D009F78000/game.tsv",
       "note": "dm/games/010055D009F78000/README.md"
+    },
+    {
+      "title_id": "01002B00111A2000",
+      "name": "Hyrule Warriors: Age of Calamity",
+      "profile_name": "Hyrule Warriors: Age of Calamity",
+      "builds": [
+        {
+          "version": "v327680",
+          "number": 327680,
+          "display": "1.3.0"
+        },
+        {
+          "version": "v0",
+          "number": 0,
+          "display": "1.0.0"
+        }
+      ],
+      "readme_update": "1.0.0, 1.3.0",
+      "package": "v327680",
+      "companion": false,
+      "since": "0.1.6",
+      "profile": "dm/games/01002B00111A2000/game.tsv",
+      "note": "dm/games/01002B00111A2000/README.md"
     },
     {
       "title_id": "01004D300C5AE000",

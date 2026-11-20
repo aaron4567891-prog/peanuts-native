@@ -2,6 +2,10 @@
 
 Update 1.3.0 (v327680) over the base game, with four DLC packages (one is only a licence). SDK 9.6.0. Koei Tecmo's KTGL engine on NVN. Modules `main`, `subsdk0` (Nintendo's movie library, NintendoSDK_movie, as in Metroid Dread) and `sdk`. Plays on the iPhone; 60 fps (30 on the Switch) through the host's frame step. Started from the NSP script's provisional profile.
 
+The Android pack also accepts the standalone base (v0, NACP 1.0.0). Its `main` build is `935ebe83c4a0658348a8a1c05cf8dac3`; `subsdk0` and `sdk` match 1.3.0. The base gets no frame-step patch or FPS state page: the Android NVN host follows the game's present interval instead of applying the update's 60 fps target. The frame-step addresses and measurements below are for 1.3.0.
+
+On Android, Link moved and attacked in **The Battle of Hyrule Field** on both AYN Thor and AYN Odin 2 with the base game (1.0.0). On Odin 2, a New Game on Normal difficulty reached 50 KOs. Three five-second samples on the bridge measured 29.9–30.0 fps on Odin 2 (Turnip v27.0.0-R1, Adreno 740). Neither run cleared the mission. These runs did not test DLC or update 1.3.0.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -75,6 +79,7 @@ Update 1.3.0 (v327680) over the base game, with four DLC packages (one is only a
 - Everything sits in RDB archives: `asset/*.rdb` is the index (`_DRK0000` header, one `IDRK0000` record per file); `asset/*.rdb.bin*` and `asset/data/*.file` hold `IDRK` entries, zlib in 16 KB chunks (flag 0x100000). The DLC folders add `.rdb.bin3_0` files of the same layout ([01](../../../docs/agents/01-extract.md#compressed-romfs-content)). `romfs_marker` is `asset/MaterialEditor.rdb.bin`.
 - Shaders: 40,726 GLSLC outputs (37,043 pixel, 3,440 vertex, 241 compute, 2 geometry): KTGL's G2S containers (`_S2G3000`, type KTID `0x7bcd279f`; 23,108 entries in `asset/system.rdb.bin*`, 2.3 GB inflated) and one `_DOK0000` container (type `0x20a6a0bb`, the engine's system resources: 151 bare GLSLC outputs, 21 of them drawn in the first battle), plus 117 in `main` (`shader_split.py` `idrk_shaders`). Many have 0x850-byte controls and the compute ones no code header. Mario's texture handle layout (`0x20 + 8 × slot`); pairs come from the single-stage cover (`separable_pairs`).
 - `glslc_section` took 3 more outputs (GLSLC version 0x1d.0, whose control +0x20 holds odd values) that used to be dropped ([GLSLC outputs read through their section headers](../../../docs/reference/shaders.md#glslc-outputs-read-through-their-section-headers)).
+- The base-only full scan found 40,287 keys (36,617 pixel, 3,428 vertex, 240 compute, 2 geometry) in `asset/system.rdb.bin` and `main`. All are in the update map with the same compute facts and vertex/pixel pairs. The other 442 keys (306 from `system.rdb.bin1`, 136 from `system.rdb.bin2`) carry the `/v327680/` prefix: a base pack omits them, an update pack still requires them.
 
 ## Mac routes
 

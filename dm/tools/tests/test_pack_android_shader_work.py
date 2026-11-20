@@ -40,6 +40,19 @@ class ShaderWork(unittest.TestCase):
         self.assertNotIn("work / 'android-shaders' / 'work'", src)
         self.assertNotIn("work / 'android-shaders' / 'keys.txt'", src)
 
+    def test_base_and_update_do_not_share_a_default_split_or_library(self):
+        work = Path('title-work')
+        g = pack_android.game.load('01002B00111A2000')
+        args = argparse.Namespace(pack_ver=0, shader_cache=None, shader_pkg=None)
+        base = pack_android.shader_paths(args, g, work)
+        args.pack_ver = 327680
+        update = pack_android.shader_paths(args, g, work)
+        self.assertNotEqual(base[0], update[0])
+        self.assertNotEqual(base[1], update[1])
+        # An on-device job passes its own already-built cache to the in-process pack step.
+        args.shader_cache, args.shader_pkg = Path('job/lib'), Path('job/pkg')
+        self.assertEqual(pack_android.shader_paths(args, g, work), (args.shader_cache, args.shader_pkg))
+
     def test_optional_absences_reach_builder_without_relaxing_package_checks(self):  # PEANUTS
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

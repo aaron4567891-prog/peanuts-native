@@ -24,6 +24,7 @@
 # on DKB with -J 12. Without a package (the default folder or --shader-pkg) the dump is split into it first (split_shaders), and the split must hold every shader of the
 # profile's shader_map.tsv; vk_android_build.py reads each shader from the package by its key, so a package of another split (base, update and DLC RomFS together) builds the
 # same library and one that lacks a shader stops the build. --no-shaders leaves them out.
+# For multi-version profiles these two default paths live under android-shaders/v<game version>/: a base split or library may omit shaders its update requires.
 # --in-process (the phone's packer, android/ONDEVICE.md: an app may not start programs, and its process must not fork): the rewriter runs in this Python, one module after the other
 # (runpy, with DM_REWRITE_J=1), and the shader library is not built here (it must be current in the cache, or --no-shaders).
 # Each module is rewritten into <out>/.rewrite-<module>/ and moved into the pack when complete, its <module>.android.key last (a module without its key is
@@ -925,17 +926,25 @@ def shader_work(a, work):
     return a.shader_cache.resolve().parent / 'work' if a.shader_cache else work / 'android-shaders' / 'work'
 
 
+def shader_paths(a, g, work):
+    root = work / 'android-shaders'
+    if len(shader_versions(g)) > 1:
+        root /= f'v{a.pack_ver}'
+    return a.shader_cache or root / 'lib', a.shader_pkg or root / 'pkg'
+
+
 def pack_shaders(a, g, work, out, vdir, parts=None, aoc=()):
     """shaders/v-<V>/ in the pack: an up-to-date library from the cache (built there first when it is missing or stale, from the shader package, split from the dump
     first when there is none and --shader-pkg names none). → the library path in the pack, or None"""
     require_shaders(g)   # PEANUTS: an empty map without the profile's word for it is no library to pack
     v = vk_chain(); name = VK_PREFIX + v
-    cache = (a.shader_cache or work / 'android-shaders' / 'lib').resolve(); lib = cache / name
+    cache, pkg = shader_paths(a, g, work)
+    cache = cache.resolve(); lib = cache / name
     dst = out / 'shaders' / name
     stage('checking the shader library')
     if not library_current(lib, g):
         if a.in_process: raise Error(f'no current shader library {lib}: --in-process does not build one yet (vk_android_build.py starts the translator and spirv-val as programs); --no-shaders packs without')
-        pkg = (a.shader_pkg or work / 'android-shaders' / 'pkg').resolve()
+        pkg = pkg.resolve()
         if not pkg.is_dir(): split_shaders(a, g, vdir, pkg, parts, aoc, collected_nros(work))   # also into a --shader-pkg folder that is not there yet
         py = shader_python(a.shader_python)
         print(f'shaders: building the Vulkan library {lib} from {pkg} with {py} (J={a.J}; about 10 minutes on DKB)', flush=True)
