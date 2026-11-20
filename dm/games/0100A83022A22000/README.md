@@ -4,6 +4,8 @@ Update 1.1.2 (v458752) over the base game (v0), SDK 18.3.2. FNA (XNA 4 reimpleme
 
 Status: brought up on 1.1.2 on the Mac: the logo movie, the licence agreement, the main menu, the campfire character select, the `WOF_Intro` intro movie and into the first level (the story's intro blurbs past, no error to frame 17,400 of a 300 s scripted route), at 60 fps with real sound and saves; about 2.5 GB resident (2531 MB at frame 14,700).
 
+**Android readiness: opening gameplay verified** on retail 1.0.0, AYN Odin 2, Android 13, Turnip v27.0.0-R1 (Adreno 740). [The guarded route](#android-route-retail-100) reached player-controlled Galandra in Grandery. This is not a full-game, combat, Thor or update compatibility claim; the Android profile remains opt-in.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -55,6 +57,16 @@ The effects (`.xnb`) are XNA's D3D9 effects (MOJOSHADER is linked in and parses 
 - **AudioIn** (SDL3's audio driver lists the input devices when its audio starts): the host has no microphone. `ListAudioIns` reports none, both opens fail, and the calls that need an open AudioIn answer without touching the game's object (`hle_audio.c`).
 - **Epic Online Services** in an NRO (`rom:/nro/EOSSDK-Switch-Shipping.nro`, loaded with `ro::LoadModule`; `main` imports the `EOS_*` functions). Before the host loaded NROs, the imports stayed `UNIMPL` stubs and `EOS_Platform_Create` handed back a garbage handle; the game checks it (`[EOS] Failed to create platform`) and plays offline. **Current:** the host never loads an online SDK: an NRO that exports `EOS_Platform_Create` is left out of the pack (`dm/tools/nro_collect.py` `ONLINE_SDKS`, a `refused` row in `nro.tsv`) and `ro::LoadModule` refuses it with one log line (`refused …: an online SDK (Epic Online Services), not loaded`). Offline, local saves.
 - **The update modules:** `main` imports EGL (SDL3's GL support, the same 13 EGL functions as Digimon Story Cyber Sleuth) and `vkGetInstanceProcAddr` (its Vulkan support), but FNA3D renders with NVN and names no GL function. NVIDIA's OpenGL and Vulkan drivers program the GPU through NvRm, which the host does not have, so they are never loaded (`profile_guess.py` `GPU_DRIVERS`); the EGL imports stay unbound stubs that nothing calls.
+
+## Android route (retail 1.0.0)
+
+Start from a fresh save. Wait for the indicated screen before each input; the Mac frame numbers below are not cues for this build.
+
+1. From the upright title, open **New Game**. Select **Galandra** at the camp, then press **A** at **Start**.
+2. Let the Ogg intro finish. Advance each of the two forest dialogue lines after it appears. Wait for the **Pass of Roncesvalles / Grandery** field before testing movement.
+3. Hold the left stick right. Galandra moved past Karl and the campfire, then into the mountain scenery. Y was pressed, but a landed hit was not verified.
+
+The final APK (`12ed25b166579fa94c1f5e705b754ab6bcdbd5978950e772e887db20b69de277`) made **four swapchains and four VI surfaces over 145.84 seconds**, versus 3,271 of each in the earlier orientation-only run. The control recording is 37.98 s / 2,279 frames (SHA-256 `dc6a407d4125e9fd6268ce44a48aa6a1a238aff68c90c1d407bc6c27501f3294`). Menus, foreground and scenery were upright during the observed route.
 
 ## Mac routes
 
