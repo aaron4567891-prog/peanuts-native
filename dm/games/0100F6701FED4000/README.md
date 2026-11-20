@@ -1,8 +1,18 @@
 # The Legend of Heroes: Trails through Daybreak II (`0100F6701FED4000`)
 
-**Status: boots on AYN Thor; rendering broken at the recap prompt.** The base NACP reports 1.0.0 (`v0`); no updates are registered. The 64-bit executable uses NVN and Nintendo SDK 17.5.6. `main` imports the movie module `subsdk0`; the host supplies `rtld`.
+**Status: early field control verified on AYN Thor; still bring-up.** The base NACP reports 1.0.0 (`v0`); no updates are registered. The 64-bit executable uses NVN and Nintendo SDK 17.5.6. `main` imports the movie module `subsdk0`; the host supplies `rtld`.
 
-Five of eight native before-present readbacks from the Show/Skip scene contain colored rectangles in place of the scene or dialog. In a separate trace, the final composite shader reads texture ID 386 as a 1920×1080 source in frame 6442 but a 640×360 source in frame 6446; the same UI draw's ID 393 changes from a 4096×4096 atlas to a 64×64 image. The game declares three texture pools of 1,048,576 entries. Android used to discard registrations beyond the first 20-bit range and let the texture base spill into the sampler bits of bound handles. The renderer change addresses that error; a same-scene hardware retest is needed before claiming it fixes the flicker. Gameplay, saves and water rendering remain unverified.
+## Thor hardware checkpoint
+
+On Adreno 740 / Turnip v27.0.0-R1, five of eight baseline before-present readbacks contained colored rectangles. In the stationary recap recording the red corner appeared in **72/452** baseline frames versus **0/602** on `c08a005e58`; materially mismatching dialog frames fell from **148 to 0**.
+
+The game uses three 1,048,576-entry texture pools. The old Vulkan backend discarded registrations outside the first range and let texture-base bits enter the sampler field. In the baseline trace the final composite's ID 386 changed from 1920×1080 to 640×360, and UI draw 3's ID 393 from a 4096² font atlas to a 64² image. After resolving raw handles against the executing queue's pool, the composite and font sources were the expected dimensions in **8/8** traced frames each.
+
+Fresh New Game → Normal → decline import → skip recap → office event skip reached the field and save tutorials. After both were dismissed, 1.5 seconds of forward stick input moved Van from the middle of Montmart Bistro to the opened door with NPCs and HUD visible (20-second, 602-frame recording). A second 3-second input moved him onto the cobbled street outside, with building surfaces, shadows and the “Gather info in Riverside” HUD visible. This verifies early field control, not save/load, combat, water, or sustained playability.
+
+**Repeat the input route to the Bistro door:** from this profile directory, run `python bistro_route.py /path/to/peanuts-six-native-20261120 /path/to/new-output`. The checkpoint kit must supply `step.py` and inspected English Thor reference PNGs in `thor/` (names and normalized crops in [the route](bistro_route.py)); neither game images nor saves are distributed.
+
+Use an authorized, charged Thor with the isolated `dev.nxnative.android.sixnativedaybreak` build, matching display/layout, fresh English base game, and **New Game already highlighted**, without another operator sending inputs. The route waits for the first office line rather than sending buttons through the movie. `step.py` checks the device/session, foreground title and reference crop before input. On failure inspect the last capture; do not bypass the guard. A completed route only records inputs: inspect `bistro-end.png` and record movement separately to judge player control. The constituent inputs were observed on hardware; an unattended end-to-end run of this script has not been verified.
 
 ## Shaders
 
