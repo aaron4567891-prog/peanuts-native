@@ -11,9 +11,10 @@ ipa	OctopathTraveler.ipa
 app_category	public.app-category.role-playing-games
 
 # ---- Versions ----
+build	v0	1.0.0	main=0d8a6a8804a6654c47c62e9c577e6c04	subsdk0=798c30e126697f2222cf843f78f5c140	sdk=ae34e75d02925f4417b24499ad80c394
 build	v327680	1.0.5	main=67dacc049ceee8585b1583336c565b43	subsdk0=798c30e126697f2222cf843f78f5c140	sdk=ae34e75d02925f4417b24499ad80c394
 package	v327680
-shader_versions	v327680
+shader_versions	v0 v327680
 
 # ---- Files ----
 # subsdk0 is NintendoSDK_movie (main imports from it)
