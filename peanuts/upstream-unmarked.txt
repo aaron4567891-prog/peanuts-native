@@ -183,4 +183,12 @@ dm/games/0100AD80208A8000/shader_map.tsv	Shader splitter control-section map. dm
 dm/games/0100AD80208A8000/shader_pairs.tsv	Generated vertex/pixel pair list. dmsh_chain.py hashes the exact bytes.
 dm/games/0100C49025D3E000/shader_files.tsv	File inventory emitted by shader_split.py. Keep the inventory reproducible from the same input.
 dm/games/0100C49025D3E000/shader_map.tsv	Shader splitter control-section map. dmsh_chain.py hashes the exact bytes.
+dm/games/01007B102141A000/bf_want.tsv	Horizon 1.0.6 shader variant seed; exact bytes enter the inputs digest.
+dm/games/01007B102141A000/pso_manifest.tsv	Horizon 1.0.6 prewarm seed; no device recording.
+dm/games/01007B102141A000/pso_pairs.tsv	Horizon 1.0.6 generated pipeline pairs; keep exact splitter output.
+dm/games/01007B102141A000/shader_facts.tsv	Horizon 1.0.6 generated translation facts; keep exact splitter output.
+dm/games/01007B102141A000/shader_files.tsv	Horizon 1.0.6 generated shader file inventory; keep exact splitter output.
+dm/games/01007B102141A000/shader_map.tsv	Horizon 1.0.6 generated shader map; keep exact splitter output.
+dm/games/01007B102141A000/shader_map.tsv.conflicts.tsv	Horizon 1.0.6 generated control-section conflict rulings; keep exact splitter output.
+dm/games/01007B102141A000/shader_pairs.tsv	Horizon 1.0.6 generated shader pairs; keep exact splitter output.
 dm/gfx/tools/dmsh_xlate/Program.cs	Embedded verbatim by dmsh_xlate.csproj. Its exact bytes feed xlate_source in dmsh_chain.lock and the shader chain version. A provenance comment would invalidate desktop and on-device translator fingerprints.
