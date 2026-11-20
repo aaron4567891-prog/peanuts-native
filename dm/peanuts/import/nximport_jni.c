@@ -46,6 +46,10 @@ JNIEXPORT jstring JNICALL Java_dev_peanuts_importer_Native_probe(JNIEnv *env, jc
         for (int i = 0; i < n && i < 64 && !bad; i++) {
             bad |= json_raw(&b, &bn, &bc, i ? ",{\"title_id\":" : "{\"title_id\":") | json_str(&b, &bn, &bc, info[i].title_id);
             bad |= json_raw(&b, &bn, &bc, ",\"app_id\":") | json_str(&b, &bn, &bc, info[i].app_id);
+            if (info[i].program_index) {   // PEANUTS: ordinary CNMT rows have no program_index field
+                snprintf(num, sizeof num, ",\"program_index\":%u", (unsigned)info[i].program_index);
+                bad |= json_raw(&b, &bn, &bc, num);
+            }
             snprintf(num, sizeof num, ",\"kind\":%d,\"version\":%u,\"name\":", info[i].kind, info[i].version); bad |= json_raw(&b, &bn, &bc, num) | json_str(&b, &bn, &bc, info[i].name);
             bad |= json_raw(&b, &bn, &bc, ",\"publisher\":") | json_str(&b, &bn, &bc, info[i].publisher) | json_raw(&b, &bn, &bc, "}");
         }

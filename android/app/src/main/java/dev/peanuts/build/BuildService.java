@@ -299,7 +299,13 @@ public final class BuildService extends Service {
         if (dir == null) throw new IOException("The .nup has no folder: " + out);
         long newest = 0;
         for (File f : inputs) newest = Math.max(newest, f.lastModified());
-        if (!again && out.isFile() && out.length() > 0 && out.lastModified() >= newest) { log("import: imported already, the .nup is newer than every input: " + out); progress("import", IMPORT_END, "Imported already: " + out.getName()); return out; }
+        if (!again && out.isFile() && out.length() > 0 && out.lastModified() >= newest) {
+            try {
+                if (r.titleId.equalsIgnoreCase(Upstream.titleIdOf(out))) {
+                    log("import: imported already: " + out); progress("import", IMPORT_END, "Imported already: " + out.getName()); return out;
+                }
+            } catch (ReflectiveOperationException e) { throw new IOException("Cannot identify the imported game.", e); }
+        }
         // Import again: the new file is written beside the old one, so both must fit (the sheet checked the same and asked; this is the last look before the
         // work). Unlike the first import's estimate above this one stops the build: the player chose between freeing space and deleting the old file first
         boolean oldThere = again && out.isFile();

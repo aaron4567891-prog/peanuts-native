@@ -98,6 +98,7 @@ not edited (see table above).
 | `dm/games/0100A0F00DA68000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Monster Sanctuary (provisional: packed on a PC, not run on a device) |
 | `dm/games/0100B63016916000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for My Time at Sandrock (provisional: packed on a PC, not run on a device) |
 | `dm/games/0100F7E00C70E000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be, once it plays: Banana Native has no profile for Hogwarts Legacy |
+| `dm/games/010090C022978003/`, Android pack readiness, collection selection and direct Vulkan WSI | PEANUTS: a profile records shader hashes, not binaries; native guest Vulkan is opt-in per title | could be, once KH2 gameplay and rendering are verified |
 | `dm/gfx/tools/shader_split.py` | **fixed this pass** (header note + 6 def-site tags covering DM_SPLIT_DIRECT/WORKER, DM_UE_DECODE) | **yes** — the on-device process-pool split and the comment-insensitive table comparison (`table_rows`) are general infra, not game-specific |
 | `dm/gfx/tools/uepak.py` | marked (`_nxaes` off-Mac AES path) | **yes** — lets the packer run without CommonCrypto/OpenSSL, general portability fix |
 | `dm/gfx/vk_android/vka_draw.c` | **fixed this pass** | **yes** — indirect quad/line-loop draws read on CPU instead of being skipped (Three Houses) |
@@ -1340,6 +1341,10 @@ Added the Peanuts profile and game index entry for `01009720213B0000`. The gener
 
 `dm/host/hle_offline.c` adds the PEANUTS-marked SDK hook for the application server environment enum. [Offline NSD environment query](../docs/reference/services.md#nsd-application-server-environment-query-aborts-during-startup)
 
+## Double Dragon Revive
+
+The [profile](../dm/games/01006AE02236C000/README.md) registers the base and update executables with their decoded IoStore shader tables. `dm/tools/ue_region.py` recognizes their startup size store before an outlined reservation helper; `dm/tools/tests/test_ue_region.py` checks the matching global, ambiguity and the caller-only gate. Neither game build is marked Android-playable on host evidence.
+
 ## DAVE THE DIVER 1.0.6.1267
 
 The Peanuts Android profile registers the updated executable, PC-generated shader tables and a Vulkan startup prewarm seed from Thor. The exact build uses the shared `step_ticks_u32` memory operation to scale Unity's fixed timestep to the 20–120 fps caps. The generated tables and binary seed are listed in `upstream-unmarked.txt`. [Game note](../dm/games/010097F018538000/README.md)
@@ -1488,9 +1493,8 @@ without a PID keep their worker counts. `PrepareText.java` points an interrupted
 The service drains the tool log before the final job save and scans each chunk once. A JVM replay with two pack
 processes selected the interrupted job’s native crash. A 2,304,000-byte backlog retained the final shader summary.
 
-## The Legend of Heroes: Trails beyond the Horizon 1.0.6
+### Trails through Daybreak II base profile
 
-| Upstream path | Change |
-|---|---|
-| `dm/gfx/tools/shader_split.py`, `dm/tools/tests/test_split_p3a.py` | Read GLSLC `.nvn` members from Falcom P3A archives in folders and NUPs, without extracting unrelated members. |
-| `dm/games/01007B102141A000/`, `dm/games/README.md` | Android host profile and generated shader evidence for v131072; no device or catalogue support claim. |
+`dm/games/0100F6701FED4000/` records the 1.0.0 executable and shader inputs for host bring-up. The profile and game note carry `PEANUTS` markers; generated shader tables are listed in `peanuts/upstream-unmarked.txt`. This does not add the title to an Android release roster.
+
+`dm/gfx/nvn/` records `SetPatchSize`. `dm/gfx/vk_android/` retains it per queue and across captures, includes it in graphics/pre-raster/prewarm keys, and constructs patch-list pipelines with the guest's hull and domain stages. The current translator fixes the tessellation domain, spacing and winding; `game.tsv` admits only domain binaries verified for that translator chain. Other tessellation modes and Metal patch draws are not implemented here. See `android/SHADERS.md`.

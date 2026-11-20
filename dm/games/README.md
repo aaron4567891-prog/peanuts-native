@@ -89,6 +89,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Donkey Kong Bananza](040074A01BF12000/README.md) | `040074A01BF12000` | v458752 (Switch 2) | 20.5.19 (Ounce) | Nintendo EPD (sead / agl / gsys) | NVN2 |
 | [Donkey Kong Country Returns HD](01009D901BC56000/README.md) | `01009D901BC56000` | 1.1.0 | 18.3.5 | Unity 6000.0.28f1 IL2CPP | NVN |
 | [Donkey Kong Country: Tropical Freeze](0100C1F0051B6000/README.md) | `0100C1F0051B6000` | 1.0.2 | 4.4.0 | Retro Studios' engine | NVN |
+| [Double Dragon Revive](01006AE02236C000/README.md) | `01006AE02236C000` | 1.0.0, N1.10 | 18.3.1 | Unreal Engine 5.4.3 | NVN <!-- PEANUTS: host bring-up; Android gameplay unverified --> |
 | [DRAGON QUEST I & II HD-2D Remake](0100D7C01F254000/README.md) | `0100D7C01F254000` | 1.0.2 | 18.3.2 | Unreal Engine 4.27.2 | NVN |
 | [DRAGON QUEST III HD-2D Remake](01003E601E324000/README.md) | `01003E601E324000` | 1.1.2 | 16.2.6 | Unreal Engine 4.27 | NVN |
 | [DRAGON QUEST VII Reimagined](0100A9D01C446000/README.md) | `0100A9D01C446000` | 1.2.0 | 19.3.1 | Unreal Engine 4.27 | NVN |
@@ -112,6 +113,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Hyrule Warriors: Age of Calamity](01002B00111A2000/README.md) | `01002B00111A2000` | 1.3.0 | 9.6.0 | Koei Tecmo's KTGL | NVN |
 | [Hyrule Warriors: Age of Imprisonment](04003F40232DE000/README.md) | `04003F40232DE000` | v196608 (Switch 2) | 20.5.15 (Ounce) | Koei Tecmo's KTGL | NVN2 |
 | [Hyrule Warriors: Definitive Edition](0100AE00096EA000/README.md) | `0100AE00096EA000` | 1.0.1 | 3.5.1 | Koei Tecmo's KTGL | NVN |
+| [Kingdom Hearts II Final Mix](010090C022978003/README.md) | `010090C022978003` | 1.0.0 (collection program 3) | 20.5 | Embedded SPIR-V | Guest Vulkan; bring-up <!-- PEANUTS: not certified playable --> |
 | [Kirby Air Riders](040077201BE50000/README.md) | `040077201BE50000` | v458752 (Switch 2) | 20.5.26 (Ounce) | Its own engine (`phx`, `Aurora`) | NVN2 |
 | [Kirby and the Forgotten Land](01004D300C5AE000/README.md) | `01004D300C5AE000` | 1.1.0 | 11.4.0 | HAL Laboratory's engine (NintendoWare) | NVN |
 | [Kirby and the Forgotten Land - Nintendo Switch 2 Edition](04004D300C5AE001/README.md) | `04004D300C5AE001` | 1.1.0 (program 1) | 19.3.7 (Ounce) | HAL Laboratory's engine (NintendoWare) | NVN2 |
@@ -190,7 +192,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Taiko Risshiden V DX](0100346017304000/README.md) | `0100346017304000` | 1.1.1 | 12.3.3 | Koei Tecmo's KTGL | NVN |
 | [Team Sonic Racing](010092B0091D0000/README.md) | `010092B0091D0000` | 1.0.3 | 5.6.0 | Sumo Digital's engine, Wwise | NVN |
 | [The Great Ace Attorney Chronicles](010036E00FB20000/README.md) | `010036E00FB20000` | 1.0.0 (base) | 10.4.1 | Capcom's MT Framework | NVN |
-| [The Legend of Heroes: Trails beyond the Horizon](01007B102141A000/README.md) | `01007B102141A000` | 1.0.6 (host prep only) | 20.5.21 | Nihon Falcom | NVN | <!-- PEANUTS -->
+| [The Legend of Heroes: Trails through Daybreak II](0100F6701FED4000/README.md) | `0100F6701FED4000` | 1.0.0 (base; Thor verified through early Bistro field control) | 17.5.6 | Nihon Falcom | NVN <!-- PEANUTS --> |
 | [The Legend of Zelda: Breath of the Wild](01007EF00011E000/README.md) | `01007EF00011E000` | 1.9.0 | 20.5.22 | Nintendo EPD (sead / agl / gsys / ksys, Havok) | NVN |
 | [The Legend of Zelda: Echoes of Wisdom](01008CF01BAAC000/README.md) | `01008CF01BAAC000` | 1.1.0 | 20.5.1 | NintendoWare (G3d / Ui2d / Vfx) | NVN |
 | [The Legend of Zelda: Link's Awakening](01006BB00C6F0000/README.md) | `01006BB00C6F0000` | 1.1.0 | 8.2.0 | Grezzo's engine on NintendoWare | NVN |
@@ -198,6 +200,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [The Legend of Zelda: Skyward Sword HD](01002DA013484000/README.md) | `01002DA013484000` | 1.0.1 | 11.4.0 | Nintendo's Wii-era engine, ported by Tantalus | NVN |
 | [The Legend of Zelda: Tears of the Kingdom](0100F2C0115B6000/README.md) | `0100F2C0115B6000` | 1.4.3 | 20.5.22 | Nintendo EPD (sead / agl / gsys) | NVN |
 | [Tomodachi Life: Living the Dream](010051F0207B2000/README.md) | `010051F0207B2000` | 1.0.4 | 20 | Nintendo | NVN |
+| [Trails in the Sky 1st Chapter](01002C9022770000/README.md) | `01002C9022770000` | 1.0.4 | 19.3.13 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [Trails in the Sky 2nd Chapter](01007A2027548000/README.md) | `01007A2027548000` | 1.0.3 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [TRIANGLE STRATEGY](0100CC80140F8000/README.md) | `0100CC80140F8000` | 1.1.1 | 12.3.2 | Unreal Engine 4.27 | NVN |
 | [Unicorn Overlord](010069401ADB8000/README.md) | `010069401ADB8000` | 1.05 | 16.2.4 | Vanillaware's engine | NVN |
@@ -210,6 +213,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Yoru, Tomosu](0100C2901153C000/README.md) | `0100C2901153C000` | v0 (base, Japanese release) | 9.5.0 | Nippon Ichi Software's engine on nn::gfx (NintendoWare Atk / Font) | NVN |
 | [Yoshi and the Mysterious Book](0400245021D2C000/README.md) | `0400245021D2C000` | 1.0.2 (Switch 2) | 20.5.15 (Ounce) | Unreal Engine 5.4.4 | NVN2 |
 | [Yoshi's Crafted World](01006000040C2000/README.md) | `01006000040C2000` | 1.0.1 | 4.4.1 | Unreal Engine 4.18 era (Good-Feel) | NVN |
+| [Ys X: Nordics](0100BAC01E57E000/README.md) | `0100BAC01E57E000` | 1.0.0 (base) | 17.5.8 | Nihon Falcom | NVN | <!-- PEANUTS -->
 
 ## Keys
 
@@ -233,6 +237,7 @@ One row per profile; the notes are each profile's `README.md`.
 | `game_env` | `KEY=VALUE` pairs, separated by spaces, that the game's `getenv` returns (`hle_os.c`; any other name goes to the SDK's own `getenv`, whose environment is empty as on Horizon). For runtimes that take their settings from the environment. Absolum (.NET NativeAOT) sets `DOTNET_GCRegionRange=60000000`: the GC reserves 5 × its heap hard limit as its region range otherwise, 3.75 GB, which only the Switch's 64 GB alias region holds. `DM_GAME_ENV` overrides it, also from `Documents/env.txt` |
 | `fastboot_env` | `KEY=VALUE` host switches, separated by spaces, that `DM_FASTBOOT=1` sets for a test run (`main.c` `fastboot_apply`; a switch the environment or `env.txt` sets wins): the scripted input and marker that take the game to its test scene as fast as it allows, so agents write one line instead of a list of presses. Donkey Kong Bananza: A every 12 frames from the first present, a `[mark]` at its first level's 3D frames, and no presses after that ([android/TESTING.md](../../android/TESTING.md#fast-test-runs)) |
 | `link_play` | `1` offers the Android launcher's Link Play join settings for a checked profile; absent or 0 hides the row. It does not enable networking: the saved choice defaults to Off. The host remains generic; this flag only controls the launcher UI |
+| `vk_tess_triangles` | `<Vulkan chain>` and `<domain shader key>` (separate tab fields). The compiled guest TES was checked to use a triangle domain, equal spacing and CCW winding; the named translator produced those modes with Vulkan's winding inversion. Android's replay reads these rows from the pack's `game.tsv`. Unverified keys and other chains are refused. Up to 32 keys per chain. <!-- PEANUTS --> |
 | `time_of_day` | `1` shows the Android launcher's Time of day row on the game's Game tab, for a game whose day/night cycle follows the user clock (`DM_TIME`, the host's `hle_time.c`). The setting is the one in Settings › System; the key only adds the row where it matters. Absent or 0: no row. |
 | `variant` | `<name>` `<modules>` `<label>`: a variant of the game's code, the cuts of `patches.py` `VARIANT_CUTS[<name>]` on top of its own. Prepare rewrites those modules (`main`, or several separated by commas) a second time into `<pack>/<name>/` (`pack_android.py` `rewrite_variants`), so the pack holds both; `DM_PATCH_VARIANT=<name>` loads them. A label `w:h` makes it a native aspect mod: the launcher's Game settings › Aspect ratio offers it and shows the picture at that aspect (`DM_VK_PICTURE_ASPECT`). See "Native aspect variants" below |
 | `aspect` | `<w:h>`: a picture shape Game settings › Aspect ratio offers for a game whose own 3D cameras the host follows (a build-gated callback, no module variant; one row per shape). Choosing it passes `DM_VK_PICTURE_ASPECT=<w:h>` (the present fits the frame at that shape) and nothing else: the host's camera code reads the same switch. Any `aspect` row also adds the choice **Screen shape** (the window's own shape). See "Aspect ratio without a variant" below |

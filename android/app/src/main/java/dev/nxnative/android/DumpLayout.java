@@ -141,6 +141,10 @@ final class DumpLayout {
      * program&lt;n&gt;/ is the base's. null when none has it, and for a .nup, which holds program 0 only
      */
     static File programDir(File dump, int n) {
+        return programDir(dump, n, null);
+    }
+
+    private static File programDir(File dump, int n, Found version) {
         if (Nup.isNup(dump)) return null;
         long best = -1;
         File found = null;
@@ -166,6 +170,7 @@ final class DumpLayout {
             for (File d : cands)
                 if (ver > best && new File(d, "exefs/main.npdm").isFile()) { best = ver; found = d; break; }
         }
+        if (version != null) version.version = best;
         return found;
     }
 
@@ -341,6 +346,35 @@ final class DumpLayout {
             // a dump whose program n > 0 this APK runs (Pack.playableIdOf) holds that program: Profile.missing's sentence for a Switch 1-only dump does not apply
             String other;
             try { other = Pack.playableIdOf(dump); } catch (IOException e) { other = f.titleId; }
+            if (!other.equals(f.titleId) && Pack.guestVulkan(other)) {
+                int n = Profile.program(other);
+                String romfs;
+                if (nup) {
+                    try {
+                        Nup obj = Nup.open(dump);
+                        romfs = obj.programRomfs(other);
+                        f.version = obj.base().version;
+                        f.dlc = obj.of(Nup.ADDON).size();
+                    } catch (IOException e) { return e.getMessage(); }
+                } else {
+                    File member = programDir(dump, n, f);
+                    File r = member == null ? null : new File(member, "romfs");
+                    romfs = r != null && nonEmpty(r) ? r.getPath() : null;
+                    File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
+                    f.dlc = dlc == null ? 0 : dlc.length;
+                }
+                if (romfs == null) return "Program " + n + " has no RomFS with files.";
+                f.titleId = other;
+                Profile selected = Profile.of(other);
+                for (Map.Entry<Long, Map<String, String>> row : selected.buildMap().entrySet()) {
+                    Map<String, String> matches = ids(dump, "program/" + n, row.getValue());
+                    if (matches == null) continue;
+                    f.build = row.getKey();
+                    f.buildIds.putAll(matches);
+                    return RomfsCheck.check(selected, romfs, matches.get("main"), f.version);
+                }
+                return "Program " + n + " does not match a registered guest Vulkan build of " + selected.name + ".";
+            }
             return other.equals(f.titleId) ? Profile.missing(f.titleId, null) : Profile.notIncluded(f.titleId, null);
         }
         Map<Long, Map<String, String>> builds = prof.buildMap();
@@ -411,11 +445,15 @@ final class DumpLayout {
 
     /** A version's modules' build IDs when they are all of this profile build row's, else null */
     private static Map<String, String> ids(File dump, long v, Map<String, String> row) {
+        return ids(dump, String.valueOf(v), row);
+    }
+
+    private static Map<String, String> ids(File dump, String selector, Map<String, String> row) {
         Map<String, String> out = new LinkedHashMap<>();
         if (row.isEmpty()) return null;
         for (Map.Entry<String, String> m : row.entrySet()) {
             try {
-                BuildCheck.Mod mod = BuildCheck.mod(dump, String.valueOf(v), m.getKey());
+                BuildCheck.Mod mod = BuildCheck.mod(dump, selector, m.getKey());
                 if (!mod.exists()) return null;
                 String id = BuildCheck.nsoBuildId(mod.head(0x60), mod.label);
                 if (!id.startsWith(m.getValue())) return null;

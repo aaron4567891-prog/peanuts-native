@@ -172,7 +172,8 @@ final class Game implements GameList.View {
         try {
             Pack p = Pack.read(new File(g.packDir));
             if (!p.titleId.equalsIgnoreCase(g.titleId) || p.unfinishedModule() != null) return false;
-            if (!BuildCheck.build(p, new File(g.gameDir)).ok()) return false;
+            File game = new File(g.gameDir);
+            if (p.program > 0 && p.romfsPath(game) == null || !BuildCheck.build(p, game).ok()) return false;
             File pd = new File(g.packDir);
             return Pack.libraryProblem(pd, g.titleId) == null || Pack.playableLibrary(pd, g.titleId) != null || Pack.legacyLibrary(pd, g.titleId) != null;
         } catch (IOException | RuntimeException | OutOfMemoryError e) {

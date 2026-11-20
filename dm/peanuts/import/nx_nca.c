@@ -825,18 +825,29 @@ int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
         if (m.content_type != 1) { nx_nca_close(&m); continue; }
         int s = nx_nca_find_section(&m, NX_FS_PFS0); NxNode *root = s >= 0 ? nx_pfs0_tree(&m, s) : NULL; if (s < 0) nx_err("%s: the meta NCA %s has no PFS0 section", c->path, e->name);
         if (!root) { nx_nca_close(&m); goto fail; }
-        NxNode *cf = NULL; for (int k = 0; k < root->nkids; k++) { size_t kl = strlen(root->kids[k]->name); if (kl > 5 && !strcmp(root->kids[k]->name + kl - 5, ".cnmt")) { cf = root->kids[k]; break; } }
+        NxNode *cf = NULL; int cnmts = 0;
+        for (int k = 0; k < root->nkids; k++) {
+            size_t kl = strlen(root->kids[k]->name);
+            if (kl > 5 && !strcmp(root->kids[k]->name + kl - 5, ".cnmt") && !cnmts++) cf = root->kids[k];
+        }
         uint8_t *b = NULL;
         if (!cf || cf->size < 0x20 || nx_node_read_whole(cf, &b, 1u << 20)) { nx_node_free(root); nx_nca_close(&m); if (!cf) nx_err("%s: no .cnmt in %s", c->path, e->name); goto fail; }
         NxTitle t; memset(&t, 0, sizeof t); t.c = c; t.meta = e;
         t.title_id = u64(b); t.version = u32(b + 8); int type = b[0xC]; uint16_t ext = u16(b + 0xE), cc = u16(b + 0x10);
         t.kind = type == 0x80 ? 0 : type == 0x81 ? 1 : type == 0x82 ? 2 : -1;
         t.app_id = t.kind == 0 ? t.title_id : (ext >= 8 && cf->size >= 0x28 ? u64(b + 0x20) : 0);
+        // PEANUTS: Program and Control rows are indexed; their order is not the program index.
+        int menus = 0, members = 0;
         for (uint32_t k = 0; k < cc; k++) {
             size_t ro = 0x20 + ext + 0x38 * k; if (ro + 0x38 > cf->size) break;
             const uint8_t *r = b + ro; int ct = r[0x36];
-            if (ct == 1 && !t.program[0]) hexid(t.program, r + 0x20); else if (ct == 3 && !t.control[0]) hexid(t.control, r + 0x20); else if (ct == 2 && !t.data[0]) hexid(t.data, r + 0x20);
+            if (ct == 1 && !r[0x37]) { if (!menus++) hexid(t.program, r + 0x20); }
+            else if (ct == 1 && r[0x37] == 3) { if (!members++) hexid(t.member3, r + 0x20); }
+            else if (ct == 3 && !r[0x37] && !t.control[0]) hexid(t.control, r + 0x20);
+            else if (ct == 2 && !t.data[0]) hexid(t.data, r + 0x20);
         }
+        if (t.kind || t.version || t.title_id != NX_COLLECTION_APP || m.title_id != t.title_id ||
+            cnmts != 1 || menus != 1 || members != 1 || 0x20u + ext + 0x38u * cc > cf->size) t.member3[0] = 0;
         free(b); nx_node_free(root); nx_nca_close(&m);
         if (t.kind < 0) continue;   // system/delta metas are not titles of the library
         { NxNca ctl; if (!nx_title_control(&t, &ctl)) { nacp_strings(&ctl, t.name, t.publisher); nx_nca_close(&ctl); } }

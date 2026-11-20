@@ -38,9 +38,9 @@ class Error(Exception): pass
 
 def program_id(npdm):   # the ACI0 program ID of main.npdm
     d = npdm.read_bytes()
-    if d[:4] != b'META': raise Error(f'{npdm}: not an NPDM')
+    if len(d) < 0x78 or d[:4] != b'META': raise Error(f'{npdm}: not an NPDM')   # PEANUTS: truncated member headers are not identities.
     off, size = struct.unpack_from('<II', d, 0x70)
-    if d[off:off + 4] != b'ACI0' or size < 0x18: raise Error(f'{npdm}: no ACI0 section')
+    if d[off:off + 4] != b'ACI0' or size < 0x18 or off + size > len(d): raise Error(f'{npdm}: no complete ACI0 section')
     return struct.unpack_from('<Q', d, off + 0x10)[0]
 
 
@@ -91,9 +91,10 @@ def program_dir(dump, n):
     package: the folder with exefs/ and romfs/) of the newest version that has its exefs/main.npdm (an update's, else the base's), or None. Where the dump tools
     keep it (github.com/a55uka/nup discover.py): program/<n>/ in the version folder in the console's layout (program/<n>/program/ when a data content shares the
     index), program<n>/ beside the version's own exefs/ and romfs/ in the flattened one (leading zeros allowed; scripts/dump_layout.py), and Yoink's switch2/base/
-    and switch2/updates/<version>/ (program 1, flattened); a one-version folder's own program<n>/ is the base's. A NUP file holds program 0 only (its packages have
-    no program index)"""
-    if nup.is_nup(dump): return None
+    and switch2/updates/<version>/ (program 1, flattened); a one-version folder's own program<n>/ is the base's."""
+    if nup.is_nup(dump):   # PEANUTS: members are actual children of the base package root.
+        p = romfs.Path(f'{nup.open_nup(dump).path}:base/program/{n}')
+        return (0, p) if (p / 'exefs/main.npdm').is_file() else None
     def numbered(p): return sorted(((int(c.name), c) for c in p.iterdir() if c.is_dir() and c.name.isdigit()), key=lambda t: t[0]) if p.is_dir() else []
     def flat(v): return sorted(c for c in v.iterdir() if c.is_dir() and re.fullmatch(r'program0*([1-9]\d*)', c.name) and int(c.name[7:]) == n) if v.is_dir() else []
     found = [(ver, r) for ver, v in numbered(dump / 'updates') + [(0, dump / 'base'), (0, dump)]
@@ -101,6 +102,27 @@ def program_dir(dump, n):
     if n == 1: found += numbered(dump / 'switch2/updates') + [(0, dump / 'switch2/base')]
     found = [(ver, r) for ver, r in found if (r / 'exefs/main.npdm').is_file()]
     return max(found, key=lambda t: t[0]) if found else None
+
+
+def base_member(dump, n, app, versions):
+    """PEANUTS: a verified base-version member, never patched or inferred from the menu."""
+    if any(versions): raise Error(f'{dump}: nonzero updates are not supported for base program/{n}')
+    if not 1 <= n <= 255 or not app or app & 0xfff: raise Error(f'{dump}: invalid program index {n} or application ID {app:016X}')
+    base = version_dir(dump, versions, 0)
+    found = program_dir(dump, n)
+    if not found or found[0]: raise Error(f'{dump}: missing base program/{n}')
+    member = found[1]
+    for part, pid in ((base, app), (member, app + n)):
+        if not (part / 'exefs/main').is_file() or not (part / 'exefs/main.npdm').is_file() or not (part / 'romfs').is_dir():
+            raise Error(f'{part}: incomplete exefs or missing romfs')
+        if program_id(part / 'exefs/main.npdm') != pid: raise Error(f'{part}: expected program ID {pid:016X}')
+    if nup.is_nup(dump):
+        archive = nup.open_nup(dump)
+        try: record = archive.select('base')
+        except nup.Error as e: raise Error(str(e)) from None
+        if record.title_id != app or record.version: raise Error(f'{dump}: not the v0 BASE package for {app:016X}')
+        if archive.node(f'base/program/{n}/romfs') == record.romfs: raise Error(f'{member}: member RomFS is the menu root')
+    return member
 
 
 def updates(dump):   # {version: its package} of updates/<version>/
@@ -132,7 +154,7 @@ def nup_scan(path):
     code = [p for p in base + sorted((p for p in n.packages if p.kind == nup.UPDATE), key=lambda p: -p.version) if p.exefs != nup.NONE and (pkg(p) / 'exefs/main.npdm').is_file()]
     if not code: raise Error(f'{path}: no package with exefs/main.npdm (neither the base nor an update)')
     app = program_id(pkg(code[0]) / 'exefs/main.npdm')
-    if app & 0xFFF: raise Error(f'{path}: base program ID {app:016X} is not a base title ID')   # a NUP file holds program 0 only (no program index in its packages)
+    if app & 0xFFF: raise Error(f'{path}: base program ID {app:016X} is not a base title ID')
     vers = {p.version: pkg(p) for p in n.packages if p.kind == nup.UPDATE}
     if not any(p.romfs != nup.NONE for p in n.packages if p.kind in (nup.BASE, nup.UPDATE)): raise Error(f'{path}: no RomFS in the base or an update')
     dlc = {}
@@ -272,6 +294,7 @@ def main():
     ap = argparse.ArgumentParser(description='Pack a dumped game (base/, updates/<version>/, dlc/) into the extraction layout of build_ipa_from_nsp.py')
     ap.add_argument('dump', type=Path, help='the dump folder (holds base/exefs, and base/romfs or an update\'s romfs), or a .nup file')
     ap.add_argument('--version', type=int, help='the update version to pack (default: the newest in updates/; 0 = the base game)')
+    ap.add_argument('--program', type=int, default=0, help='pack a verified base-version collection member instead of the menu')
     ap.add_argument('--work-dir', type=Path, help='the build folder (default: <dump>/<title ID>_build)')
     a = ap.parse_args()
     dump = a.dump.resolve()
@@ -279,7 +302,11 @@ def main():
         app, vers, dlc = scan(dump)
         ver = a.version if a.version is not None else max(vers, default=0)
         if ver and ver not in vers: raise Error(f'no updates/{ver} (have: {", ".join(map(str, sorted(vers))) or "none"})')
-        src = version_dir(dump, vers, ver)
+        if a.program:   # PEANUTS: use the same member identity and path as Android Prepare.
+            if ver: raise Error(f'--program {a.program}: nonzero update versions are not supported')
+            src = base_member(dump, a.program, app, vers)
+            app += a.program
+        else: src = version_dir(dump, vers, ver)
         work = (a.work_dir or (dump.parent if nup.is_nup(dump) else dump) / f'{app:016X}_build').resolve()
         out = work / 'extract' / f'v{ver}'
         print(f'{app:016X} version {ver}: {src}', flush=True)

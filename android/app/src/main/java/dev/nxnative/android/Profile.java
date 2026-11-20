@@ -614,6 +614,8 @@ final class Profile {
     static String missing(String titleId, String name) {
         if (of(titleId) != null) return null;
         Profile other = otherPrograms(titleId).isEmpty() ? null : otherPrograms(titleId).get(0);
+        if (other != null && other.titleId.startsWith(titleId.substring(0, 2)))
+            return "This dump of " + titleId + " does not contain " + other.name + " (program " + program(other.titleId) + "). Import the complete collection to include that program.";
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
             return "This dump has only the Switch game (" + titleId + "). This app version runs its " + other.name + " (" + other.titleId + "), program " + program(other.titleId)
                     + " of the game, which this dump does not hold. Dump the game again with its Nintendo Switch 2 Edition upgrade, so that the dump holds program "

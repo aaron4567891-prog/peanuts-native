@@ -16,7 +16,8 @@ ipa	SuperSmashBrosUltimate.ipa
 app_category	public.app-category.games
 
 # ---- Versions ----
-# only the merged 13.0.5 copy is extracted
+# The two updates share their movie and SDK modules; the shader tables below are from 13.0.5.
+build	v1966080	13.0.4	main=3eae0063b12fd81e99fb5980ba562970	subsdk0=60c6edbbfcebd4176cc301d5d9cb5a6f	sdk=5fd4f531c1195e9e5510c9e73f22cd39
 build	v2031616	13.0.5	main=21450c647b8c5940ed5b68218ea128fd	subsdk0=60c6edbbfcebd4176cc301d5d9cb5a6f	sdk=5fd4f531c1195e9e5510c9e73f22cd39
 package	v2031616
 shader_versions	v2031616

@@ -48,10 +48,10 @@ final class Upstream {
 
     static boolean hasProfile(String titleId) { return titleId != null && profiles().containsKey(titleId.toUpperCase(Locale.ROOT)); }
 
-    /** A dump folder's or .nup's title ID (Pack.titleIdOf), null when it is neither */
+    /** Select a supported collection member for a dump; a single-program .nup keeps its base ID. */
     static String titleIdOf(File game) {
         try {
-            Method m = Class.forName(P + "Pack").getDeclaredMethod("titleIdOf", File.class);
+            Method m = Class.forName(P + "Pack").getDeclaredMethod("playableIdOf", File.class);
             m.setAccessible(true);
             Object o = m.invoke(null, game);
             return o == null ? null : o.toString().toUpperCase(Locale.ROOT);
