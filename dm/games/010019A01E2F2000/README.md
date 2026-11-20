@@ -1,0 +1,11 @@
+# Metroid Prime 4: Beyond (`010019A01E2F2000`)
+
+This profile targets the **original Switch** game with update `010019A01E2F2800` v131072 (1.1.0). It does not register the base executable alone or the Switch 2 Edition. The update's AArch64 `main`, `subsdk0` (Nintendo's movie library), and `sdk` match the build IDs in [game.tsv](game.tsv). The SDK is 19.3.15 and the NPDM requests no system resource.
+
+The merged RomFS has 445 files (28,167,066,762 bytes), including 441 `.pak` archives, `MaterialArchive.arc`, and the update's `.patch`. The base game's 1.0.0 `main` starts with build ID `e860cbed57b09346`; it is not interchangeable with the update's `8275fbe1ec5191c2`.
+
+Retro's Switch shaders are in `SNVN` records, not the `NVN2` chunk in the material archive. The pack reader and its regression tests come from [nxnative 430ace12](https://github.com/seedds/nxnative/commit/430ace123293221937234fb89290876f57c2754a): the game uses 60-byte `ADIR` entries, zstd-compressed materials and programs, and 16-byte alignment between variable-length control sections. [`dual_want.tsv`](dual_want.tsv) identifies the first area's secondary blend output observed in that version's upstream Mac run.
+
+The full split of the merged dump finds **259,989 unique shaders** in 146 files: 129,992 vertex, 129,972 pixel, 19 geometry and 6 compute, with 129,972 vertex/pixel pairs. The patch contributes 21,360 first-seen keys. The tables contain only lookup metadata; the user must supply the game data.
+
+The host already handles this game's [backslash paths and aligned file handles](../../../docs/reference/services.md#file-handles-with-low-bits-set-and-backslash-paths). The upstream Mac run is not evidence of Android playability. Android status is **bring-up**; no release-list entry or device performance claim.
