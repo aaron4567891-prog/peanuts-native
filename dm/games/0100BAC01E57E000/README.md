@@ -10,4 +10,6 @@ The full RomFS and `main` scan found 3,136 distinct shader keys: 1,228 vertex, 1
 
 ## Status
 
-Host bring-up only. There is no verified boot, rendering, New Game route or player-control checkpoint on a handheld yet.
+On a Retroid Pocket Flip 2, a fresh game reached player control aboard the Adamas. Holding forward for two seconds moved Adol and triggered NPC proximity text. The baseline is **not visually clean**: the difficulty menu intermittently displays grey rectangles instead of letters.
+
+The baseline log reports two additional 1,048,576-entry guest texture pools, at host bases `0x100000` and `0x200000`. The generated library uses direct sampled textures and storage images; it has no shader binding that indexes the GPU's bindless texture pool. Those additional pools exceed the baseline CPU registry's 20-bit range. The Android host backports the descriptor fix from `c08a005e58`: it stores registrations in sparse pages and resolves guest handles against the executing queue's pools. The evidence establishes that this code path is relevant, not that the menu has been fixed; that requires a same-menu handheld comparison.
