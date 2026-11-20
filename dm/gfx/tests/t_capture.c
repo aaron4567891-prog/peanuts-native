@@ -65,7 +65,29 @@ static void walk(seg *s, uint8_t *bytes, const cap_ops *ops, const uint8_t *orig
         CHECK(cap_rec_fields(h.op, bytes + o + 8, h.size, ops, NULL), "every op of the synthetic segments is walked"); o += h.size; }
 }
 
+// PEANUTS: a capture may start after SetPatchSize; another queue or warm replay may have left a different value active.
+static void test_submit_patch(void) {
+    uint32_t words[6] = {1, 9};   // one guest handle, then the optional snapshot
+    cap_submit_patch state; uint32_t nh;
+    CHECK(cap_read_submit(words, 8, &nh, &state) && nh == 1 && !state.tag, "legacy SUBM has no snapshot");
+    const int32_t values[] = {4, 17, 0, -1};
+    for (unsigned i = 0; i < sizeof values / sizeof *values; i++) {
+        cap_submit_patch live = {CAP_PATCH_TAG, values[i], 10 + i};
+        memcpy(words + 2, &live, sizeof live);
+        CHECK(cap_read_submit(words, sizeof words, &nh, &state) && state.queue == live.queue, "restore the submitting queue");
+        cap_patch_list list = cap_patch_begin(state.points);
+        CHECK(list.set.op == OP_PATCH_SIZE && list.set.size == 16 && list.points == live.points &&
+              list.end.op == OP_END && list.end.size == 8, "restore inherited count before guest handles, even zero or invalid");
+    }
+    CHECK(!cap_read_submit(words, sizeof words - 1, &nh, &state), "reject truncated patch snapshot");
+    words[2] ^= 1;
+    CHECK(!cap_read_submit(words, sizeof words, &nh, &state), "reject unknown snapshot tag");
+    words[0] = UINT32_MAX;
+    CHECK(!cap_read_submit(words, sizeof words, &nh, &state), "reject missing guest handles");
+}
+
 int main(void) {
+    test_submit_patch();   // PEANUTS
     char path[1024]; const char *tmp = getenv("TMPDIR"); snprintf(path, sizeof path, "%s/t_capture_XXXXXX", tmp && *tmp ? tmp : "/tmp");
     int fd = mkstemp(path); CHECK(fd >= 0, "temporary file"); close(fd);
     pool_a = calloc(1, 65536); pool_b = calloc(1, 16384);
@@ -95,6 +117,7 @@ int main(void) {
     uint64_t *call = emit(&s0, OP_CALL, 8); *call = (uint64_t)(uintptr_t)s1.p;
     uint64_t *jump = emit(&s0, OP_JUMP, 8); *jump = (uint64_t)(uintptr_t)s2.p;
     p_clear_buf *cb = emit(&s1, OP_CLEAR_BUF, sizeof *cb); *cb = (p_clear_buf){(uint64_t)(uintptr_t)pool_a + 0x8000, 0x100, 0xdeadbeef, 0};
+    int32_t *patch = emit(&s1, OP_PATCH_SIZE, sizeof *patch); *patch = 17;   // PEANUTS: pointer-free input state
     emit(&s1, OP_END, 0);
     uint64_t *fs = emit(&s2, OP_FENCE_SYNC, 8); *fs = (uint64_t)(uintptr_t)&game_sync;
     p_render_cond *rc = emit(&s2, OP_RENDER_COND, sizeof *rc); rc->mode = 1; rc->addr = (uint64_t)(uintptr_t)pool_b + 0x2000;
@@ -119,25 +142,35 @@ int main(void) {
     for (int r = 0; r < nregs; r++) { uint8_t b[sizeof(cap_regn) + 65536]; cap_regn h = {(uint32_t)r, r == 2, regs[r].lo, regs[r].size};
         memcpy(b, &h, sizeof h); memcpy(b + sizeof h, (const void *)(uintptr_t)regs[r].lo, (size_t)regs[r].size); cap_put(&w, CAP_REGN, 1, b, sizeof h + regs[r].size, 1); }
     for (int i = 0; i < 3; i++) { uint8_t b[8 + 4096]; uint32_t hd[2] = {(uint32_t)i, (uint32_t)all[i]->n}; memcpy(b, hd, 8); memcpy(b + 8, enc_bytes[i], all[i]->n); cap_put(&w, CAP_SEGM, 1, b, 8 + all[i]->n, 1); }
+    // PEANUTS: inherited state is not a guest list. SUBM still names the same original top-level segment.
+    struct { uint32_t n, top; cap_submit_patch patch; } submit = {1, 0, {CAP_PATCH_TAG, 4, 10}};
+    cap_put(&w, CAP_SUBM, 1, &submit, sizeof submit, 0);
     { tex_t t = game_tex; cap_tex_fields(&t, &enc, NULL); cap_put(&w, CAP_TOBJ, 1, &t, sizeof t, 0); }
     uint64_t raw = w.raw, stored = w.stored;
     CHECK(cap_close(&w), "close");
+#if defined(__APPLE__)
     CHECK(stored < raw, "the mostly-empty pools compress (LZFSE)");
+#else   // PEANUTS: Android/Linux write RAW; the layout, regions, 3 segments, submit and texture each have a chunk header.
+    CHECK(stored == raw + (nregs + 6) * sizeof(cap_chunk), "raw capture stores every payload byte plus its chunk headers");
+#endif
 
     // replay side: read the chunks, regions at fresh addresses, objects rebuilt, segments decoded
     cap_reader rd; CHECK(cap_load(&rd, path) == 1, "load");
     cap_chunk c; uint8_t *d; int nseg = 0, nreg = 0, layout_ok = 0; static uint8_t segbuf[3][4096 + 8]; size_t seglen[3] = {0};
     tex_t new_tex = {0}; pool_t new_pool = {0}; prog_t new_prog = {0}; dpool_t new_dp = {0}; sync_t new_sync = {0};
+    cap_submit_patch restored = {0}; uint32_t nh = 0;   // PEANUTS
     while (cap_next(&rd, &c, &d) == 1) {
         if (c.tag == CAP_LAYT) layout_ok = c.raw == strlen(cap_layout()) && !memcmp(d, cap_layout(), c.raw);
         if (c.tag == CAP_REGN) { cap_regn h; memcpy(&h, d, sizeof h); new_base[h.index] = malloc((size_t)h.size + 64) + 32; memcpy(new_base[h.index], d + sizeof h, (size_t)h.size);
             CHECK(!memcmp(new_base[h.index], (const void *)(uintptr_t)h.old_lo, (size_t)h.size), "region bytes round-trip"); nreg++; }
         if (c.tag == CAP_SEGM) { uint32_t i, n; memcpy(&i, d, 4); memcpy(&n, d + 4, 4); memcpy(segbuf[i], d + 8, n); seglen[i] = n; new_seg[i] = segbuf[i]; nseg++; }
+        if (c.tag == CAP_SUBM) CHECK(cap_read_submit(d, c.raw, &nh, &restored), "submission state decodes");   // PEANUTS
         if (c.tag == CAP_TOBJ) memcpy(&new_tex, d, sizeof new_tex);
         free(d);
     }
     cap_unload(&rd);
     CHECK(layout_ok && nreg == 3 && nseg == 3, "every chunk read back");
+    CHECK(nh == 1 && restored.tag == CAP_PATCH_TAG && restored.queue == 10 && restored.points == 4, "inherited queue patch size round-trips separately from in-list size 17");   // PEANUTS
     new_pool = game_pool; new_pool.mem = new_base[0];
     new_obj[CAP_K_TEX][0] = &new_tex; new_obj[CAP_K_PROG][0] = &new_prog; new_obj[CAP_K_DPOOL][0] = &new_dp; new_obj[CAP_K_SYNC][0] = &new_sync; new_obj[CAP_K_POOL][0] = &new_pool;
     cap_tex_fields(&new_tex, &dec, NULL);
@@ -163,6 +196,7 @@ int main(void) {
     CHECK(AT(1, cb, p_clear_buf).addr == (uint64_t)(uintptr_t)new_base[0] + 0x8000 && AT(1, cb, p_clear_buf).value == 0xdeadbeef, "buffer clear");
     CHECK(AT(2, fs, uint64_t) == (uint64_t)(uintptr_t)&new_sync, "sync object");
     CHECK(AT(2, rc, p_render_cond).addr == (uint64_t)(uintptr_t)new_base[1] + 0x2000, "render condition address");
+    CHECK(AT(1, patch, int32_t) == 17, "patch size survives capture and restore in a called list");   // PEANUTS
     // every byte the walk does not name came back as it was recorded
     int other = 0;
     for (int i = 0; i < 3; i++) {
@@ -174,6 +208,7 @@ int main(void) {
     // the walk refuses what it does not know; a truncated file is reported, not read past
     uint8_t junk[16] = {0}; CHECK(!cap_rec_fields(OP_COUNT_, junk, 16, &enc, NULL), "an unknown op is refused");
     CHECK(!cap_rec_fields(OP_SET_RT, junk, 16, &enc, NULL), "a record too short for its fields is refused");
+    CHECK(!cap_rec_fields(OP_PATCH_SIZE, junk, 8, &enc, NULL), "a patch size without its scalar is refused");   // PEANUTS
     FILE *f = fopen(path, "r+b"); fseeko(f, 0, SEEK_END); off_t n = ftello(f); fclose(f); truncate(path, n - 40);
     CHECK(cap_load(&rd, path) == 1, "a truncated capture still opens"); int r, bad = 0; while ((r = cap_next(&rd, &c, &d)) == 1) free(d); bad = r < 0; cap_unload(&rd);
     CHECK(bad, "a truncated capture ends in an error");

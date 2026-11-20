@@ -11,7 +11,8 @@ typedef struct {   // what a graphics pipeline is made from beyond its shaders a
     uint64_t tex_u[5], tex_s[5];      // float textures and images bound to UINT / SINT texture views: retyped in their stage's module (vka_shader_tex_module), by binding range
                                       // (DMSH_VK_STAGE_BINDINGS each: vertex or mesh, tess control or task, tess evaluation, geometry, fragment) and binding in it
     struct { uint8_t en, src, dst, op, srca, dsta, opa, mask; } att[8];
-    uint32_t vin_static;              // no vertex input dynamic state: the attributes and bindings below are part of the pipeline
+    // PEANUTS: split the old little-endian 0/1 vin_static word. Nonpatch keys stay byte-identical; older readers reject new patch records as vin_static > 1.
+    uint16_t vin_static, patch_points; // static vertex input below; input control points for PATCH_LIST only (0 otherwise)
     struct { uint32_t fmt, offset; uint8_t binding, used, pad[2]; } va[32];   // by location
     struct { uint32_t stride, divisor; uint8_t used, pad[3]; } vb[33];         // by binding (stream; 32 = the zero buffer of inputs no attribute feeds)
 } vka_gkey;

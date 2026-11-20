@@ -12,6 +12,7 @@
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
+#include "vka_tess.h"   // PEANUTS: per-TES guest domain agreement with this library's translator.
 #include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -289,6 +290,24 @@ static void sh_put(uint64_t key, const vka_shlib *L, vka_shader *s) {
     g_sh[j] = (shent){key, s, L}; g_shn++;
 }
 
+// PEANUTS: load only for a real TES (also on prewarm, so serialize that first load). Non-tessellated games do no I/O.
+static uint64_t g_tess_keys[32];
+static size_t g_ntess;
+static pthread_once_t g_tess_once = PTHREAD_ONCE_INIT;
+static void tess_profile(void) {
+    char path[sizeof g_lib_path + 16], chain[17]; const char *dir = dm_module_dir();
+    vka_shlib_str(g_lib.h->vk_chain, chain);
+    if (dir && *dir) {
+        if (snprintf(path, sizeof path, "%s/game.tsv", dir) >= (int)sizeof path) return;
+    } else {   // nxreplay loads no executable modules; its library is the captured pack's shaders/v-<chain>/dmsh_vk.lib.
+        char suffix[80]; int n = snprintf(suffix, sizeof suffix, "/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, chain);
+        size_t len = strlen(g_lib_path);
+        if (n <= 0 || (size_t)n >= sizeof suffix || len < (size_t)n || strcmp(g_lib_path + len - (size_t)n, suffix)) return;
+        snprintf(path, sizeof path, "%.*s/game.tsv", (int)(len - (size_t)n), g_lib_path);
+    }
+    FILE *f = fopen(path, "r");
+    if (f) { g_ntess = vka_tess_keys(f, chain, g_tess_keys, sizeof g_tess_keys / sizeof *g_tess_keys); fclose(f); }
+}
 static const char *stage_name(int s) { static const char *n[] = {"vertex", "tess control", "tess evaluation", "geometry", "fragment", "compute", "task", "mesh"}; return s >= 0 && s < 8 ? n[s] : "?"; }
 // What the replay cannot run yet, decided once per shader: refused shaders keep their entry, so the draws that use them are skipped and counted
 static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
@@ -296,6 +315,13 @@ static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
     if (e->flags & DMSH_VK_F_INTERLOCK) return "fragment shader interlock";
     if (e->stage == DMSH_VK_STAGE_GS && !V.geom) return "a geometry shader on a device without geometryShader";
     if ((e->stage == DMSH_VK_STAGE_TCS || e->stage == DMSH_VK_STAGE_TES) && !V.tess) return "a tessellation shader on a device without tessellationShader";
+    if (e->stage == DMSH_VK_STAGE_TES) {   // PEANUTS: never draw an unknown domain as triangles just because the translated SPIR-V validates.
+        if (L == &g_lib) {
+            pthread_once(&g_tess_once, tess_profile);
+            size_t i = 0; while (i < g_ntess && g_tess_keys[i] != e->key) i++;
+            if (i == g_ntess) return "guest domain/spacing/winding not verified for this TES and Vulkan library chain";
+        } else return "no guest domain proof for this tessellation evaluation shader library";
+    }
     // NVN2 task and mesh programs, and the pixel shaders that read their per-primitive outputs (valid only in a mesh pipeline): only with VK_EXT_mesh_shader (vka_dev.c)
     if ((e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS || (e->flags & DMSH_VK_F_MESH_PRIM)) && !V.mesh && !V.memu) return "a task / mesh shader (or a pixel shader of their per-primitive outputs) on a device without VK_EXT_mesh_shader (or DM_VK_MESH=0)";
     if (e->stage == DMSH_VK_STAGE_TS && !V.task && !V.memu) return "a task shader on a device with mesh shaders but without taskShader";

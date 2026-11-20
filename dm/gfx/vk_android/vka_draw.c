@@ -3,7 +3,7 @@
 // Vulkan cannot set dynamically here (vka_pso.c), writes set 0 from the binding records (vka_bind.c's walker: push descriptors when they fit, else a set from the submission
 // slot's pool), sets the dynamic state and draws. The pass stays open across draws and closes at anything else (vka_rp_end), followed by a full barrier.
 // What is not here yet, each logged once: SINT attachments and integer vertex formats (no variants), DrawTexture, line loops and quads through indirect draws,
-// tessellation's patch size, texel buffers, viewport swizzles other than a y flip
+// texel buffers, viewport swizzles other than a y flip. PEANUTS: patch draws use the guest's recorded input size.
 // PEANUTS: transform feedback from the vertex stage is captured (vka_tf.c); from a geometry stage, or of an indirect draw, it is not (logged once)
 #if defined(__ANDROID__)
 #include "vka.h"
@@ -133,6 +133,7 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
     case OP_TF_BIND: { const p_tf_bind *b = a; if (b->index >= 0 && b->index < 4) d->tf[b->index] = *b; break; }   // PEANUTS: kept for the captures (vka_tf.c)
     case OP_TF_STATE: { const p_tf_state *b = a; d->tf_on = b->what == 0 || b->what == 3; break; }
     case OP_PRIM_RESTART: d->restart = *(const p_prim_restart *)a; break;
+    case OP_PATCH_SIZE: d->patch_points = *(const int32_t *)a; break;   // PEANUTS: queue state, independent of shader output vertices.
     case OP_RAST_DISCARD: d->rast_discard = ((const p_rast_discard *)a)->on; break;
     default: return 0;
     }
@@ -2682,7 +2683,13 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     else if (!mesh) {
         topo = topology(prim, &expand);
         if (expand < 0) SKIP("primitive type %d not on Vulkan: the draw is skipped", prim);
-        if (topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) SKIP("tessellation patches are not on Vulkan yet (no patch size is recorded): the draw is skipped");
+        if (topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) {   // PEANUTS: no guessed guest size or synthetic stage.
+            if (!V.tess) SKIPD(VKS_SHADER, "patch draw requires tessellationShader: skipped");
+            if (!sh[3] || !sh[4]) SKIP("patch draw without both a hull and a domain shader: skipped");
+            if (d->patch_points < 1 || d->patch_points > 32 || (uint32_t)d->patch_points > V.props.limits.maxTessellationPatchSize)
+                SKIP("patch draw: recorded input patch size %d outside the NVN/device limits (1..32, device %u): skipped", d->patch_points, V.props.limits.maxTessellationPatchSize);
+            if (di && d->restart.on) SKIP("indexed patch draw requests primitive restart; primitiveTopologyPatchListRestart is not enabled: skipped");
+        } else if (sh[3] || sh[4]) SKIP("tessellation shader bound for non-patch topology %d: skipped", prim);
     }
     uint64_t ind = memu_e ? 0 : dw ? dw->ind : di->ind;
     // A geometry shader that writes memory makes those writes in the run that claims its primitive (vka_spv_gs_claim): a zeroed word per primitive at VKA_GS_CLAIM_BINDING.
@@ -2772,6 +2779,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (g_fs_sub) { int rg = vka_shader_tex_range(g_fs_sub);   // a texture retype starts from the library's module, not the moved inputs: not drawn (the colour draw then tests LEQUAL)
                     if (rg >= 0 && rg < 5 && (k.tex_u[rg] | k.tex_s[rg])) { VRED_ONCE("mesh_prepass_cut: the prepass's pixel shader %016llx reads integer textures: its depth not drawn", (unsigned long long)g_fs_sub->key); return; } }
     k.topo = mesh ? 0 : (uint8_t)topo_class(topo);
+    if (topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) k.patch_points = (uint16_t)d->patch_points;   // PEANUTS: nonpatch keys keep their zero bytes.
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);
     k.depth_clamp = d->depth_clamp && V.depth_clamp; k.a2c = d->ms.a2c != 0;
     if (d->color.logic_op != NVN_LOGIC_OP_COPY && V.logic_op) { k.logic_en = 1; k.logic_op = (uint8_t)d->color.logic_op; }
@@ -3096,6 +3104,10 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         } else { if (tfc) vka_tf_begin(g_cb); vk.vkCmdDrawIndexed(g_cb, (uint32_t)di->count, inst, 0, di->base_vertex, binst); if (tfc) vka_tf_end(g_cb); }   // PEANUTS: tfc: the transform feedback capture around it (vka_tf.c)
     }
     g_draws++;
+    if (k.patch_points && !mdi_n) {   // PEANUTS: an actual vkCmdDraw*, not a prewarmed pipeline or proof of visible pixels.
+        static int logged;
+        if (!logged) { logged = 1; VLOG("recorded Vulkan patch draw: input %u, hull %016llx, domain %016llx", k.patch_points, (unsigned long long)sh[3]->key, (unsigned long long)sh[4]->key); }
+    }
     if (icand && !istart && !RUN.open) { if (inst_snap(&g_ia, p, i_ib, i_io, i_it, di, d)) g_ia.mark = vka_enc_total(); } else g_ia.valid = 0;   // a run may start from this draw
     PT(8);
     if (vka_nan_on() >= 2 && vka_nan_split(R.cim, R.nci)) vka_rp_end();   // DM_VK_NANSCAN=2: a scan inside the game's pass

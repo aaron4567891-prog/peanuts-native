@@ -106,6 +106,7 @@ int main(void) {
     EXPECT("uniform buffer alignment (256 measured on X1)", 256, v);
     P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_TEXTURE_DESCRIPTOR_SIZE, &v); EXPECT("texture descriptor size (32)", 32, v);
     P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_QUEUE_COMMAND_MEMORY_MIN_SIZE, &v); EXPECT("queue command memory minimum (65536)", 65536, v);
+    P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_MAX_PATCH_SIZE, &v); EXPECT("maximum input patch size (X1)", 32, v);   // PEANUTS
     // Precompiled shaders need not match the linked SDK: ASTRAL CHAIN (SDK 6.4)
     // ships GPU code 1.15. Advertise the translator's supported range even with no SDK.
     P(nvnDeviceGetInteger)(&dev, (NVNdeviceInfo)0x2E, &v); EXPECT("newest GPU code major", 1, v);
@@ -355,6 +356,16 @@ int main(void) {
         memcpy(&rh, m, sizeof rh);
         EXPECT("empty recording: its END only", 8, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
         EXPECT("empty recording's handle is its END", 1, (const uint8_t *)he == m && rh.op == OP_END);
+        // PEANUTS: use the guest dispatch table; invalid signed counts must not turn into a previous valid count.
+        P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
+        P(nvnCommandBufferSetPatchSize)(&c2, 4); P(nvnCommandBufferSetPatchSize)(&c2, -1);
+        P(nvnCommandBufferEndRecording)(&c2);
+        EXPECT("two patch counts and END", 40, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
+        for (int i = 0; i < 2; i++) {
+            int32_t points; memcpy(&rh, m + i * 16, sizeof rh); memcpy(&points, m + i * 16 + sizeof rh, sizeof points);
+            EXPECT("patch size record", 1, rh.op == OP_PATCH_SIZE && rh.size == 16 && points == (i ? -1 : 4));
+        }
+        memcpy(&rh, m + 32, sizeof rh); EXPECT("END follows patch sizes", 1, rh.op == OP_END && rh.size == 8);
         P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
         P(nvnCommandBufferDrawElementsIndirect)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 0x10000, 0x20000);
         P(nvnCommandBufferEndRecording)(&c2);
