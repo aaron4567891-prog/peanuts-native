@@ -1,0 +1,23 @@
+# Metroid Prime 4: Beyond, original Switch update 1.1.0. SDK 19.3.15.
+title_id	010019A01E2F2000
+program_id	010019A01E2F2000
+name	Metroid Prime 4: Beyond
+ipa	MetroidPrime4Beyond.ipa
+app_category	public.app-category.games
+
+build	v131072	1.1.0	main=8275fbe1ec5191c279f3a943ad8524f4	subsdk0=9c8b2c03854ffda4e33614d6f42d4a64	sdk=0cc95d4d30133833d7df439a890414de
+package	v131072
+shader_versions	v131072
+modules	main subsdk0 sdk
+romfs_marker	Preload/DuplicateData.pak
+zip_store	.arc:.pak:.patch:.metallib
+
+# The NPDM requests no system resource. Use the original Switch's 4 GiB layout.
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x0
+
+shader_groups	/Worlds/=worlds /Preload/=preload /UI/=ui /Patch/=patch
+shader_note	Metroid Prime 4: Beyond 1.1.0 SNVN shaders
