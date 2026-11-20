@@ -2,6 +2,16 @@
 
 Update 1.2.0 (v131072) over the base game, SDK 13.3.2 (no other game's `sdk` build). PlatinumGames' own engine on NVN; Wwise sound through `AudioOut`. Modules `main`, `subsdk0` (the movie library, NintendoSDK_movie: WebM movies, VP9) and `sdk`. Languages: English, Japanese, French, German, Spanish, Italian, Russian, Korean, Simplified and Traditional Chinese. Plays on the iPhone (IPA 14.2 GB); 60 fps in play, 30 where the game asks for it (the title and loading screens).
 
+## Base game (v0)
+
+The base NACP reports **1.0.0**. Its `main` build is `4104f9c7041985f4d2e30ed06cc82886`, not 1.2.0's `b47cc79b88b7091ea514b2b725c50ae0`. The `subsdk0` movie library and `sdk` build IDs match 1.2.0; the NPDM requests zero system resource. The `main+…` addresses and Apple play observations below are for **1.2.0 only**.
+
+The base RomFS contains 71 PKZ archives and 457 WebM movies. The archive directories list 11,757 Kraken-compressed and 6,950 stored entries.
+
+A full base split found 6,426 distinct shader keys, all in `root_000.pkz`: 6,421 also occur in the 1.2.0 map, five occur only in 1.0.0, and three occur only in 1.2.0. The map tags those eight rows by version. The base has 8,025 shader objects, including eight distinct domain shaders versus six in the update. The PC `ooz` worker and Oodle SDK 2.9.16 produced identical bytes for every compressed entry in `root_000.pkz`. The full scan used the SDK decoder because `ooz` failed on streams in other archives.
+
+The Android PC packer's targeted split of v0 matched the full split: all 6,426 base keys translated, including the eight domain and five hull shaders. All 7,160 emitted SPIR-V modules passed Vulkan 1.3 validation. The rewritten modules require `mem_used 0x7400000`, the same as the update. This verifies the base pack, not Android boot, player control, or the appearance of tessellated surfaces.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -19,7 +29,7 @@ Update 1.2.0 (v131072) over the base game, SDK 13.3.2 (no other game's `sdk` bui
 ## Rendering
 
 - Shaders are single-stage programs: the engine makes a program of each object and binds them per stage at draw time, so each is paired with a cover pixel shader. It finds its built-in ones by name (`hwfillcolor.vso`, …).
-- **Two domain shaders do not build** (`DS_Vanish05_*.dso`: `SPIRV-Cross threw an exception: Subgroup builtins are not available in this type of function`); the one-lane rewrite (`spv_single_lane`) covers vertex shaders only, and tessellated draws are skipped anyway.
+- **Two domain shaders do not build for Metal** (`DS_Vanish05_*.dso`: `SPIRV-Cross threw an exception: Subgroup builtins are not available in this type of function`); the one-lane rewrite (`spv_single_lane`) covers vertex shaders only. On Android, building their SPIR-V and drawing their surfaces are separate checks: the [Vulkan draw path](../../gfx/vk_android/vka_draw.c) skips patch-list draws because it does not record the patch size.
 - From the title to the prologue's first play the picture is right as far as compared (title scene, menus, the VP9 opening movie, the first real-time scene, play with the HUD). Two red lines, once each: a pixel shader declares a cube texture where the game binds a 2D one (the zero cube is bound), and a draw whose stage 0 reads cb1 with none bound.
 - The spin-wait search takes 37 loops in `main` (35 before its store rule) ([development.md, Power](../../../docs/development.md#power)).
 
