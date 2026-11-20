@@ -16,7 +16,9 @@ The Android PC packer's targeted split of v0 matched the full split: all 6,426 b
 
 On a fresh isolated save, five `A` presses (0.15 seconds each) advanced the English title logo → Story → Standard → default brightness → autosave notice → opening movie. Unlike the 1.2.0 Mac route, there was **no Naïve Angel Mode prompt** between Standard and brightness. The movie was observed on Thor; it is not a player-control checkpoint.
 
-With that title logo visible, run `python opening_route.py /path/to/checkpoint-kit /path/to/new-output` from this directory. The local kit must contain `step.py` and the five `thor/` reference PNGs named in [the route](opening_route.py). No screenshots, saves, or game assets are distributed. The script sends one input per matching crop, stops on persistent mismatch or a failed session guard, then captures the result without skipping the movie. Offline, every crop matched its recorded input frame and rejected the four other menu input frames. This is not an unattended replay or a gameplay-readiness verdict.
+At Chapter Select, `A` selected **Prologue: A Chaotic Encounter**, then `A` confirmed **Start**. The observed run used the cinematic's pause/skip menu; the route does not require it. Instead it waits without pressing anything for Chapter Select. Its guard includes both the chapter label and the board: the label alone also matches when the Start overlay is already open.
+
+With the title logo visible, run `python opening_route.py /path/to/checkpoint-kit /path/to/new-output` from this directory. The local kit must contain `step.py` and the seven `thor/` reference PNGs named in [the route](opening_route.py). No screenshots, saves, or game assets are distributed. The script sends one input per matching crop, stops on persistent mismatch or a failed session guard, then captures the result. Offline, each guard matched its recorded input frame and rejected the other six. This is not an unattended replay or a gameplay-readiness verdict.
 
 ## What it needs
 
