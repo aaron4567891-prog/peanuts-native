@@ -777,7 +777,11 @@ int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns) { return vka_wait_done(fen
 void mtl_finish(void) { vka_wait_done(vka_fence_last(), UINT64_MAX); }
 void mtl_present_flush(void);
 void vka_pso_pause(int on);
-void mtl_drain(void) { vka_pso_pause(1); vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); }
+void mtl_drain(void) {
+    // PEANUTS: replay can still be recording the submission before a reserved present ticket
+    // and waiting for a pipeline worker. Let those workers finish before parking them.
+    vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); vka_pso_pause(1);
+}
 
 // ---------- Buffers ----------
 static void buf_copy(uint64_t src, uint64_t dst, uint64_t n) {

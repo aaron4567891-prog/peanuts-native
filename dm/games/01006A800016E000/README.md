@@ -63,6 +63,7 @@ On a Retroid Pocket Flip 2 with Turnip v27.0.0-R1, 13.0.4 reached the opening mo
 
 General host changes first needed here; each applies to every game:
 
+- **Black screen on Android return:** [Android return waits for a reserved present](../../../docs/reference/nvn-objects.md#android-return-waits-for-a-reserved-present). The original Flip 2 process recovered after Continue; the lifecycle change has not yet been tested on-device.
 - **Elapsed time between two snapshots read as unknown** (the Spirit Board, reported by MacNativeGames): [Hooks whose return type did not match the SDK](../../../docs/reference/services.md#hooks-whose-return-type-did-not-match-the-sdk).
 - **The complete owned DLC list:** [Owned add-on content lists beyond 64 entries](../../../docs/reference/services.md#owned-add-on-content-lists-beyond-64-entries).
 - **Movie crackle:** [Vorbis output lengths at a window change](../../../docs/reference/movies.md#vorbis-output-lengths-at-a-window-change). Of about 7,300 packets in the first movie, some 420 were affected; `DM_AUDIO_DUMP` had 124 and 287 silent 512-sample blocks in the two opening movies before the fix and none after.
