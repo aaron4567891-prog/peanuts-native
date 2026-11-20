@@ -6,7 +6,7 @@
 #define APP UINT64_C(0x010090c022978000)
 enum { GOOD, WRONG_PID, WRONG_INDEX, NO_ROM, DUPLICATE, NEW_VERSION, MISSING, WRONG_MENU, NO_MAIN, NOT_PROGRAM };
 
-static void collection(const FxKeys *keys, int variant) {
+static void collection(const FxKeys *keys, int variant, size_t sizes[2]) {
     FxEnt entries[3] = {0}; FxBuf blobs[3] = {0}, nsp = {0};
     uint8_t cnmt[0x30 + 3 * 0x38] = {0};
     fx_w64(cnmt, APP); fx_w32(cnmt + 8, variant == NEW_VERSION); cnmt[12] = 0x80;
@@ -19,7 +19,9 @@ static void collection(const FxKeys *keys, int variant) {
         FxFile file = { .path = "marker", .size = 1, .data = (const uint8_t *)(i ? "A" : "B") };
         n.sec[1].present = i || variant != NO_ROM; n.sec[1].crypt = 3; fx_romfs(&file, 1, &n.sec[1].body);
         fx_nca(keys, &n, &blobs[i]); free(n.sec[0].body.p); free(n.sec[1].body.p);
-        uint8_t *r = cnmt + 0x30 + 0x38 * i; r[0x20] = (uint8_t)(1 + i); r[0x36] = 1; r[0x37] = i ? 0 : variant == WRONG_INDEX ? 2 : 3;
+        uint8_t *r = cnmt + 0x30 + 0x38 * i; r[0x20] = (uint8_t)(1 + i);
+        sizes[i] = blobs[i].n; fx_w64(r + 0x30, blobs[i].n);
+        r[0x36] = 1; r[0x37] = i ? 0 : variant == WRONG_INDEX ? 2 : 3;
         fx_hex(entries[i].name, r + 0x20, 16); strcat(entries[i].name, ".nca");
         entries[i].p = blobs[i].p; entries[i].n = blobs[i].n;
     }
@@ -45,12 +47,13 @@ int main(void) {
     FxKeys keys; fx_keys_make(&keys, "fabricated.keys"); REQUIRE(!nximport_keys("fabricated.keys"));
     const char *in[] = { "collection.nsp", "collection.nsp" }, *root = "010090c022978000", *member = "010090c022978003";
     for (int v = GOOD; v <= NOT_PROGRAM; v++) {
-        NxImportInfo rows[2]; int n; collection(&keys, v);
+        NxImportInfo rows[2]; int n; size_t sizes[2]; collection(&keys, v, sizes);
         REQUIRE(!nximport_probe(in[0], rows, 2, &n)); REQUIRE(n == (v == GOOD ? 2 : 1)); REQUIRE(!strcmp(rows[0].title_id, root));
         REQUIRE(!rows[0].program_index);
         if (v != GOOD) { REQUIRE(nximport_write_nup("selected.nup", in, 1, member, NULL, NULL)); continue; }
         REQUIRE(!strcmp(rows[1].title_id, member) && !strcmp(rows[1].app_id, member) && !rows[1].kind && !rows[1].version);
         REQUIRE(rows[1].program_index == 3);
+        REQUIRE(rows[0].size == sizes[1] && rows[1].size == sizes[0] + sizes[1] && !rows[1].unpack && !rows[1].check);
         REQUIRE(!nximport_write_nup("selected.nup", in, 1, root, NULL, NULL)); marker("base/romfs/marker", 'A');
         REQUIRE(nximport_nup_extract("selected.nup", "base/program/3/romfs/marker", "marker.bin"));
         REQUIRE(nximport_write_nup("selected.nup", in, 2, member, NULL, NULL));
