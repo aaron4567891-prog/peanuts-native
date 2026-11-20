@@ -9,6 +9,8 @@
 | `subsdk1` | `99e21f98a397434b534c1459fc38a2b8` |
 | `sdk` | `bc204aae7319bab274894f1cc3f5da92` |
 
+At v0 startup, `main`, `subsdk1`, and `sdk` occupy `0x2d5c000`, `0x6e0000`, and `0xd14000` bytes after mapping. The host rounds their combined `0x4150000` up to `0x4200000` (66 MiB) for `SetHeapSize`; none has separately charged BSS. With the default 64 MiB reported used, KH2 requested `0xc9400000` and aborted at `main+0x343eb0`. The profile reports the 66 MiB charge without increasing the application pool.
+
 ## Inputs and rendering
 
 Keep both the application's own ExeFS/RomFS and program 3's separate ExeFS/RomFS. The KH2 v0 RomFS has 26 files totaling 11,020,290,317 bytes, including six `kh2_*.hed`/`.pkg` pairs and `Switch/juefigs/KH2ReSource/`. A NUP that only contains the collection menu cannot supply the missing files. `pack_android.py <dump> --program 3` selects the KH2 build rather than the menu's.
