@@ -12,6 +12,12 @@ A full base split found 6,426 distinct shader keys, all in `root_000.pkz`: 6,421
 
 The Android PC packer's targeted split of v0 matched the full split: all 6,426 base keys translated, including the eight domain and five hull shaders. All 7,160 emitted SPIR-V modules passed Vulkan 1.3 validation. The rewritten modules require `mem_used 0x7400000`, the same as the update. This verifies the base pack, not Android boot, player control, or the appearance of tessellated surfaces.
 
+### Thor: retail 1.0.0 opening menus
+
+On a fresh isolated save, five `A` presses (0.15 seconds each) advanced the English title logo → Story → Standard → default brightness → autosave notice → opening movie. Unlike the 1.2.0 Mac route, there was **no Naïve Angel Mode prompt** between Standard and brightness. The movie was observed on Thor; it is not a player-control checkpoint.
+
+With that title logo visible, run `python opening_route.py /path/to/checkpoint-kit /path/to/new-output` from this directory. The local kit must contain `step.py` and the five `thor/` reference PNGs named in [the route](opening_route.py). No screenshots, saves, or game assets are distributed. The script sends one input per matching crop, stops on persistent mismatch or a failed session guard, then captures the result without skipping the movie. Offline, every crop matched its recorded input frame and rejected the four other menu input frames. This is not an unattended replay or a gameplay-readiness verdict.
+
 ## What it needs
 
 | Setting | Where | Why |
