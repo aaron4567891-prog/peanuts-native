@@ -12,13 +12,15 @@ A full base split found 6,426 distinct shader keys, all in `root_000.pkz`: 6,421
 
 The Android PC packer's targeted split of v0 matched the full split: all 6,426 base keys translated, including the eight domain and five hull shaders. All 7,160 emitted SPIR-V modules passed Vulkan 1.3 validation. The rewritten modules require `mem_used 0x7400000`, the same as the update. This verifies the base pack, not Android boot, player control, or the appearance of tessellated surfaces.
 
-### Thor: retail 1.0.0 opening menus
+### Thor: retail 1.0.0, fresh save to Verse 1
 
 On a fresh isolated save, five `A` presses (0.15 seconds each) advanced the English title logo → Story → Standard → default brightness → autosave notice → opening movie. Unlike the 1.2.0 Mac route, there was **no Naïve Angel Mode prompt** between Standard and brightness. The movie was observed on Thor; it is not a player-control checkpoint.
 
 At Chapter Select, `A` selected **Prologue: A Chaotic Encounter**, then `A` confirmed **Start**. The observed run used the cinematic's pause/skip menu; the route does not require it. Instead it waits without pressing anything for Chapter Select. Its guard includes both the chapter label and the board: the label alone also matches when the Start overlay is already open.
 
-With the title logo visible, run `python opening_route.py /path/to/checkpoint-kit /path/to/new-output` from this directory. The local kit must contain `step.py` and the seven `thor/` reference PNGs named in [the route](opening_route.py). No screenshots, saves, or game assets are distributed. The script sends one input per matching crop, stops on persistent mismatch or a failed session guard, then captures the result. Offline, each guard matched its recorded input frame and rejected the other six. This is not an unattended replay or a gameplay-readiness verdict.
+After the New York establishing scene, the observed run skipped the cinematic and reached the Verse 1 tutorial. With the green shoot glyph visible, holding `Y` for 2.50 seconds produced muzzle flash and a combo counter; holding `B` for 0.60 seconds put Bayonetta in the air above the deck. The test APK reported host revision `b25be81cdf27` with the v0 profile and Turnip v27.0.0-R1. The reviewed 34.99-second, 1,934-frame 1080p recording showed the deck, enemy and HUD intact, with no visible corruption in that sequence (SHA-256 `dec6d494b2e9e346a855613f24edbaa08566fe3010cd306af1b008af4ae5a676`). This establishes player control in the opening encounter, not compatibility through the rest of the game.
+
+With the title logo visible, run `python opening_route.py /path/to/checkpoint-kit /path/to/new-output` from this directory. The local kit must contain `step.py` and the eight `thor/` reference PNGs named in [the route](opening_route.py). The script waits for Chapter Select and the tutorial without sending cinematic skips. It checks the same shoot glyph separately before firing and before jumping. All nine steps matched their recorded input frames offline; the tutorial guard rejected the seven menu input frames. A persistent mismatch or failed session guard stops replay. No screenshots, saves, or game assets are distributed, and the complete script has not been replayed unattended.
 
 ## What it needs
 
