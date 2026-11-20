@@ -14,9 +14,10 @@ zip_store	.mp4:.p3a:.metallib
 
 # nninitStartup (main+0x80ec40): floor2MiB(total-used) - 0x53400000.
 # At this pool and the default 64 MiB used floor the heap request is at most
-# 0x76000000; leave 0x78000000 for it and the remainder for address regions.
-mem_reserve	0x140000000
-mem_alias	0xa8000000
+# 0x76000000. Keep 0x78000000 for the heap independently of the virtual arena.
+# main+0xa2ec0 reserves 10 * 0x53400000 in the alias region after SDK metadata.
+mem_reserve	0x498000000
+mem_alias	0x400000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 sys_resource	0x1000000

@@ -3,7 +3,7 @@
 
 ## Status and build
 
-Host preparation for **1.0.6 (v131072)** only. The patch CNMT `01007B102141A800` names application `01007B102141A000`; the version label comes from its `control.nacp`. Its program-0 ExeFS supplies `main`, the Nintendo movie library (`subsdk0`, imported by `main`) and `sdk` 20.5.21. Their IDs are in [game.tsv](game.tsv). The base reports 1.0.2 (`main=b008189564487bf4e18dfa587286f6c1`); its executable is not registered. This profile is not listed as a supported Android title. Native startup, rendering, saves and performance have not been verified on hardware.
+Host preparation for **1.0.6 (v131072)** only. The patch CNMT `01007B102141A800` names application `01007B102141A000`; the version label comes from its `control.nacp`. Its program-0 ExeFS supplies `main`, the Nintendo movie library (`subsdk0`, imported by `main`) and `sdk` 20.5.21. Their IDs are in [game.tsv](game.tsv). The base reports 1.0.2 (`main=b008189564487bf4e18dfa587286f6c1`); its executable is not registered. On Odin 2 the original profile entered `nninitStartup` and opened its heap, then stopped during static initialization before the title screen. The larger alias region below has not been tested on hardware; rendering, saves and performance remain unverified.
 
 ## Shaders
 
@@ -33,3 +33,7 @@ A `--heads` extraction is suitable for a survey, not for reading the shader arch
 ## Memory
 
 The NPDM declares 16 MiB of system resource. `nninitStartup` (`main+0x80ec40`) subtracts used from total memory, rounds down to 2 MiB, subtracts `0x53400000`, then calls `SetMemoryHeapSize`. With the host's 3,285 MiB pool and default 64 MiB used floor this asks for at most 1,888 MiB. The profile leaves 1,920 MiB for the heap, following the packer's 128 MiB rounding, instead of the provisional layout's 128 MiB heap. This comes from the executable, not a measured memory peak.
+
+The heap is not the game's virtual arena. `main+0xa2db8` loads a `0x53400000` budget; `main+0xa2e98` through `+0xa2ec0` multiply it by ten, round up to 2 MiB, and request `0x340800000` bytes with `nn::os::AllocateAddressRegion`. The original 2.625 GiB alias region could never fit that request: the Odin log reported `0x1803` and retained the requested byte count in `x26`.
+
+The profile now gives the alias region 16 GiB without changing the heap capacity, pool, stack, or system resource. Replaying the update SDK's range search with its rewritten 62 MiB node area and the Odin address base placed the arena at `[0x4014000000, 0x4354800000)`, inside the alias range `[0x4010000000, 0x4410000000)` and below the stack. This is a virtual reservation; it does not commit 13 GiB of physical memory.
