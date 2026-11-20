@@ -21,9 +21,10 @@ app_category	public.app-category.action-games
 pad_layout	full
 
 # ---- Versions ----
+build	v0	1.0.0	main=4104f9c7041985f4d2e30ed06cc82886	subsdk0=a8cb97803f7f442a3b6cce1c7cd4ee4a	sdk=357efc198e728cb5d55265aff304f03c
 build	v131072	1.2.0	main=b47cc79b88b7091ea514b2b725c50ae0	subsdk0=a8cb97803f7f442a3b6cce1c7cd4ee4a	sdk=357efc198e728cb5d55265aff304f03c
 package	v131072
-shader_versions	v131072
+shader_versions	v0 v131072
 
 # ---- Files ----
 # load order as on Horizon: main, subsdk*, sdk (subsdk0 = NintendoSDK_movie)
