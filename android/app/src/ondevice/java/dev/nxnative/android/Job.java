@@ -623,6 +623,8 @@ final class Job {
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
     synchronized String stepText() {
         int i = current();
+        if ((i == SHADERS || STEPS[i].equals("split")) && Pack.guestVulkan(titleId()))
+            return "Checking the embedded SPIR-V bank in the rewritten main";
         String note = note(i);
         if (i == SHADERS) {
             String stage = step(STEPS[i]).optString("stage");

@@ -235,12 +235,31 @@ final class Pack {
     }
 
     static Pack read(File dir) throws IOException {
+        return read(dir, false);
+    }
+
+    static Pack read(File dir, boolean embedded) throws IOException {
         File f = new File(dir, "pack.tsv");
         if (!f.isFile()) throw new IOException(dir + " has no pack.tsv");
         Map<String, List<String>> rows = new LinkedHashMap<>();
         for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
             int t = line.indexOf('\t');
             if (t > 0) rows.computeIfAbsent(line.substring(0, t), k -> new ArrayList<>()).add(line.substring(t + 1));
+        }
+        if (embedded) {
+            for (String key : List.of("format", "target", "title_id", "version", "modules", "application", "program", "romfs", "shaders")) {
+                if (rows.getOrDefault(key, List.of()).size() > 1) throw new IOException("Duplicate embedded pack field: " + key);
+            }
+            for (String key : List.of("romfs_program", "aoc")) {
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (String value : rows.getOrDefault(key, List.of())) {
+                    String[] pair = value.split("\t", 2);
+                    if (pair.length != 2 || !pair[0].matches("0|[1-9][0-9]{0,3}") || !seen.add(pair[0]))
+                        throw new IOException("Invalid or duplicate embedded " + key + " entry.");
+                }
+            }
+            if (rows.containsKey("program") && !rows.get("program").get(0).matches("0|[1-9][0-9]{0,2}"))
+                throw new IOException("Invalid embedded program index.");
         }
         return new Pack(dir, rows);
     }

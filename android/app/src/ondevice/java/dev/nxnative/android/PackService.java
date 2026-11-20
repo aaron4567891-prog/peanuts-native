@@ -578,7 +578,7 @@ public final class PackService extends Service {
         if (guestVk && (s.equals("split") || s.equals("shaders"))) {
             String why = Pack.embeddedBank(pack, Profile.of(j.titleId()));
             if (why != null) return why;
-            j.stepProgress(s, 1, 1, "Verified embedded SPIR-V; no NVN translation");
+            j.stepProgress(s, 0, 0, "verified-bank");   // a verified byte range, not one translated shader
             return null;
         }
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the

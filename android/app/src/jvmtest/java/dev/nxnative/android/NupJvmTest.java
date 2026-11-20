@@ -137,6 +137,7 @@ public final class NupJvmTest {
         File repo = new File(args[0]), t = new File(args[1]);
         names();
         meta();
+        embeddedMember(repo, t);
         Zstd.contentSize(new byte[] {(byte) 0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, 0x20, 0x05, 0x01, 0, 0});   // a header alone parses
         File d = new File(t, "Game");
         dump(d);
@@ -164,6 +165,89 @@ public final class NupJvmTest {
         folderRows(t);
         dumps(repo, d, t);
         System.out.println("ok " + n);
+    }
+
+    static void embeddedMember(File repo, File t) throws Exception {
+        String menu = "010090C022978000", member = "010090C022978003";
+        File src = new File(t, "Collection");
+        for (int i : new int[]{0, 3}) {
+            File root = new File(src, "base/program/" + i);
+            byte[] meta = npdm(Long.parseUnsignedLong(menu, 16) + i, 0);
+            meta[0x74] = 0x20;
+            write(new File(root, "exefs/main.npdm"), meta);
+            write(new File(root, "exefs/main"), nso(i, 512));
+            write(new File(root, "romfs/" + (i == 0 ? "menu" : "kh2_fifth.pkg")), new byte[]{42});
+        }
+        Nup full = Nup.open(pack(repo, src, new File(t, "collection.nup"), "python3", true, "--program", "3"));
+        EmbeddedInput.checkMember(full, member, 0);
+        check(!EmbeddedInput.modules(full, full.base(), "exefs").equals(
+                EmbeddedInput.modules(full, full.base(), "program/3/exefs")), "distinct menu and member inventories");
+        for (Nup bad : List.of(Nup.open(pack(repo, src, new File(t, "menu.nup"), "python3", true)), full)) {
+            try {
+                EmbeddedInput.checkMember(bad, member, bad == full ? 1 : 0);
+                throw new AssertionError("accepted menu-only or updated member");
+            } catch (IOException expected) { n++; }
+        }
+        write(new File(src, "base/program/0/romfs/kh2_fifth.pkg"), new byte[]{42});
+        Nup alias = Nup.open(pack(repo, src, new File(t, "alias.nup"), "python3", true, "--program", "3"));
+        try {
+            EmbeddedInput.checkMember(alias, member, 0);
+            throw new AssertionError("accepted a member RomFS in the menu");
+        } catch (IOException expected) { n++; }
+        String driver = "b41a99f4a432f87173f6b5be456d636f8ca3c56a000000000000000000000000";
+        String khMain = "e1bced80ffd14436980f7490b1d3c3e7", khCode = khMain + "00".repeat(16);
+        EmbeddedInput.checkBuild(member, 0, Map.of("main", khCode, "subsdk0", driver), Map.of("main", khMain));
+        for (Map<String, String> bad : List.of(Map.of("main", khCode, "subsdk1", driver),
+                Map.of("main", khCode, "subsdk0", driver.substring(0, 63) + "1"), Map.of("subsdk0", driver))) {
+            try {
+                EmbeddedInput.checkBuild(member, 0, bad, Map.of("main", khMain));
+                throw new AssertionError("accepted unregistered KH2 modules: " + bad);
+            } catch (IOException expected) { n++; }
+        }
+        String absolum = "0100A83022A22000";
+        String vk = "7632db6a4aaa64adbdf8fe2866c068a27d3fcac5000000000000000000000000";
+        String gl = "1a7a921e1872ce72630d5eaa513f9ef1f585d527000000000000000000000000";
+        String baseMain = "1d60d39fc40ec2ead6bad3bb794c1581", baseSdk = "f118ae1c2e7728471aaf1a0d58484968";
+        Map<String, String> baseRow = Map.of("main", baseMain, "sdk", baseSdk);
+        Map<String, String> base = new java.util.HashMap<>(Map.of("main", baseMain + "00".repeat(16),
+                "sdk", baseSdk + "00".repeat(16), "subsdk0", vk, "subsdk1", gl));
+        EmbeddedInput.checkBuild(absolum, 0, base, baseRow);   // no subsdk2 in the retail v0 ExeFS
+        try {
+            EmbeddedInput.checkBuild(absolum, 393216, base, baseRow);
+            throw new AssertionError("accepted v0 omissions against a different registered version");
+        } catch (IOException expected) { n++; }
+        base.put("subsdk2", gl);
+        try {
+            EmbeddedInput.checkBuild(absolum, 0, base, baseRow);
+            throw new AssertionError("accepted unregistered subsdk2 for Absolum v0");
+        } catch (IOException expected) { n++; }
+
+        File dir = new File(t, "member-pack"), tsv = new File(dir, "pack.tsv");
+        byte[] bank = {5, 7, 8, 9};
+        write(new File(dir, "main.patched.bin"), bank);
+        Map<String, String> observed = EmbeddedInput.modules(full, full.base(), "program/3/exefs");
+        String prefix = observed.get("main").substring(0, 32);
+        Map<String, String> required = Map.of("main", prefix);
+        String root = full.file.getName() + ":base", own = root + "/program/3/romfs";
+        String rows = "format\t1\ntarget\tandroid\nname\tFixture\ntitle_id\t" + member + "\nversion\t0\nprogram\t3\napplication\t" + menu
+                + "\nromfs_program\t0\t" + root + "/romfs\nromfs_program\t3\t" + own + "\nromfs\t" + own + "\nmodules\tmain\nbuild\tmain=" + prefix + "\n";
+        write(tsv, rows.getBytes(StandardCharsets.UTF_8));
+        EmbeddedInput.checkPack(Pack.read(dir, true), full.file, member, 0, observed, required);
+        for (String invalid : List.of(rows.replace("program\t3\n", "program\t0\n"),
+                rows.replace("application\t" + menu, "application\t" + member), rows.replace(own, root + "/romfs"),
+                rows + "build\tmain=" + prefix + "\n", rows + "program\t3\n", rows.replace(prefix, prefix.substring(0, 16)))) {
+            write(tsv, invalid.getBytes(StandardCharsets.UTF_8));
+            try {
+                EmbeddedInput.checkPack(Pack.read(dir, true), full.file, member, 0, observed, required);
+                throw new AssertionError("accepted mismatched member pack: " + invalid);
+            } catch (IOException expected) { n++; }
+        }
+        String digest = ShaderLibs.hex(Nup.sha256().digest(Arrays.copyOfRange(bank, 1, 4)));
+        Profile fixture = new Profile(member, "Fixture", 0, "spirv:" + prefix + ":1:3:" + digest, "", "", "");
+        check(Pack.embeddedBank(dir, fixture) == null, "checks only the profile-pinned bank range");
+        bank[3] ^= 1;
+        write(new File(dir, "main.patched.bin"), bank);
+        check(Pack.embeddedBank(dir, fixture) != null, "rejects a changed byte in the pinned bank");
     }
 
     // ---- Dumps Prepare starts from (Pack.isDump) ----

@@ -393,17 +393,13 @@ public final class EmbeddedGame {
             }
             File input = new File(index.getString("input_path"));
             checkRegisteredInput(context, originalPath, input, titleId, version, contentKey, false);
-            checkSnapshot(context, input, index);
-            Pack pack = checkedPack(context, directory, input, titleId, version);
-            dev.peanuts.build.RuntimeShaderMap.Coverage coverage = shaderCoverage(context, directory, titleId, version);
-            JSONObject recorded = index.getJSONObject("shader_coverage");
-            if (recorded.getInt("required") != coverage.total || recorded.getInt("present") != coverage.present
-                    || !recorded.getJSONArray("approved_omission_keys").toString().equals(new org.json.JSONArray(coverage.approvedOmissions).toString()))
-                throw new IOException("The prepared shader coverage metadata no longer matches this pack.");
+            Map<String, String> modules = checkSnapshot(context, input, index);
+            Pack pack = checkedPack(context, directory, input, titleId, version, modules);
+            String coverage = shaderCoverage(context, pack, version, index, false);
             return new Intent(context, GameActivity.class)
                     .putExtra("title_id", titleId).putExtra("name", pack.name)
                     .putExtra("game", input.getPath()).putExtra("duet_game_path", originalPath)
-                    .putExtra("pack", directory.getPath()).putExtra("native_shader_coverage", coverage.text())
+                    .putExtra("pack", directory.getPath()).putExtra("native_shader_coverage", coverage)
                     .putExtra("content_key", contentKey).putExtra("duet_native_generation", index.getString("generation"));
         });
     }
@@ -417,6 +413,13 @@ public final class EmbeddedGame {
         if (!title.equals(owner.titleId()) || !owner.control().artifactAllowed()
                 || !normalized(owner.dump()).equals(normalized(new File(index.getString("input_path")))))
             throw new IOException("The prepared pack no longer has an active private owner.");
+        // The promoted index copies these fields from the private generation verbatim. Replacing the
+        // removable snapshot, sidecar and index together must not rebind that generation to new bytes.
+        for (String field : new String[]{"input_size", "input_modified", "nup_header", "enabled_dlc", "build_ids", "menu_build_ids"}) {
+            if (field.equals("menu_build_ids") && !EmbeddedInput.KH2.equals(title)) continue;
+            if (!identity.get(field).toString().equals(index.get(field).toString()))
+                throw new IOException("The prepared input's " + field + " differs from its private generation.");
+        }
     }
 
     /** The caller's explicit Prepare consent. Reopening a stopped job still requires its Resume button. */
@@ -594,12 +597,16 @@ public final class EmbeddedGame {
             throw new IOException("Prepare requires an immutable NUP snapshot in this app's own storage.");
         JSONObject exported = json(new File(file.getPath() + ".json"));
         try {
-            if (!titleId.equals(exported.getString("title_id")) || version != exported.getLong("version") || !contentKey.equals(exported.getString("content_key")))
+            if (!titleId.equals(exported.getString("title_id")) || !numberEquals(exported, "version", version) || !contentKey.equals(exported.getString("content_key")))
                 throw new IOException("The exported input no longer matches the selected effective game content.");
             if (file.length() != exported.getLong("input_bytes") || !headerKey(file).equals(exported.getString("nup_header")))
                 throw new IOException("The exported NUP's size or content-table identity changed.");
             Nup n = Nup.open(file);
-            if (n.newest() == null || DumpLayout.newest(file) != version ||
+            Nup.Pkg pkg = n.newest();
+            boolean member = EmbeddedInput.KH2.equals(titleId);
+            if (member) EmbeddedInput.checkMember(n, titleId, version);
+            else if (Profile.program(titleId) != 0 || pkg == null || pkg.titleId != Long.parseUnsignedLong(titleId, 16)
+                    || pkg.kind != (version == 0 ? Nup.BASE : Nup.UPDATE) || pkg.version != version || DumpLayout.newest(file) != version ||
                     !titleId.equals(n.programId()) || !titleId.equals(DumpLayout.npdmTitle(file, version)))
                 throw new IOException("The exported NUP has another title or update version; no older version will be selected.");
             org.json.JSONArray dlc = exported.getJSONArray("enabled_dlc");
@@ -610,41 +617,49 @@ public final class EmbeddedGame {
                 Nup.Pkg addon = addons.get(i);
                 JSONObject expected = dlc.getJSONObject(i);
                 if (!String.format(java.util.Locale.ROOT, "%016X", addon.titleId).equalsIgnoreCase(expected.getString("title_id")) ||
-                        addon.version != expected.getLong("version"))
+                        !numberEquals(expected, "version", addon.version))
                     throw new IOException("The exported NUP's enabled DLC identity does not match: package " + (i + 1) + ".");
             }
-            Nup.Pkg pkg = n.find(DumpLayout.selector(file, version, false));
-            Nup.Node exefs = pkg == null ? null : n.lookup(pkg, "exefs");
-            if (exefs == null || !exefs.dir) throw new IOException("The exported input has no ExeFS.");
-            Map<String, String> actual = new LinkedHashMap<>();
-            for (Nup.Node node : n.children(exefs)) {
-                if (node.dir) continue;
-                byte[] header = n.read(node, 0x60);
-                if (header.length >= 4 && header[0] == 'N' && header[1] == 'S' && header[2] == 'O' && header[3] == '0')
-                    actual.put(node.name, BuildCheck.nsoBuildId(header, node.name));
-            }
-            JSONObject ids = exported.getJSONObject("build_ids");
-            if (!actual.containsKey("main") || ids.length() != actual.size()) throw new IOException("The exported input's complete module identity is missing.");
-            for (Map.Entry<String, String> e : actual.entrySet()) {
-                String expected = ids.optString(e.getKey());
-                if (!expected.matches("[0-9a-f]{64}") || !e.getValue().equals(expected))
-                    throw new IOException("The exported input's full observed build ID does not match: " + e.getKey() + ".");
-            }
-            Map<String, String> required = Profile.of(titleId).buildMap().get(version);
-            if (required == null || required.isEmpty()) throw new IOException("This exact version has no supported code identity.");
-            for (Map.Entry<String, String> e : required.entrySet()) {
-                String observed = actual.get(e.getKey());
-                if (observed == null || !observed.startsWith(e.getValue()))
-                    throw new IOException("The selected version's " + e.getKey() + " code is not supported by this app.");
-            }
-            if (!DumpLayout.hasRomfs(file, version)) throw new IOException("The exported input has no effective RomFS.");
-            String romfs = RomfsCheck.check(Profile.of(titleId), DumpCheck.versionPath(file, version, "romfs"), actual.get("main"), version);
-            if (romfs != null) throw new IOException(romfs);
+            Map<String, String> actual = EmbeddedInput.modules(n, pkg, member ? "program/3/exefs" : "exefs");
+            requireIds(exported.getJSONObject("build_ids"), actual);
             DumpCheck.Result r = new DumpCheck.Result();
+            if (member) r.menuBuildIds = EmbeddedInput.modules(n, pkg, "exefs");
+            if (member || exported.has("program_index") || exported.has("application_id") || exported.has("programs")) {
+                String application = member ? EmbeddedInput.COLLECTION : titleId;
+                org.json.JSONArray programs = exported.getJSONArray("programs");
+                if (!application.equals(exported.getString("application_id")) || !numberEquals(exported, "program_index", member ? 3 : 0)
+                        || programs.length() != (member ? 2 : 1)) throw new IOException("Wrong exported application/program selection.");
+                if (member) requireProgram(programs.getJSONObject(0), 0, application, 0, r.menuBuildIds);
+                requireProgram(programs.getJSONObject(member ? 1 : 0), member ? 3 : 0, titleId, version, actual);
+            }
+            EmbeddedInput.checkBuild(titleId, version, actual, Profile.of(titleId).buildMap().get(version));
+            if (!DumpLayout.hasRomfs(file, version)) throw new IOException("The exported input has no effective RomFS.");
+            String path = member ? Nup.spec(file, "base", "program/3/romfs") : DumpCheck.versionPath(file, version, "romfs");
+            String romfs = RomfsCheck.check(Profile.of(titleId), path, actual.get("main"), version);
+            if (romfs != null) throw new IOException(romfs);
             r.dump = file; r.titleId = titleId; r.version = version; r.build = version;
             r.buildIds.putAll(actual); r.dlc = n.of(Nup.ADDON).size();
             return r;
         } catch (JSONException e) { throw new IOException("The exported input's exact identity is incomplete.", e); }
+    }
+
+    private static boolean numberEquals(JSONObject object, String field, long expected) throws JSONException {
+        Object value = object.get(field);
+        return (value instanceof Integer || value instanceof Long) && ((Number)value).longValue() == expected;
+    }
+
+    private static void requireIds(JSONObject ids, Map<String, String> actual) throws IOException, JSONException {
+        if (ids.length() != actual.size()) throw new IOException("Incomplete exported module inventory.");
+        for (Map.Entry<String, String> e : actual.entrySet()) {
+            if (!e.getValue().equals(ids.get(e.getKey()))) throw new IOException("The full observed build ID does not match: " + e.getKey() + ".");
+        }
+    }
+
+    private static void requireProgram(JSONObject row, int index, String title, long version, Map<String, String> modules)
+            throws IOException, JSONException {
+        if (!numberEquals(row, "index", index) || !title.equals(row.getString("title_id")) || !numberEquals(row, "version", version))
+            throw new IOException("The exported program identity does not match: program " + index + ".");
+        requireIds(row.getJSONObject("build_ids"), modules);
     }
 
     /** The fixed header commits the NUP's complete TOC; no whole-ROM hashing at launch. */
@@ -665,7 +680,7 @@ public final class EmbeddedGame {
             throw new IOException("No prepared pack matches this exact game, update, DLC and mod selection. Prepare this selection first.");
     }
 
-    private static void checkSnapshot(Context c, File file, JSONObject record) throws IOException, JSONException {
+    private static Map<String, String> checkSnapshot(Context c, File file, JSONObject record) throws IOException, JSONException {
         if (!file.getCanonicalPath().equals(record.getString("input_path")) || file.length() != record.getLong("input_size") ||
                 file.lastModified() != record.getLong("input_modified") || !headerKey(file).equals(record.getString("nup_header")))
             throw new IOException("The retained native input snapshot changed or went missing. Prepare again from the selected game.");
@@ -678,10 +693,9 @@ public final class EmbeddedGame {
                     !before.getString("source").equals(after.getString("source")))
                 throw new IOException("The retained input's enabled DLC source identity changed.");
         }
-        JSONObject ids = record.getJSONObject("build_ids");
-        if (ids.length() != checked.buildIds.size()) throw new IOException("The retained snapshot's complete module identity changed.");
-        for (Map.Entry<String, String> e : checked.buildIds.entrySet()) if (!e.getValue().equals(ids.optString(e.getKey())))
-            throw new IOException("The retained snapshot's " + e.getKey() + " identity changed.");
+        requireIds(record.getJSONObject("build_ids"), checked.buildIds);
+        if (checked.menuBuildIds != null) requireIds(record.getJSONObject("menu_build_ids"), checked.menuBuildIds);
+        return checked.buildIds;
     }
 
     private static File boundRoot(Context c) throws IOException {
@@ -823,6 +837,7 @@ public final class EmbeddedGame {
                     .put("input_path", file.getPath()).put("input_size", file.length()).put("input_modified", file.lastModified())
                     .put("nup_header", headerKey(file)).put("enabled_dlc", json(new File(file.getPath() + ".json")).getJSONArray("enabled_dlc"))
                     .put("build_ids", new JSONObject(r.buildIds));
+            if (r.menuBuildIds != null) info.put("menu_build_ids", new JSONObject(r.menuBuildIds));
             Job j = Job.create(r, stage);
             j.embeddedInfo(info);
             j.save();
@@ -865,33 +880,21 @@ public final class EmbeddedGame {
         } catch (JSONException e) { throw new IOException("The promoted native preparation identity is incomplete.", e); }
     }
 
-    static void checkJob(Context c, Job j) throws IOException {
+    static Map<String, String> checkJob(Context c, Job j) throws IOException {
         if (cancelled(j)) throw new IOException("Native preparation was cancelled. A new Prepare request is required.");
         if (j.control().publicationStarted()) throw new IOException("Native pack publication was interrupted. Prepare a new generation.");
         openJob(c, j.file);
         try {
             JSONObject info = j.embeddedInfo();
             checkRegisteredInput(c, info.getString("original_path"), j.dump(), j.titleId(), j.version(), info.getString("content_key"), false);
-            checkSnapshot(c, j.dump(), info);
+            return checkSnapshot(c, j.dump(), info);
         }
         catch (JSONException e) { throw new IOException("The preparation snapshot identity is incomplete.", e); }
     }
 
-    private static Pack checkedPack(Context c, File directory, File input, String title, long version) throws IOException {
-        Pack p = Pack.read(directory);
-        if (p.simulated || p.program != 0 || !title.equals(p.titleId) || !Long.toString(version).equals(p.version))
-            throw new IOException("The completed pack is not for this exact title and version.");
-        Map<String, String> builds = BuildCheck.builds(p), required = Profile.of(title).buildMap().get(version);
-        if (builds.isEmpty() || required == null || !builds.keySet().containsAll(required.keySet()))
-            throw new IOException("The completed pack does not record every required module build ID.");
-        JSONObject observed = json(new File(input.getPath() + ".json")).optJSONObject("build_ids");
-        if (observed == null) throw new IOException("The complete exported module identity is missing.");
-        List<String> compiled = java.util.Arrays.asList(p.modules);
-        for (java.util.Iterator<String> it = observed.keys(); it.hasNext(); ) {
-            String module = it.next();
-            if (!"rtld".equals(module) && !compiled.contains(module))
-                throw new IOException("The selected input includes " + module + ", but this native profile did not compile that module. It cannot be silently omitted.");
-        }
+    private static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules) throws IOException {
+        Pack p = Pack.read(directory, true);
+        EmbeddedInput.checkPack(p, input, title, version, modules, Profile.of(title).buildMap().get(version));
         String problem = PackCheck.blocking(c, p, input);
         if (problem == null) problem = PackCheck.shaders(directory, title);
         if (problem != null) throw new IOException(problem);
@@ -900,25 +903,43 @@ public final class EmbeddedGame {
         return p;
     }
 
-    private static dev.peanuts.build.RuntimeShaderMap.Coverage shaderCoverage(Context c, File directory, String title, long version) throws IOException {
-        File library = new File(directory, "shaders/v-" + BuildConfig.NX_DMSH_VK_CHAIN + "/dmsh_vk.lib");
-        try (InputStream tools = c.getAssets().open("pack/tools.zip")) {
-            return dev.peanuts.build.RuntimeShaderMap.coverage(tools, title, version, library);
-        }
+    /** The checked pack already passed Pack.libraryProblem, including the byte-range digest for an embedded SPIR-V bank. */
+    private static String shaderCoverage(Context c, Pack pack, long version, JSONObject index, boolean publish) throws IOException {
+        try {
+            JSONObject proof = publish ? new JSONObject() : index.getJSONObject("shader_coverage");
+            if (publish) index.put("shader_coverage", proof);
+            if (Pack.guestVulkan(pack.titleId)) {
+                String bank = Profile.of(pack.titleId).shaderInputs;
+                if (publish) proof.put("embedded_spirv", bank);
+                else if (proof.length() != 1 || !bank.equals(proof.getString("embedded_spirv")))
+                    throw new IOException("The prepared embedded SPIR-V bank no longer matches this profile.");
+                return "Verified embedded SPIR-V bank in the rewritten main.";
+            }
+            File library = pack.library();
+            if (library == null) throw new IOException("Missing native shader library.");
+            try (InputStream tools = c.getAssets().open("pack/tools.zip")) {
+                dev.peanuts.build.RuntimeShaderMap.Coverage coverage = dev.peanuts.build.RuntimeShaderMap.coverage(
+                        tools, pack.titleId, version, library);
+                org.json.JSONArray omissions = new org.json.JSONArray(coverage.approvedOmissions);
+                if (publish) proof.put("required", coverage.total).put("present", coverage.present).put("approved_omission_keys", omissions);
+                else if (proof.length() != 3 || proof.getInt("required") != coverage.total || proof.getInt("present") != coverage.present
+                        || !proof.getJSONArray("approved_omission_keys").toString().equals(omissions.toString()))
+                    throw new IOException("The prepared shader coverage metadata no longer matches this pack.");
+                return coverage.text();
+            }
+        } catch (JSONException e) { throw new IOException("Incomplete native shader proof.", e); }
     }
 
     /** Called by the compiler worker, never the observer. The metadata index and pack become visible in the same checked swap. */
     static void promote(Context c, Job j) throws IOException {
-        checkJob(c, j);
-        checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version());
-        dev.peanuts.build.RuntimeShaderMap.Coverage coverage = shaderCoverage(c, j.pack(), j.titleId(), j.version());
+        Map<String, String> modules = checkJob(c, j);
+        Pack pack = checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version(), modules);
+        JSONObject info = j.embeddedInfo();
+        shaderCoverage(c, pack, j.version(), info, true);
         locked(c, () -> {
             checkJob(c, j);
             if (j.apkChanged()) throw new IOException("The app's compiler profile changed during preparation. Prepare again.");
-            JSONObject info = j.embeddedInfo();
             info.put("apk", Job.apk());
-            info.put("shader_coverage", new JSONObject().put("required", coverage.total).put("present", coverage.present)
-                    .put("approved_omission_keys", new org.json.JSONArray(coverage.approvedOmissions)));
             writeJson(new File(j.pack(), INDEX), info);
             j.control().beginPublication();
             PackZip.swapIn(j.pack(), target(c, j.titleId()));

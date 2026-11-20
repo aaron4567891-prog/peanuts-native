@@ -27,6 +27,7 @@ final class DumpCheck {
         long version;               // the update's version (updates/<version>)
         long build = -1;            // the profile's build (its build row's version) the version's code is: another number when the dump keeps that build under another version
         Map<String, String> buildIds = new LinkedHashMap<>();   // module → its NSO build ID (32 hex digits)
+        Map<String, String> menuBuildIds;   // present only for a verified embedded collection member
         int dlc;
         long free;
         boolean otherBuild;   // refused only for its build (DumpLayout.Found.otherBuild): Try anyway can prepare it
