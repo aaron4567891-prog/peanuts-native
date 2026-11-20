@@ -50,6 +50,10 @@ No `pad_layout` key (the iPhone pad starts in the 3D layout).
 - The archive also keeps every earlier version of updated files, which no path leads to any more: 183,882 data blobs, 169,939 of them current (the 98 fighter NROs, 764 with their old versions, which the NRRs of older releases still list). A file's first bytes name its format: SSBH `HBSS` resources (`RDHS` shader databases, `XFUN` effect libraries, `LDOM` / `HSEM` / `LTAM` / `MINA` / `LEKS` models, meshes, materials, animations, skeletons), `EFFN` effects, `SARC` UI layouts, `BNTX`, `NUS3` sound and the NROs (`NRO0` at +0x10).
 - Shaders: 35,012 (22,197 vertex, 12,761 pixel, 53 compute, 1 geometry): GLSLC outputs in the 41 SSBH shader databases (`.nushdb`, 7,764), BNSH in the effects (`EFFN`, 26,419) and UI layouts (SARC, 752), and 77 in `main`. The split reads `data.arc`'s current files (`shader_split.py` `smash_arc_jobs`).
 
+## Android fresh-save match
+
+On a Retroid Pocket Flip 2 with Turnip v27.0.0-R1, 13.0.4 reached the opening movie, Smash ruleset selection and a timed Kirby versus CPU Yoshi match from an isolated empty save. [`new-game.keys`](new-game.keys) contains the first 178 physical controller events from this run, in presented frames. Use `DM_KEYS=@<path>` with a fresh **test** save to replay; do not reuse a personal save. A captured route is not proof of unattended playback. Stage selection and the CPU fighter can vary.
+
 ## Mac routes
 
 - The work folder's `run/ctl.sh` drives a run started with `DM_CTL` (`run/step.sh <log> <shot> <frames> <presses…>` presses, waits on the frame counter and takes a shot).
