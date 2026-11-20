@@ -196,6 +196,57 @@ class Read(Fixture):
         with romfs.open(f'{self.nup}:update/{VER}/romfs/a.txt', 'rb') as f: self.assertEqual(f.read(4), b'vers')   # a read that reaches the end loads the file as before
 
 
+class Member(unittest.TestCase):
+    def setUp(self):
+        td = tempfile.TemporaryDirectory(); self.addCleanup(td.cleanup)
+        self.root = Path(td.name).resolve()
+        self.src = self.root / 'dump'
+        for n in (0, 3):
+            p = self.src / f'base/program/{n}'
+            (p / 'exefs').mkdir(parents=True); (p / 'romfs').mkdir()
+            (p / 'exefs/main.npdm').write_bytes(npdm(TID + n))
+            (p / 'exefs/main').write_bytes(module(bytes([n])))
+            (p / 'romfs/id').write_bytes(bytes([n]))
+
+    def test_base_member(self):   # PEANUTS: synthetic menu and member remain distinct in a single BASE.
+        src, t = self.src, self.root
+        menu = write_nup(src, t / 'menu.nup', '--raw')
+        with self.assertRaisesRegex(pack_dump.Error, 'missing base program/3'):
+            pack_dump.base_member(menu, 3, TID, {})
+        full = write_nup(src, t / 'full.nup', '--raw', '--program', '3')
+        self.assertEqual([(p.kind, p.title_id) for p in nup.open_nup(full).packages], [(nup.BASE, TID)])
+        member = pack_dump.base_member(full, 3, TID, {})
+        self.assertEqual((member / 'romfs/id').read_bytes(), b'\x03')
+        self.assertEqual(romfs.Path(f'{full}:base/romfs/id').read_bytes(), b'\0')
+        (src / 'base/program/3/exefs/main.npdm').write_bytes(npdm((TID + 3) ^ (5 << 56)))
+        with self.assertRaisesRegex(AssertionError, 'program ID'):
+            write_nup(src, t / 'wrong.nup', '--raw', '--program', '3')
+        (src / 'updates/1').mkdir(parents=True)
+        with self.assertRaisesRegex(AssertionError, 'nonzero updates'):
+            write_nup(src, t / 'update.nup', '--raw', '--program', '3')
+
+    def test_prepare_member_manifest(self):
+        try: import capstone, lz4.block
+        except ImportError: self.skipTest('no capstone / lz4')
+        import pack_android
+        full = write_nup(self.src, self.root / 'full.nup', '--raw', '--program', '3')
+        profile = self.root / f'{TID + 3:016X}'; profile.mkdir()
+        (profile / 'game.tsv').write_text('name\tSynthetic\nmodules\tmain\n')
+        out = self.root / 'pack'; out.mkdir()
+        src = self.src / 'base/program/3/exefs/main'
+        (out / 'main.patched.bin').write_bytes(bytes(nso.read(str(src)).image))
+        (out / 'main.android.key').write_text(pack_android.rewrite_key(src, pack_android.game.Game(profile)))
+        for source, base, member in ((full, 'full.nup:base/romfs', 'full.nup:base/program/3/romfs'),
+                                     (self.src, 'base/program/0/romfs', 'base/program/3/romfs')):
+            args = ['pack_android', str(source), '--program', '3', '--out', str(out), '--no-shaders', '--keep-code']
+            with mock.patch.object(pack_android.game, 'HERE', self.root), mock.patch.object(sys, 'argv', args):
+                pack_android.main()
+            rows = (out / 'pack.tsv').read_text().splitlines()
+            for row in (f'title_id\t{TID + 3:016X}', f'application\t{TID:016X}', 'program\t3', 'version\t0',
+                        f'romfs\t{member}', f'romfs_program\t3\t{member}', f'romfs_program\t0\t{base}'):
+                self.assertIn(row, rows)
+
+
 class RawOnly(Fixture):
     raw_only = True
 

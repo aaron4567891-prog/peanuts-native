@@ -47,7 +47,7 @@ def npdm_program_id(path):
     return struct.unpack_from('<Q', data, off + 0x10)[0] if 0 <= off and off + 0x18 <= len(data) else 0
 
 
-def discover(src, only):
+def discover(src, only, program=None):
     pk = []   # (kind, title id, version, flags, root Dir)
     def content(p):
         root = Dir(b'')
@@ -59,6 +59,17 @@ def discover(src, only):
     base = root(os.path.join(src, 'base'))
     base_tid = npdm_program_id(os.path.join(base, 'exefs', 'main.npdm'))
     has_base = os.path.isdir(os.path.join(src, 'base'))
+    if program is not None:   # PEANUTS: the member is not a second package; retain program 0's identity and trees.
+        if not has_base or 'base' not in only: sys.exit('--program requires the base package')
+        try: member = pack_dump.base_member(Path(src), program, base_tid, pack_dump.updates(Path(src)))
+        except pack_dump.Error as e: sys.exit(str(e))
+        package = content(base)
+        programs = Dir(b'program')
+        subtree = content(member)
+        subtree.name = str(program).encode('ascii')
+        programs.kids.append(subtree)
+        package.kids.insert(1, programs)   # exefs, program, romfs: sorted by name bytes
+        return [(0, base_tid, 0, 0, package)]
     if has_base and 'base' in only: pk.append((0, base_tid, 0, 0, content(base)))
     up = os.path.join(src, 'updates')
     if os.path.isdir(up) and 'update' in only:
@@ -81,6 +92,7 @@ def main():
     ap.add_argument('src'); ap.add_argument('out')
     ap.add_argument('--level', type=int, default=3); ap.add_argument('--raw', action='store_true')
     ap.add_argument('--only', default='base,update,addon')
+    ap.add_argument('--program', type=int, help='include this v0 application member beside the menu in one BASE package')
     a = ap.parse_args()
     if os.path.exists(a.out): sys.exit(f'{a.out} exists')
     zc = None
@@ -99,7 +111,7 @@ def main():
                     o = c.flush(); out.write(o)
                     return size, n + len(o)
             zc = Std()
-    pkgs = discover(a.src, set(a.only.split(',')))
+    pkgs = discover(a.src, set(a.only.split(',')), a.program)
 
     # Node ids: every directory first (breadth first, so each directory's children are one contiguous run of slots), then every file
     dirs, files, order = [], [], []

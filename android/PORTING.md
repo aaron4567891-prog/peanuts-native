@@ -175,6 +175,12 @@ The keyboard applet (`hle_swkbd.c`: `ShowKeyboard`, and the inline keyboard's `A
 - **Game on the emulator:** Donkey Kong Bananza 458752 with its pack on an API 36.1 arm64 emulator (no placed maps): all eight stages of TESTING.md, the title menu's frame loop, and with scripted presses the first level's opening, 11,700 frames in 5.5 minutes without a crash ([TESTING.md, Emulator](TESTING.md#emulator)).
 - **Phone:** not run yet ([TESTING.md](TESTING.md)).
 
+## Direct guest Vulkan (experimental)
+
+Games that import Vulkan rather than NVN submit their own SPIR-V. For an exact build, a profile's `guest_spirv` row gives `main`'s build ID, hexadecimal offset and size of its embedded shader bank, and its SHA-256. Both the desktop packer and launcher compare those bytes against the profile before launch. This is not an empty translated shader library or a claim that a game renders correctly.
+
+The launcher selects the backend for that title only. Direct guest calls use the Android Vulkan loader; `VK_NN_vi_surface` is mapped to `VK_KHR_android_surface` and the launcher's real window. Pack a collection member with `--program N`. A folder keeps the member under `base/program/N/`; a member-aware NUP keeps it at `:base/program/N/` beside the normal program 0 package data. A menu-only NUP has no member payload: import again from the collection NSP. For Kingdom Hearts II Final Mix the program is **3**, not the collection menu (program 0).
+
 ## The NVN → Vulkan replay
 
 [`dm/gfx/vk_android`](../dm/gfx/vk_android) stands in for `nvn_mtl.m` behind the same `mtl_*` interface (`nvn_mtl.h`, `nvn_obj.h`), so `hle_nvn.c` records the game's commands into its own command memory as before and the replay walks those records at submit. It is C, it loads every Vulkan entry point through `vkGetInstanceProcAddr` from a `dlopen`ed `libvulkan.so`, and it uses the Vulkan headers of `dm/third_party` (VK_HEADER_VERSION 363; the NDK's are 1.3.275 and lack `VK_EXT_map_memory_placed`).

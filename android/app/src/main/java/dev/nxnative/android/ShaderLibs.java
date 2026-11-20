@@ -200,7 +200,7 @@ final class ShaderLibs {
         return null;
     }
 
-    private static String hex(byte[] d) {
+    static String hex(byte[] d) {
         StringBuilder b = new StringBuilder();
         for (byte x : d) b.append(String.format(Locale.ROOT, "%02x", x & 0xff));
         return b.toString();

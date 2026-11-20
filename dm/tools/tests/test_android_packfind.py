@@ -14,7 +14,8 @@ TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PackFindJvmTest
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
     public static final String NX_PROFILES = "040074A01BF12000\\tDonkey Kong Bananza\\t22852\\tabcdef012345\\t458752 main=aa\\t\\t\\t0ld000000001=500\\t"
-            + "57a000000001:%s:%s\\t\\n0400C3F00006E000\\tMario Kart World\\t0\\tunknown\\t";
+            + "57a000000001:%s:%s\\t\\n0400C3F00006E000\\tMario Kart World\\t0\\tunknown\\t"
+            + "\\n010090C022978003\\tKingdom Hearts II\\t0\\tspirv:e1bced80ffd14436980f7490b1d3c3e7:0:4:5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b\\t0 main=e1bced80ffd14436980f7490b1d3c3e7";
     public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "";
 }
 ''' % ('1' * 64, '2' * 64)
@@ -28,6 +29,7 @@ class PackFindJvm(unittest.TestCase):
             (d / 'stub').mkdir()
             (d / 'stub/BuildConfig.java').write_text(STUB)
             srcs = [SRC / f'{n}.java' for n in ('PackFind', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs')]
+            srcs.append(SRC.parents[2] / 'dev/peanuts/build/RuntimeShaderMap.java')
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-d', str(d / 'classes'), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

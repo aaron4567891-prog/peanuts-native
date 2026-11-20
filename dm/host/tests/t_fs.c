@@ -58,15 +58,16 @@ static int read_fs(const char *path, char *out, size_t n) { uint64_t h; size_t g
 // zstd files, and one extent shared by two files (dedup)
 #include "nup_fixture_zst.h"
 static void nup_fixture_text(char *out) { for (int i = 0; i < 3000; i++) out += sprintf(out, "line %05d of the compressed file\n", i); }
-enum { NUP_ND = 10, NUP_NF = 8 };
+enum { NUP_ND = 13, NUP_NF = 9 };
 static size_t nup_fixture(uint8_t *o) {   // returns the file's size; o has room for 8 KiB
     static const struct { const char *name; int kids[3], nk; } D[NUP_ND] = {
-        {"", {1}, 1}, {"romfs", {2, 10 + 0}, 2}, {"data", {10 + 1, 10 + 2, 10 + 3}, 3},          // base: romfs/{data/{a,e,z}, top.txt}
-        {"", {4}, 1}, {"romfs", {5}, 1}, {"data", {10 + 4, 10 + 5}, 2},                          // update 65536: romfs/data/{a,z}
-        {"", {7}, 1}, {"romfs", {10 + 6}, 1},                                                     // update 131072: romfs/v2.txt
-        {"", {9}, 1}, {"romfs", {10 + 7}, 1}};                                                    // add-on 040074a01bf13001: romfs/d.txt
+        {"", {10, 1}, 2}, {"romfs", {2, NUP_ND}, 2}, {"data", {NUP_ND + 1, NUP_ND + 2, NUP_ND + 3}, 3},
+        {"", {4}, 1}, {"romfs", {5}, 1}, {"data", {NUP_ND + 4, NUP_ND + 5}, 2},
+        {"", {7}, 1}, {"romfs", {NUP_ND + 6}, 1},
+        {"", {9}, 1}, {"romfs", {NUP_ND + 7}, 1},
+        {"program", {11}, 1}, {"3", {12}, 1}, {"romfs", {NUP_ND + 8}, 1}}; // PEANUTS: member subtree
     static const struct { const char *name, *data; int zstd, share; } F[NUP_NF] = {
-        {"top.txt", "base-top"}, {"a", "hello"}, {"e", ""}, {"z", NULL, 1}, {"a", "HELLO"}, {"z", NULL, 1, 3}, {"v2.txt", "two"}, {"d.txt", "dlc"}};
+        {"top.txt", "base-top"}, {"a", "hello"}, {"e", ""}, {"z", NULL, 1}, {"a", "HELLO"}, {"z", NULL, 1, 3}, {"v2.txt", "two"}, {"d.txt", "dlc"}, {"member.txt", "member"}};
     static const struct { uint64_t tid; uint32_t root, romfs, ver; uint8_t kind; } P[4] = {
         {0x040074A01BF12000ull, 0, 1, 0, 0}, {0x040074A01BF12000ull, 3, 4, 65536, 1}, {0x040074A01BF12000ull, 6, 7, 131072, 1}, {0x040074a01bf13001ull, 8, 9, 0, 2}};
     uint8_t toc[4096] = {0}; char pool[256]; size_t pl = 0, no[NUP_ND + NUP_NF];
@@ -104,6 +105,12 @@ static void nup_tests(const char *root) {
     size_t n = nup_fixture(b); nup_fixture_text(want);
     char np[1100], spec[1200]; snprintf(np, sizeof np, "%s/game.nup", root); nup_write(np, b, n);
     unsetenv("DM_ROMFS_OVERLAY"); unsetenv("DM_NUP_CACHE_MB"); g_nmnt = 0;
+    snprintf(spec, sizeof spec, "%s:base/program/3/romfs", np); setenv("DM_ROMFS", spec, 1);
+    CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK && read_fs("rom:/member.txt", got, sizeof got) && !strcmp(got, "member"), "PEANUTS: mount the real member tree");
+    { uint64_t h; CHECK(h_fs_OpenFile(&h, "rom:/top.txt", MODE_READ) == RES_PATH_NOT_FOUND, "menu file is not in member RomFS"); }
+    snprintf(spec, sizeof spec, "%s:base/program/2/romfs", np);
+    CHECK(!img_open(spec), "missing member does not fall back to the menu");
+    h_fs_Unmount("rom");
     setenv("DM_ROMFS", np, 1);
     CHECK(h_fs_MountRom("rom", NULL, 0) == RES_OK && g_mnt[0].img, "a .nup with no selector mounts");
     CHECK(read_fs("rom:/v2.txt", got, sizeof got) && !strcmp(got, "two"), "with no selector the RomFS is the newest update's (131072)");
@@ -190,6 +197,12 @@ static void nup_tests(const char *root) {
         uint8_t c[8192]; memcpy(c, b, n); c[0x80 + 0x40] ^= 1; nup_write(bp, c, n); CHECK(!img_open(bp), "a changed TOC byte fails its SHA-256");
         nup_write(bp, b, n - 16); CHECK(!img_open(bp), "a cut-off .nup is refused (file size)");
         memcpy(c, b, n); c[0x4C] = 1; nup_write(bp, c, n); CHECK(!img_open(bp), "unknown superblock flags are refused");
+        // PEANUTS: a valid TOC hash does not make a bad child range safe.
+        memcpy(c, b, n);
+        memset(c + 0x80 + 0x30 + 4 * 0x40 + 10 * 0x18 + 8, 0xff, 4);
+        plat_sha256(c + 0x80, (size_t)nup_u64(c + 0x10), c + 0x18); nup_write(bp, c, n);
+        snprintf(spec, sizeof spec, "%s:base/program/3/romfs", bp);
+        CHECK(!img_open(spec), "out-of-range member children are refused");
     }
     g_nmnt = 0; unsetenv("DM_ROMFS");
 }

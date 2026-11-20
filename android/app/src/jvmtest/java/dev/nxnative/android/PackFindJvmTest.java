@@ -82,8 +82,51 @@ public final class PackFindJvmTest {
     public static void main(String[] args) throws Exception {
         File repo = new File(args[0]), t = new File(args[1]);
         finder(new File(t, "finder"));
+        collection(repo, new File(t, "collection"));
         scan(repo, new File(t, "scan"));
         System.out.println("ok " + n);
+    }
+
+    static void collection(File repo, File t) throws IOException, InterruptedException {
+        String app = "010090C022978000", kh2 = "010090C022978003";
+        File game = new File(t, "dump"), p0 = new File(game, "base/program/0"), p3 = new File(game, "base/program/3");
+        write(new File(p0, "exefs/main.npdm"), npdm(Long.parseUnsignedLong(app, 16)));
+        write(new File(p0, "romfs/SettingMenu.hed"), "menu");
+        write(new File(p3, "exefs/main.npdm"), npdm(Long.parseUnsignedLong(kh2, 16)));
+        check(Pack.playableIdOf(game).equals(kh2), "select the installed KH2 profile, not the collection menu");
+        File dir = new File(t, "pack");
+        write(new File(dir, "main.patched.bin"), "code");
+        write(new File(dir, "pack.tsv"), "format\t1\ntarget\tandroid\ntitle_id\t" + kh2
+                + "\nname\tKH2\nversion\t0\nprogram\t3\napplication\t" + app + "\nmodules\tmain\nromfs\tbase/program/3/romfs\nbuild\tmain=e1bced80ffd14436980f7490b1d3c3e7\n");
+        Pack pack = Pack.read(dir);
+        check(pack.romfsPath(game) == null, "a missing KH2 RomFS must never mount the collection menu");
+        File single = new File(t, "menu.nup");
+        nup(repo, game, single);
+        check(pack.romfsPath(single) == null, "a program-0-only package cannot supply KH2");
+        write(new File(p3, "romfs/kh2_first.hed"), "game");
+        check(new File(p3, "romfs").getPath().equals(pack.romfsPath(game)), "load KH2 code and assets together");
+        byte[] nso = new byte[0x60];
+        put(nso, 0, "NSO0");
+        write(new File(p0, "exefs/main"), nso);  // menu build does not match KH2
+        String mainId = "e1bced80ffd14436980f7490b1d3c3e7";
+        for (int i = 0; i < mainId.length(); i += 2) nso[0x40 + i / 2] = (byte)Integer.parseInt(mainId.substring(i, i + 2), 16);
+        write(new File(p3, "exefs/main"), nso);
+        DumpLayout.Found found = DumpLayout.find(game);
+        check(found.error == null && found.titleId.equals(kh2) && found.build == 0 && found.version == 0, "Prepare checks program 3 ExeFS against its own registered build");
+        File bundled = new File(t, "collection.nup");
+        nup(repo, game, bundled, "--program", "3");
+        DumpLayout.Found imported = DumpLayout.find(bundled);
+        check(imported.error == null && kh2.equals(imported.titleId), "Prepare reads the member build, not the NUP base build");
+        check(Nup.spec(bundled, "base", "program/3/romfs").equals(pack.romfsPath(bundled)), "launch uses bundled KH2 assets");
+        check(Nup.spec(bundled, "base", "romfs").equals(pack.romfsProgramPaths(bundled).get(0)), "indexed mount 0 keeps the collection menu's assets");
+        check(pack.romfsPath(bundled).equals(pack.romfsProgramPaths(bundled).get(3)), "indexed mount 3 uses KH2's assets");
+        check(app.equals(Pack.playableIdOf(single)), "single-program menu is not KH2");
+        nso[0x40] ^= 1;
+        write(new File(p3, "exefs/main"), nso);
+        check(DumpLayout.find(game, true).error != null, "Build anyway cannot admit a different guest Vulkan subprogram build");
+        check(Pack.libraryProblem(dir, kh2) == null, "verified embedded shader bank needs no translated NVN library");
+        write(new File(dir, "main.patched.bin"), "Code");
+        check(Pack.libraryProblem(dir, kh2) != null, "an altered embedded shader bank cannot pass readiness");
     }
 
     static void finder(File t) throws IOException {
@@ -162,6 +205,7 @@ public final class PackFindJvmTest {
         byte[] b = new byte[0x100];
         b[0] = 'M'; b[1] = 'E'; b[2] = 'T'; b[3] = 'A';
         b[0x70] = (byte) 0x80;
+        b[0x74] = 0x40;
         b[0x80] = 'A'; b[0x81] = 'C'; b[0x82] = 'I'; b[0x83] = '0';
         for (int i = 0; i < 8; i++) b[0x90 + i] = (byte) (id >>> (8 * i));
         return b;
@@ -175,9 +219,11 @@ public final class PackFindJvmTest {
         write(new File(d, "base/romfs/data.bin"), "romfs of " + id);
     }
 
-    static void nup(File repo, File src, File out) throws IOException, InterruptedException {
+    static void nup(File repo, File src, File out, String... extra) throws IOException, InterruptedException {
         out.getParentFile().mkdirs();
-        Process p = new ProcessBuilder("python3", "-I", new File(repo, "dm/tools/nup_pack.py").getPath(), src.getPath(), out.getPath(), "--raw").redirectErrorStream(true).start();
+        List<String> cmd = new ArrayList<>(java.util.Arrays.asList("python3", "-I", new File(repo, "dm/tools/nup_pack.py").getPath(), src.getPath(), out.getPath(), "--raw"));
+        java.util.Collections.addAll(cmd, extra);
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         String o = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         if (p.waitFor() != 0 || !out.isFile()) throw new AssertionError("nup_pack.py failed: " + o);
     }

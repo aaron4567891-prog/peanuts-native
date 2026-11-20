@@ -189,11 +189,11 @@ final class LibraryScanner {
     /** The pack for a title: upstream's list when it has the game ready, else a pack.tsv in <home>/<ID>-work/<any>/ or <home's parent>/<ID>-work/<any>/, else the build folder's own pack when it is complete */
     private File packOf(Title t, List<Upstream.Entry> list) {
         if (t.launch == null) return null;
-        for (Upstream.Entry e : list) if (e.ready && samePath(e.gameDir, t.launch.getPath())) return new File(e.packDir);
+        for (Upstream.Entry e : list) if (e.ready && e.titleId.equals(t.titleId) && samePath(e.gameDir, t.launch.getPath())) return new File(e.packDir);
         for (File h : new File[] {t.home, t.home == null ? null : t.home.getParentFile()}) {
             if (h == null) continue;
             File[] kids = new File(h, t.titleId + "-work").listFiles(File::isDirectory);
-            if (kids != null) for (File k : kids) if (new File(k, "pack.tsv").isFile()) return k;
+            if (kids != null) for (File k : kids) if (new File(k, "pack.tsv").isFile() && ready(t.titleId, t.launch, k)) return k;
         }
         // The build folder's own place (<build folder>/<title ID>/pack, where a build with that folder set writes): a pack put there that no finished build
         // listed (copied from a PC, or left when its list entry went) was not seen until it was moved. Taken only when it starts the game as it is (Game.ready,
@@ -294,7 +294,7 @@ final class LibraryScanner {
         }
     }
 
-    static boolean isDump(File d) { return new File(d, "base/exefs").isDirectory() || new File(d, "exefs").isDirectory(); }
+    static boolean isDump(File d) { return new File(d, "base/program/0/exefs").isDirectory() || new File(d, "base/exefs").isDirectory() || new File(d, "exefs").isDirectory(); }
 
     /** A dump folder: one base source (its updates are inside it, updates/<version>), version = the newest update's */
     private List<Source> dump(File d) {
@@ -314,12 +314,13 @@ final class LibraryScanner {
             String app = Upstream.titleIdOf(f);
             for (Upstream.NupPkg p : Upstream.nupPackages(f)) {
                 if (app == null && p.kind == BASE) app = p.titleId;
-                out.add(new Source(f, p.kind, p.titleId, app != null ? app : baseOf(p.titleId, p.kind), p.version, "", ""));
+                String id = p.kind == BASE && app != null ? app : p.titleId;
+                out.add(new Source(f, p.kind, id, app != null ? app : baseOf(id, p.kind), p.version, "", ""));
             }
             if (out.isEmpty() && app != null) out.add(new Source(f, BASE, app, app, 0, "", ""));
             return out;
         }
-        String key = f.getPath() + "|" + f.length() + "|" + f.lastModified();
+        String key = "programs|" + f.getPath() + "|" + f.length() + "|" + f.lastModified();
         JSONArray a = cache.get(key);
         if (a == null && importer.available() && ImporterPort.ensureKeys(ctx)) {
             String json = importer.probe(f.getPath());
@@ -336,7 +337,12 @@ final class LibraryScanner {
                 int kind = o.optInt("kind", BASE);
                 String app = o.optString("app_id", "").toUpperCase(Locale.ROOT);
                 if (!app.matches("[0-9A-F]{16}")) app = baseOf(id, kind);
-                out.add(new Source(f, kind, id, app, o.optLong("version", 0), o.optString("name"), o.optString("publisher")));
+                String name = o.optString("name");
+                if (kind == BASE && o.optInt("program_index", 0) > 0) {
+                    name = Upstream.profiles().get(id);
+                    if (name == null) continue;  // PEANUTS: don't offer unsupported subprograms as standalone games.
+                }
+                out.add(new Source(f, kind, id, app, o.optLong("version", 0), name, o.optString("publisher")));
             }
         }
         if (out.isEmpty()) {   // no importer (or a file it could not read): the name's [title ID], its kind by the low bits
