@@ -5,7 +5,15 @@
 
 Switch update **1.0.6 (v131072)** only. The patch CNMT `01007B102141A800` names application `01007B102141A000`; the version label comes from its `control.nacp`. Its program-0 ExeFS supplies `main`, the Nintendo movie library (`subsdk0`, imported by `main`) and `sdk` 20.5.21. Their IDs are in [game.tsv](game.tsv). The base reports 1.0.2 (`main=b008189564487bf4e18dfa587286f6c1`); its executable is not registered.
 
-**Odin 2 bring-up:** the original profile opened its heap but stopped before presenting. With the larger alias region it reserved 13.01 GiB, retained the same 1.84 GiB heap and presented at least 144 frames. The opening capture on Turnip v27.0.0-R1 shows tiled, overlapping colored glyphs above a black area instead of a readable image. Presenting frames is not evidence of correct rendering or playable gameplay. The newer private runtime is a comparison candidate, not a verified fix.
+**Odin 2: the English opening and first command attack are verified on v131072.** The original profile stopped before presenting. With the 16 GiB alias region, `ab5c36725c` reserved the 13.01 GiB arena and retained its 1.84 GiB heap, but the opening on Turnip v27.0.0-R1 showed overlapping colored glyphs above a black area (`horizon-va-first.png`, `horizon-va-attract.mp4`). With the same device, driver, game, and shader library, `50beb919a0` showed no such glyphs or colored rectangles in the inspected opening scenes. This comparison includes private-main runtime changes; it does not isolate a single rendering fix.
+
+## Odin 2 opening checkpoint
+
+A fresh New Game on Normal reached the Zeku Space Base rocket launch, Marduk, the ruins and the Elder Wyvern Command Battle. Local recordings: `horizon-main-intro.mp4`, `horizon-main-prologue.mp4`, and `horizon-first-battle-control.mp4`. In the battle, pressing **A** on **Attack** produced Van's slash (`horizon-command-attack-after.png`). The enemy HUD changed from **4,873/4,873** to **4,458/4,873**; the next party member became active and SCLM Chain help registered (`horizon-sclm-help-close-after.png`). The battle clip contains 1,262 frames over 42.04 seconds (SHA-256 `c286f539b740f4d7a4b4654073a44605978b275f2755245eac741d90d2fc425c`). This does not verify the rest of the battle, later gameplay, save/load, or sustained performance.
+
+**Repeat the seven inputs:** run `python elder_wyvern_route.py /path/to/peanuts-six-native-20261120 /path/to/new-output` from this profile directory. Use the isolated Horizon test app on an authorized Odin 2, a fresh English game and **Archive already highlighted** on the title menu. Keep the reference layout and do not send other inputs. The [route](elder_wyvern_route.py) needs `step.py` and the named, locally captured `odin2/*.png` reference images; none of the captures or game data are distributed.
+
+The first four inputs select New Game and Normal. No scene-skipping input is sent: the script waits for the Command Battle help screen, closes help, chooses Attack, and closes SCLM help. `step.py` checks the title, process, focus and reference crop before each press; a mismatch sends nothing. Inspect `next-party-turn.png` for the outcome. The seven individual presses were observed on hardware; the combined script was checked against their local screenshots and receipts, not rerun unattended on a device.
 
 ## Shaders
 
