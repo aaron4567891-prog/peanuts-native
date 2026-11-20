@@ -15,6 +15,8 @@ At v0 startup, `main`, `subsdk1`, and `sdk` occupy `0x2d5c000`, `0x6e0000`, and 
 
 Keep both the application's own ExeFS/RomFS and program 3's separate ExeFS/RomFS. The KH2 v0 RomFS has 26 files totaling 11,020,290,317 bytes, including six `kh2_*.hed`/`.pkg` pairs and `Switch/juefigs/KH2ReSource/`. A NUP that only contains the collection menu cannot supply the missing files. `pack_android.py <dump> --program 3` selects the KH2 build rather than the menu's.
 
+The corrected heap profile reached New Game, the opening movie and Roxas's bedroom on Odin 2. At the next draw, `main+0x1d82c` read a null virtual table from the vertex-buffer object, before `vkCmdBindVertexBuffers`. That object was `0x13a60` bytes below the current stack pointer. The draw runs on a `0x12000`-byte `nn::os` fiber and can synchronously call `vkCreateGraphicsPipelines` at `main+0x1f420`. The Android bridge now dispatches that call on the host stack so driver compilation cannot overrun the fiber into adjacent game objects. The crash dump identifies the damaged object, not the first write; player control still requires a device retest.
+
 The program imports Vulkan directly. Its `main` contains 48 SPIR-V modules (46 distinct), not an NVN shader library. [`embedded-spirv.tsv`](embedded-spirv.tsv) records their offsets, stages, lengths and SHA-256 hashes. All distinct modules validated as Vulkan 1.0. The profile pins the hash of the bank in the rewritten main. The Android guest Vulkan bridge maps the game's VI surface to the launcher's actual window. Shader validation alone proves neither drawing nor correct presentation.
 
 ## Controls and promotion criteria

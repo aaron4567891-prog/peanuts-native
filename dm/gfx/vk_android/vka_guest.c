@@ -12,6 +12,16 @@ static void *loader;
 static PFN_vkGetInstanceProcAddr gipa;
 static PFN_vkCreateInstance create_instance;
 static PFN_vkEnumerateInstanceExtensionProperties enumerate_extensions;
+static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  // read by the entry below
+
+// KH2 draws on a 72 KiB nn::os fiber. A cold Android pipeline compile may use
+// more stack than the entire fiber. All six Vulkan arguments are in x0-x5;
+// use the same guarded host stack as the Metal backend, without copying them.
+__attribute__((naked)) static void compile_on_host_stack(void) {
+    __asm__("adrp x16, compile_pipelines\n"
+            "ldr x16, [x16, :lo12:compile_pipelines]\n"
+            "b dm_bigstack_enter");
+}
 #define GUEST_WSI(X) X(vkQueuePresentKHR) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkDestroySurfaceKHR) X(vkAcquireNextImageKHR) \
     X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 #define DECLARE(f) static PFN_##f real_##f;
@@ -26,6 +36,8 @@ static void open_loader(void) {
     gipa = (PFN_vkGetInstanceProcAddr)dlsym(loader, "vkGetInstanceProcAddr");
     create_instance = (PFN_vkCreateInstance)dlsym(loader, "vkCreateInstance");
     enumerate_extensions = (PFN_vkEnumerateInstanceExtensionProperties)dlsym(loader, "vkEnumerateInstanceExtensionProperties");
+    compile_pipelines = (PFN_vkCreateGraphicsPipelines)dlsym(loader, "vkCreateGraphicsPipelines");
+    if (!compile_pipelines) die("[RED] guest Vulkan: selected loader lacks vkCreateGraphicsPipelines");
 #define LOAD(f) real_##f = (PFN_##f)dlsym(loader, #f); if (!real_##f) die("[RED] guest Vulkan: selected loader lacks " #f);
     GUEST_WSI(LOAD)
 #undef LOAD
@@ -170,7 +182,7 @@ static const char *const direct[] = {
     "vkCmdCopyImageToBuffer", "vkCmdDraw", "vkCmdDrawIndexed", "vkCmdEndRenderPass", "vkCmdPipelineBarrier", "vkCmdResetQueryPool",
     "vkCmdResolveImage", "vkCmdSetBlendConstants", "vkCmdSetScissor", "vkCmdSetStencilReference", "vkCmdSetViewport", "vkCmdWriteTimestamp",
     "vkCreateBuffer", "vkCreateCommandPool", "vkCreateDescriptorPool", "vkCreateDescriptorSetLayout", "vkCreateDevice", "vkCreateFence",
-    "vkCreateFramebuffer", "vkCreateGraphicsPipelines", "vkCreateImage", "vkCreateImageView", "vkCreatePipelineLayout", "vkCreateQueryPool",
+    "vkCreateFramebuffer", "vkCreateImage", "vkCreateImageView", "vkCreatePipelineLayout", "vkCreateQueryPool",
     "vkCreateRenderPass", "vkCreateSampler", "vkCreateSemaphore", "vkCreateShaderModule", "vkDestroyBuffer",
     "vkDestroyCommandPool", "vkDestroyDescriptorPool", "vkDestroyDescriptorSetLayout", "vkDestroyDevice", "vkDestroyFence", "vkDestroyFramebuffer",
     "vkDestroyImage", "vkDestroyImageView", "vkDestroyInstance", "vkDestroyPipeline", "vkDestroyPipelineLayout", "vkDestroyQueryPool",
@@ -193,6 +205,7 @@ void *vka_guest_import(const char *name) {
     if (!strcmp(name, "vkCreateInstance")) return create;
     if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) return enumerate;
     if (!strcmp(name, "vkCreateViSurfaceNN")) return surface;
+    if (!strcmp(name, "vkCreateGraphicsPipelines")) return compile_on_host_stack;
 #define WRAPPED(f) if (!strcmp(name, #f)) return guest_##f;
     GUEST_WSI(WRAPPED)
 #undef WRAPPED
