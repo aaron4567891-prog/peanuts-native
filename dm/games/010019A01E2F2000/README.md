@@ -9,3 +9,7 @@ Retro's Switch shaders are in `SNVN` records, not the `NVN2` chunk in the materi
 The full split of the merged dump finds **259,989 unique shaders** in 146 files: 129,992 vertex, 129,972 pixel, 19 geometry and 6 compute, with 129,972 vertex/pixel pairs. The patch contributes 21,360 first-seen keys. The tables contain only lookup metadata; the user must supply the game data.
 
 The host already handles this game's [backslash paths and aligned file handles](../../../docs/reference/services.md#file-handles-with-low-bits-set-and-backslash-paths). The upstream Mac run is not evidence of Android playability. Android status is **bring-up**; no release-list entry or device performance claim.
+
+On Flip 2 the original Android pack displayed the Metroid Prime 4 logo, then exited with `SIGSEGV` before New Game. At `main+0x1159f4` the engine popped an empty three-entry GPU timing-query pool. Its store before the beginning of the array overwrote the count; the next lookup faulted at `main+0x115a2c`. Query reuse depends on the command manager advancing its completed serial from `nvnSyncWait`, not on a shader being missing.
+
+The v1.1.0 [fence correction](patches.py) waits for older submitted fences and still polls the newest. A timeout or failed wait does not retire a fence; the timestamp collector and its results are unchanged. To check the emitted instructions on the host with Unicorn installed, run `python check_fence.py <android-pack/main.patched.bin>` from this directory. Passing that check does not establish that New Game works on hardware.
