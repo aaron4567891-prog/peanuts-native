@@ -11,6 +11,11 @@ static inline int guest_title_selected(const char *selected, const char *title) 
     return selected && *selected && !strcmp(selected, title);
 }
 
+// The VI layer's pixels are in console orientation, not pre-rotated into Android panel coordinates.
+static inline VkSurfaceTransformFlagBitsKHR guest_vi_transform(const VkSurfaceCapabilitiesKHR *host) {
+    return (host->supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : host->currentTransform;
+}
+
 static inline const char *android_extension_name(const char *name) {
     return !strcmp(name, VK_NN_VI_SURFACE_EXTENSION_NAME) ? GUEST_ANDROID_SURFACE : name;
 }

@@ -51,6 +51,12 @@ int main(void) {
     guest_window_invalidate(&w); w.available = 1;  // Android supplies another window
     assert(!guest_window_enter(&w, old_surface) && !guest_window_enter(&w, old_swap));
     assert(guest_window_enter(&w, w.epoch));  // a newly bound guest surface/swapchain works
+    // SDL copies the VI current transform into preTransform, but its pixels are not pre-rotated.
+    VkSurfaceCapabilitiesKHR panel = {.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR,
+        .supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR};
+    assert(guest_vi_transform(&panel) == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
+    panel.supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
+    assert(guest_vi_transform(&panel) == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR);  // never advertise unsupported identity
     VkExtensionProperties props[] = {{"VK_KHR_surface", 25}, {"VK_KHR_android_surface", 6}};
     guest_extension_names(props, 2);
     assert(!strcmp(props[0].extensionName, "VK_KHR_surface") && props[0].specVersion == 25);

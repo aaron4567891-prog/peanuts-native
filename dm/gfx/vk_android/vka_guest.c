@@ -137,6 +137,7 @@ static VkResult guest_vkCreateSwapchainKHR(VkDevice d, const VkSwapchainCreateIn
     pthread_mutex_unlock(&present_mu);
     if (r == VK_SUCCESS) {
         b->extent = ci->imageExtent;
+        VLOG("guest swapchain %ux%u, preTransform %#x", ci->imageExtent.width, ci->imageExtent.height, ci->preTransform);
         bind_handle(&swaps, b, (uintptr_t)*out, epoch);
     } else free(b);
     vka_guest_end_wsi();
@@ -151,7 +152,20 @@ static void guest_vkDestroySwapchainKHR(VkDevice d, VkSwapchainKHR s, const VkAl
     if (!vka_guest_begin_wsi(binding(&surfaces, (uintptr_t)s, 0, NULL))) return VK_ERROR_SURFACE_LOST_KHR; \
     VkResult r = real_##name args; vka_guest_end_wsi(); return r; }
 SURFACE_QUERY(vkGetPhysicalDeviceSurfaceSupportKHR, (VkPhysicalDevice d, uint32_t queue, VkSurfaceKHR s, VkBool32 *out), (d, queue, s, out))
-SURFACE_QUERY(vkGetPhysicalDeviceSurfaceCapabilitiesKHR, (VkPhysicalDevice d, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out), (d, s, out))
+static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice d, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out) {
+    if (!vka_guest_begin_wsi(binding(&surfaces, (uintptr_t)s, 0, NULL))) return VK_ERROR_SURFACE_LOST_KHR;
+    VkResult r = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d, s, out);
+    if (r == VK_SUCCESS) {
+        VkSurfaceTransformFlagBitsKHR vi = guest_vi_transform(out);
+        if (vi != out->currentTransform) {
+            static _Atomic int logged;
+            if (!atomic_exchange(&logged, 1)) VLOG("guest VI transform %#x (Android %#x, extent %ux%u); compositor rotates", vi, out->currentTransform, out->currentExtent.width, out->currentExtent.height);
+            out->currentTransform = vi;
+        }
+    }
+    vka_guest_end_wsi();
+    return r;
+}
 SURFACE_QUERY(vkGetPhysicalDeviceSurfaceFormatsKHR, (VkPhysicalDevice d, VkSurfaceKHR s, uint32_t *n, VkSurfaceFormatKHR *out), (d, s, n, out))
 SURFACE_QUERY(vkGetPhysicalDeviceSurfacePresentModesKHR, (VkPhysicalDevice d, VkSurfaceKHR s, uint32_t *n, VkPresentModeKHR *out), (d, s, n, out))
 #undef SURFACE_QUERY
