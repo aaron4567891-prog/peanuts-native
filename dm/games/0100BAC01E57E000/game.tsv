@@ -1,0 +1,24 @@
+# PEANUTS: Ys X: Nordics (original Switch release), base 1.0.0, SDK 17.5.8.
+title_id	0100BAC01E57E000
+program_id	0100BAC01E57E000
+name	Ys X: Nordics
+ipa	YsXNordics.ipa
+app_category	public.app-category.role-playing-games
+
+build	v0	1.0.0	main=fb3ebf35b900b82e7853a3b5310b7430	subsdk0=29b829cc3bb8021bbd447c98f71a66f2	sdk=71b1a025aa30641a53aa4fc53ca742a6
+package	v0
+shader_versions	v0
+modules	main subsdk0 sdk
+romfs_marker	asset/asset_config.json
+zip_store	.mp4:.nxopus:.png:.metallib
+
+# main+0x8c1a84 requests at most 0x8ac00000 heap bytes. The separate address
+# region at main+0x8c59e4 reserves 10 * 0x42800000. Allow 2.25 GiB heap / 16 GiB alias.
+mem_reserve	0x4b0000000
+mem_alias	0x400000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x1000000
+
+shader_groups	/asset/=asset
+shader_note	Ys X: Nordics 1.0.0 NVN shaders
