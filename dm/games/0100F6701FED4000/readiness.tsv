@@ -1,4 +1,4 @@
-# PEANUTS: Host bring-up only. No native Android boot or gameplay evidence.
+# PEANUTS: Boots on AYN Thor; severe rendering corruption at the recap prompt. Gameplay unverified.
 status	bring-up
 degraded	feature.tessellationShader	1	The base water materials include five hull and five domain shaders; without tessellation their patch draws are skipped
 required	feature.shaderDrawParameters	1	All 885 vertex shaders declare DrawParameters

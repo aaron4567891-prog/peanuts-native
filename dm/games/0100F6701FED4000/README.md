@@ -1,8 +1,8 @@
 # The Legend of Heroes: Trails through Daybreak II (`0100F6701FED4000`)
 
-<!-- PEANUTS: host-side bring-up for the Switch base release. -->
+**Status: boots on AYN Thor; rendering broken at the recap prompt.** The base NACP reports 1.0.0 (`v0`); no updates are registered. The 64-bit executable uses NVN and Nintendo SDK 17.5.6. `main` imports the movie module `subsdk0`; the host supplies `rtld`.
 
-**Status: host bring-up only.** The base NACP reports 1.0.0; the content version is `v0`. No updates are registered. The 64-bit executable uses NVN and Nintendo SDK 17.5.6. `main` imports the movie module `subsdk0`; the host supplies `rtld`. Native Android boot, graphics, audio, input, saves and gameplay have not been verified.
+Five of eight native before-present readbacks from the Show/Skip scene contain colored rectangles in place of the scene or dialog. In a separate trace, the final composite shader reads texture ID 386 as a 1920×1080 source in frame 6442 but a 640×360 source in frame 6446; the same UI draw's ID 393 changes from a 4096×4096 atlas to a 64×64 image. The game declares three texture pools of 1,048,576 entries. Android used to discard registrations beyond the first 20-bit range and let the texture base spill into the sampler bits of bound handles. The renderer change addresses that error; a same-scene hardware retest is needed before claiming it fixes the flicker. Gameplay, saves and water rendering remain unverified.
 
 ## Shaders
 
