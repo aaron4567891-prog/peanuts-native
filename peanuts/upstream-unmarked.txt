@@ -206,6 +206,10 @@ dm/games/0100A3D008C5C000/shader_facts.tsv	Generated game-profile table. The spl
 dm/games/0100A3D008C5C000/shader_pairs.tsv	Generated game-profile table. The splitter and library reader use its data rows in order.
 dm/games/0100A3D008C5C000/pso_pairs.tsv	Generated game-profile table. The splitter and library reader use its data rows in order.
 dm/games/0100A3D008C5C000/shader_files.tsv	Generated game-profile table. The splitter and library reader use its data rows in order.
+dm/games/0100A3D008C5C000/vk_prewarm.bin	Pipeline keys recorded on Thor with Turnip v26.2.0-R5 and verified before guest entry.
+dm/games/010069401ADB8000/vk_prewarm.bin	a prewarm seed list made by dm/tools/vk_prewarm.py seed from this fork's runs on an AYN Thor (Turnip), 2026-11-15: binary, and tied to this host's pipeline key layout, so upstream's own seed for the game (it has none today) would replace it
+dm/games/0100B8E016F76000/vk_prewarm.bin	Pipeline keys recorded on Thor with Turnip v26.2.0-R5 (title, menus, the opening flight) and verified before guest entry.
+dm/games/0100DCA0064A6000/vk_prewarm.bin	a prewarm seed list made by dm/tools/vk_prewarm.py seed from this fork's runs on an AYN Thor (Turnip), 2026-11-15: binary, and tied to this host's pipeline key layout, so upstream's own seed for the game (it has none today) would replace it
 dm/games/01008F6008C5E000/shader_map.tsv	Generated game-profile table. The splitter and library reader use its data rows in order.
 dm/games/01008F6008C5E000/shader_facts.tsv	Generated game-profile table. The splitter and library reader use its data rows in order.
 dm/games/01008F6008C5E000/shader_pairs.tsv	Generated game-profile table. The splitter and library reader use its data rows in order.
