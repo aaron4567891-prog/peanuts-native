@@ -78,7 +78,8 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
 
 // A binding cannot present to a replacement window. The swap extent is in the same
 // pre-transform buffer coordinates as the VI source crop (not the display size).
-typedef struct Binding { struct Binding *next; uintptr_t handle; uint64_t epoch; VkExtent2D extent; } Binding;
+typedef struct { VkPhysicalDevice gpu; VkSurfaceKHR surface; VkSurfaceCapabilitiesKHR caps; } SurfaceSample;
+typedef struct Binding { struct Binding *next; uintptr_t handle; uint64_t epoch; VkExtent2D extent; SurfaceSample sample; } Binding;
 static Binding *surfaces, *swaps;
 static pthread_mutex_t bindings_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t present_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -105,6 +106,17 @@ static uint64_t binding(Binding **list, uintptr_t handle, int remove, VkExtent2D
     return epoch;
 }
 
+// The queried physical device and *unmodified* host capabilities travel with this
+// surface, then its compositor-rotated swapchain. Never query by a global device.
+static void binding_sample(Binding **list, uintptr_t handle, SurfaceSample *sample, int store) {
+    pthread_mutex_lock(&bindings_mu);
+    for (Binding *b = *list; b; b = b->next) if (b->handle == handle) {
+        if (store) b->sample = *sample; else *sample = b->sample;
+        break;
+    }
+    pthread_mutex_unlock(&bindings_mu);
+}
+
 static VkResult surface(VkInstance instance, const VkViSurfaceCreateInfoNN *in, const VkAllocationCallbacks *alloc, VkSurfaceKHR *out) {
     PFN_vkCreateAndroidSurfaceKHR fn = (PFN_vkCreateAndroidSurfaceKHR)gipa(instance, "vkCreateAndroidSurfaceKHR");
     if (!fn) return VK_ERROR_EXTENSION_NOT_PRESENT;
@@ -116,7 +128,10 @@ static VkResult surface(VkInstance instance, const VkViSurfaceCreateInfoNN *in, 
     VkAndroidSurfaceCreateInfoKHR ci = {.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR, .window = win};
     Binding *b = malloc(sizeof *b);
     VkResult r = b ? fn(instance, &ci, alloc, out) : VK_ERROR_OUT_OF_HOST_MEMORY;
-    if (r == VK_SUCCESS) bind_handle(&surfaces, b, (uintptr_t)*out, epoch); else free(b);
+    if (r == VK_SUCCESS) {
+        b->sample = (SurfaceSample){0};
+        bind_handle(&surfaces, b, (uintptr_t)*out, epoch);
+    } else free(b);
     ANativeWindow_release(win);
     vka_guest_end_wsi();
     VLOG("guest vkCreateViSurfaceNN: %d", r);
@@ -137,6 +152,9 @@ static VkResult guest_vkCreateSwapchainKHR(VkDevice d, const VkSwapchainCreateIn
     pthread_mutex_unlock(&present_mu);
     if (r == VK_SUCCESS) {
         b->extent = ci->imageExtent;
+        b->sample = (SurfaceSample){0};
+        if (ci->preTransform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+            binding_sample(&surfaces, (uintptr_t)ci->surface, &b->sample, 0);
         VLOG("guest swapchain %ux%u, preTransform %#x", ci->imageExtent.width, ci->imageExtent.height, ci->preTransform);
         bind_handle(&swaps, b, (uintptr_t)*out, epoch);
     } else free(b);
@@ -156,6 +174,8 @@ static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice
     if (!vka_guest_begin_wsi(binding(&surfaces, (uintptr_t)s, 0, NULL))) return VK_ERROR_SURFACE_LOST_KHR;
     VkResult r = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d, s, out);
     if (r == VK_SUCCESS) {
+        SurfaceSample sample = {.gpu = d, .surface = s, .caps = *out};
+        binding_sample(&surfaces, (uintptr_t)s, &sample, 1);
         VkSurfaceTransformFlagBitsKHR vi = guest_vi_transform(out);
         if (vi != out->currentTransform) {
             static _Atomic int logged;
@@ -214,6 +234,19 @@ static VkResult guest_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info)
         VLOG("guest VI source [%d,%d..%d,%d] on %ux%u (empty = full)", rect.left, rect.top, rect.right, rect.bottom, extent.width, extent.height);
     }
     VkResult r = real_vkQueuePresentKHR(q, info);
+    if (r == VK_SUBOPTIMAL_KHR && info->swapchainCount == 1 &&
+        (!info->pResults || info->pResults[0] == VK_SUBOPTIMAL_KHR)) {
+        SurfaceSample sample = {0};
+        binding_sample(&swaps, (uintptr_t)info->pSwapchains[0], &sample, 0);
+        if (sample.gpu && guest_vi_transform(&sample.caps) != sample.caps.currentTransform) {
+            VkSurfaceCapabilitiesKHR now = {0};
+            VkResult checked = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(sample.gpu, sample.surface, &now);
+            r = checked == VK_SUCCESS ? guest_compositor_present(r, &sample.caps, &now) : checked;
+            if (info->pResults) info->pResults[0] = r;
+            static _Atomic int logged;
+            if (r == VK_SUCCESS && !atomic_exchange(&logged, 1)) VLOG("guest VI present: compositor rotation unchanged, keeping swapchain");
+        }
+    }
     pthread_mutex_unlock(&present_mu);
     vka_guest_end_wsi();
     if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) {

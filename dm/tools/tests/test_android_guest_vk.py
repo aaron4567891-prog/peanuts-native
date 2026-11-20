@@ -55,6 +55,19 @@ int main(void) {
     VkSurfaceCapabilitiesKHR panel = {.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR,
         .supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR};
     assert(guest_vi_transform(&panel) == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
+    panel.currentExtent = (VkExtent2D){1920, 1080};
+    VkSurfaceCapabilitiesKHR now = panel;
+    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUCCESS);
+    assert(guest_compositor_present(VK_ERROR_OUT_OF_DATE_KHR, &panel, &now) == VK_ERROR_OUT_OF_DATE_KHR);
+    assert(guest_compositor_present(VK_ERROR_SURFACE_LOST_KHR, &panel, &now) == VK_ERROR_SURFACE_LOST_KHR);
+    now.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
+    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUBOPTIMAL_KHR);
+    now = panel; now.currentExtent = (VkExtent2D){1280, 720};
+    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUBOPTIMAL_KHR);
+    now = panel; now.minImageCount++;
+    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUBOPTIMAL_KHR);
+    now = panel; now.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &now, &now) == VK_SUBOPTIMAL_KHR);
     panel.supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
     assert(guest_vi_transform(&panel) == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR);  // never advertise unsupported identity
     VkExtensionProperties props[] = {{"VK_KHR_surface", 25}, {"VK_KHR_android_surface", 6}};
