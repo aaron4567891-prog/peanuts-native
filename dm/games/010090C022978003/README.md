@@ -23,4 +23,12 @@ The field run on Turnip Gen8 V39 had mixed physical and scripted input, includin
 
 ## Controls and promotion criteria
 
-Use the standard controller mapping; no title-specific input patch or scripted sequence is asserted. With a separate test save, verify the KH2 title screen, start **New Game**, and capture a repeatable gameplay input that changes the player character. Check that the character, scene and HUD render correctly on the target device before marking the title playable. No resolution, frame-rate or driver override has been validated for this profile.
+On Odin 2 with Turnip Gen8 V39, a fresh Standard run reached the first movement tutorial after the opening movies without physical assistance. The recorded Armor Shop field segment shows Roxas crossing the square and approaching the NPC/door with one HUD (2,039 frames, 33.98 seconds). The compositor used the full buffer in that walk: it establishes player control, not a dynamic-crop verdict or certification for later gameplay.
+
+### Guarded opening route
+
+Use a separate test save. The [route runner](../../../peanuts/scripts/kh2-opening-route.py) takes a trusted local evidence directory containing `step.py` and the operator's own `odin2/*.png` references, plus a **new** output directory per phase. No game images are distributed. The helper must check the isolated package, active member `010090C022978003`, foreground game process, fresh status, and reference region **before** each input; a mismatch must not send input.
+
+1. At the title menu, run `python peanuts/scripts/kh2-opening-route.py title <evidence> <new-title-output>`. It confirms New Game, Standard, rumble and Yes, matching each selected option. Leave the controller idle during the movies; do not advance by a fixed timer.
+2. At Roxas's **first movement help**, run `python peanuts/scripts/kh2-opening-route.py field <evidence> <new-field-output>`. It dismisses movement help, the objective, and the reminder with three individually guarded A presses. From the matching camera it holds the left stick up for 2.50 seconds, checks the door view, holds up for 1.30 seconds, and dismisses the new ledge tutorial. A different camera is not a valid start. The earlier mixed-input market walk is not a substitute reference.
+3. Inspect the end capture and native present log. To evaluate the crop change separately, capture a **non-full** source rectangle while moving and its return to full size. Confirm the picture fills the display with a single scene and HUD throughout both transitions.
