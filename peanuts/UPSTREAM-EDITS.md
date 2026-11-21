@@ -2,6 +2,7 @@
 
 - Upstream candidate: Vulkan direct texture and sampler bindings resolve against the executing queue’s descriptor pools. The CPU registry retains sparse texture IDs beyond one full pool without enlarging GPU tables. Trails through Daybreak II rotates three such pools.
 
+- `dm/gfx/tools/uepak.py`: Use the entry's uncompressed length for single-block compact pak entries; keep the packed block size for multi-block entries.
 - Scarlet and Violet 4.0.0 and Kakarot 1.70 add game profiles and generated shader tables. The PC splitter accepts build-specific regular variation pairs, and the packer loads optional shader keys once per split. The host adds elapsed integer timing rows and offline Bluetooth replies.
 - Kingdom Hearts Final Mix and Kingdom Hearts II Final Mix use separate v0 member profiles. `pack_android.py`, `android/app/build.gradle`, `Pack` and `GameActivity` verify the build and embedded SPIR-V bank before selecting the `dm/host/hle.c` guest Vulkan imports. The Android window hooks in `vka_present.c` and `vk_android.h` supply the guest swapchain without starting the NVN renderer. The generic mechanism is an upstream candidate; neither title is in the release list.
 
