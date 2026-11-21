@@ -240,3 +240,36 @@ dm/games/01007A2027548000/shader_facts.tsv	Generated compute launch dimensions. 
 dm/games/01007A2027548000/shader_pairs.tsv	Generated vertex and pixel key pairs. Keep the shader input stamp reproducible.
 dm/games/01007A2027548000/pso_pairs.tsv	Generated supplemental pair list. Keep the shader input stamp reproducible.
 dm/games/01007A2027548000/shader_files.tsv	Generated shader-bearing file inventory for the targeted split.
+dm/games/01002C9022770000/shader_map.tsv	Generated shader key and offset map; preserve the shader input stamp.
+dm/games/01002C9022770000/shader_facts.tsv	Generated compute launch dimensions; preserve the shader input stamp.
+dm/games/01002C9022770000/shader_pairs.tsv	Generated vertex and pixel key pairs; preserve the shader input stamp.
+dm/games/01002C9022770000/pso_pairs.tsv	Generated supplemental pair list; preserve the shader input stamp.
+dm/games/01002C9022770000/shader_files.tsv	Generated shader-bearing file inventory for the targeted split.
+dm/games/0100755017EE0000/shader_map.tsv	Generated Fantasy Life i shader keys and offsets; do not change the shader input stamp.
+dm/games/0100755017EE0000/shader_facts.tsv	Generated compute dimensions; do not change the shader input stamp.
+dm/games/0100755017EE0000/shader_pairs.tsv	Generated shader pair table; do not change the shader input stamp.
+dm/games/0100755017EE0000/pso_pairs.tsv	Generated supplemental pair table; do not change the shader input stamp.
+dm/games/0100755017EE0000/shader_files.tsv	Generated inventory of shader-bearing files.
+dm/games/0100755017EE0000/shader_map.tsv.conflicts.tsv	Generated control-section conflict report.
+dm/games/0100755017EE0000/pso_manifest.tsv	Generated prewarm list; do not change the shader input stamp.
+dm/games/0100755017EE0000/bf_want.tsv	Generated binding flags; do not change the shader input stamp.
+dm/games/01004BC0166CC000/shader_map.tsv	Generated shader key map; keep the input stamp reproducible.
+dm/games/01004BC0166CC000/shader_map.tsv.conflicts.tsv	Generated shader key conflict table.
+dm/games/01004BC0166CC000/shader_facts.tsv	Generated compute shader launch dimensions.
+dm/games/01004BC0166CC000/shader_pairs.tsv	Generated vertex and pixel key pairs.
+dm/games/01004BC0166CC000/pso_pairs.tsv	Generated supplemental pipeline key pairs.
+dm/games/01004BC0166CC000/pso_manifest.tsv	Generated pipeline seed list.
+dm/games/01004BC0166CC000/bf_want.tsv	Generated shader auxiliary table.
+dm/games/01001BB01E8E2000/shader_map.tsv	Generated shader key and source map for FANTASIAN Neo Dimension 1.0.2.
+dm/games/01001BB01E8E2000/shader_facts.tsv	Generated shader translation facts.
+dm/games/01001BB01E8E2000/shader_pairs.tsv	Generated vertex and pixel key pairs.
+dm/games/01001BB01E8E2000/pso_pairs.tsv	Generated supplemental pipeline pairs.
+dm/games/01001BB01E8E2000/shader_files.tsv	Generated inventory of shader-bearing files for the targeted split.
+dm/games/0100A77018EA0000/shader_map.tsv	Generated Dark Prince shader index; preserve the split's input stamp.
+dm/games/0100A77018EA0000/shader_map.tsv.conflicts.tsv	Generated control-section conflict rulings; preserve the split's input stamp.
+dm/games/0100A77018EA0000/shader_facts.tsv	Generated shader translation facts; preserve the split's input stamp.
+dm/games/0100A77018EA0000/shader_pairs.tsv	Generated vertex/pixel shader pairs; preserve the split's input stamp.
+dm/games/0100A77018EA0000/pso_pairs.tsv	Generated supplemental pipeline pairs; preserve the split's input stamp.
+dm/games/0100A77018EA0000/shader_files.tsv	Generated inventory of shader-bearing files for the targeted split.
+dm/games/0100A77018EA0000/bf_want.tsv	Generated blend-factor demand table; preserve the split's input stamp.
+dm/games/0100A77018EA0000/pso_manifest.tsv	Generated prewarm manifest; no recorded gameplay seed.

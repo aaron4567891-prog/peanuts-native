@@ -79,6 +79,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Chained Echoes](0100C510166F0000/README.md) | `0100C510166F0000` | v1310720 | 14.3.0 | Unity 2020.3.36f1 IL2CPP | NVN |
 | [Crash Team Racing Nitro-Fueled](0100F9F00C696000/README.md) | `0100F9F00C696000` | 1.0.15 | 8.2.0 | Vicarious Visions' Alchemy | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Cult of the Lamb](01002E7016C46000/README.md) | `01002E7016C46000` | 1.5.28 | 19.3.14 | Unity 2022.3.62f3 IL2CPP, FMOD | NVN |
+| [CRISIS CORE –FINAL FANTASY VII– REUNION](01004BC0166CC000/README.md) | `01004BC0166CC000` | 1.0.0 | 13.3.0 | Unreal Engine 4.27 | NVN <!-- PEANUTS: Android bring-up --> |
 | [Cuphead](0100A5C00D162000/README.md) | `0100A5C00D162000` | 1.3.7 | 5.5.0 | Unity 2017.4.9f1 IL2CPP | NVN |
 | [DARK SOULS: REMASTERED](01004AB00A260000/README.md) | `01004AB00A260000` | 1.0.3 | 4.5.0 | FromSoftware's engine | NVN |
 | [DAVE THE DIVER](010097F018538000/README.md) | `010097F018538000` | 1.0.6.1267 | 20.5.29 | Unity 6000.0.52f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
@@ -93,9 +94,12 @@ One row per profile; the notes are each profile's `README.md`.
 | [DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET](010051C0134F8000/README.md) | `010051C0134F8000` | 1.70 | 9.3.1 | Unreal Engine 4 | NVN <!-- PEANUTS: Android bring-up --> |
 | [DRAGON QUEST I & II HD-2D Remake](0100D7C01F254000/README.md) | `0100D7C01F254000` | 1.0.2 | 18.3.2 | Unreal Engine 4.27.2 | NVN |
 | [DRAGON QUEST III HD-2D Remake](01003E601E324000/README.md) | `01003E601E324000` | 1.1.2 | 16.2.6 | Unreal Engine 4.27 | NVN |
+| [Dragon Quest Monsters: The Dark Prince](0100A77018EA0000/README.md) | `0100A77018EA0000` | 1.0.0 (bring-up; stalls on Odin 2 and Thor) | 13.3.5 | Unity 2020.3.32f1 | NVN <!-- PEANUTS: base-game bring-up profile --> |
 | [DRAGON QUEST VII Reimagined](0100A9D01C446000/README.md) | `0100A9D01C446000` | 1.2.0 | 19.3.1 | Unreal Engine 4.27 | NVN |
 | [DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition](01006C300E9F0000/README.md) | `01006C300E9F0000` | 1.0.4 | 7.3.2 | Unreal Engine 4.18 | NVN |
 | [EA SPORTS FC 27](0100C49025D3E000/README.md) | `0100C49025D3E000` | 1.8d.6523 | 22.2.0 | Frostbite 2025.1.2 (its NVN renderer in an NRO) | NVN |
+| [FANTASY LIFE i: The Girl Who Steals Time](0100755017EE0000/README.md) | `0100755017EE0000` | 1.5.0 | 18.3.7 | Unreal Engine 4 | NVN | <!-- PEANUTS -->
+| [FANTASIAN Neo Dimension](01001BB01E8E2000/README.md) | `01001BB01E8E2000` | 1.0.0, 1.0.2 | 17.5.8 | Unity 2022.3.30f1 IL2CPP, FMOD | NVN <!-- PEANUTS: experimental Android profile --> |
 | [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](0100CE4010AAC000/README.md) | `0100CE4010AAC000` | 1.0.3 | 8.2.1 | Unity 2018.4.2f1 IL2CPP, FMOD | NVN |
 | [FINAL FANTASY RESONANCE](0100606026F12000/README.md) | `0100606026F12000` | 1.0.1 | 20.5.17 | Unreal Engine 5.6.1 | NVN |
 | [FINAL FANTASY RESONANCE, Asian release](0100B8A026F14000/README.md) | `0100B8A026F14000` | 1.0.1 | 20.5.17 | Unreal Engine 5.6.1 | NVN |
@@ -114,6 +118,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Hyrule Warriors: Age of Calamity](01002B00111A2000/README.md) | `01002B00111A2000` | 1.3.0 | 9.6.0 | Koei Tecmo's KTGL | NVN |
 | [Hyrule Warriors: Age of Imprisonment](04003F40232DE000/README.md) | `04003F40232DE000` | v196608 (Switch 2) | 20.5.15 (Ounce) | Koei Tecmo's KTGL | NVN2 |
 | [Hyrule Warriors: Definitive Edition](0100AE00096EA000/README.md) | `0100AE00096EA000` | 1.0.1 | 3.5.1 | Koei Tecmo's KTGL | NVN |
+| [Kingdom Hearts Final Mix](010090C022978001/README.md) | `010090C022978001` | 1.0.0 (collection program 1) | 20.5.24 | Embedded SPIR-V | Guest Vulkan; desktop-prepared Android folder pack <!-- PEANUTS --> |
 | [Kingdom Hearts II Final Mix](010090C022978003/README.md) | `010090C022978003` | 1.0.0 (collection program 3) | 20.5 | Embedded SPIR-V | Guest Vulkan; bring-up <!-- PEANUTS: not certified playable --> |
 | [Kirby Air Riders](040077201BE50000/README.md) | `040077201BE50000` | v458752 (Switch 2) | 20.5.26 (Ounce) | Its own engine (`phx`, `Aurora`) | NVN2 |
 | [Kirby and the Forgotten Land](01004D300C5AE000/README.md) | `01004D300C5AE000` | 1.1.0 | 11.4.0 | HAL Laboratory's engine (NintendoWare) | NVN |

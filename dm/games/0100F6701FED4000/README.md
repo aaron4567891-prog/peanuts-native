@@ -8,6 +8,8 @@ On Adreno 740 / Turnip v27.0.0-R1, five of eight baseline before-present readbac
 
 The game uses three 1,048,576-entry texture pools. The old Vulkan backend discarded registrations outside the first range and let texture-base bits enter the sampler field. In the baseline trace the final composite's ID 386 changed from 1920×1080 to 640×360, and UI draw 3's ID 393 from a 4096² font atlas to a 64² image. After resolving raw handles against the executing queue's pool, the composite and font sources were the expected dimensions in **8/8** traced frames each.
 
+See [Rotating texture pools select the wrong image](../../../docs/reference/rendering.md#rotating-texture-pools-select-the-wrong-image) for the shared Vulkan fix.
+
 Fresh New Game → Normal → decline import → skip recap → office event skip reached the field and save tutorials. After both were dismissed, 1.5 seconds of forward stick input moved Van from the middle of Montmart Bistro to the opened door with NPCs and HUD visible (20-second, 602-frame recording). A second 3-second input moved him onto the cobbled street outside, with building surfaces, shadows and the “Gather info in Riverside” HUD visible. This verifies early field control, not save/load, combat, water, or sustained playability.
 
 **Repeat the input route to the Bistro door:** from this profile directory, run `python bistro_route.py /path/to/peanuts-six-native-20261120 /path/to/new-output`. The checkpoint kit must supply `step.py` and inspected English Thor reference PNGs in `thor/` (names and normalized crops in [the route](bistro_route.py)); neither game images nor saves are distributed.

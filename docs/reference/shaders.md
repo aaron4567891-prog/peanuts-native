@@ -4,6 +4,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 ## Containers by engine
 
+### Level-5 VFS3 shader objects
+
+- **Symptom:** the split misses the GLSLC objects in `data/preload_zstd.vfs`.
+- **Cause:** VFS3 v16 generation 1 indexes names and zstd block lists by file ID, not table order. Its compressed members store blocks rather than complete frames.
+- **Fix:** read just the shader members and validate their stages against their filename extensions.
+- **Check:** `dm/tools/tests/test_vfs3.py` covers a compressed member and a member crossing the payload boundary.
+- **Found on:** Ni no Kuni II 1.0.0 (902 distinct shader keys). Extracting these keys does not by itself produce a playable pack.
+
 ### One scrambled archive indexed by the NRO
 
 - **Symptom:** the split finds no shaders (on macOS also `OSError: [Errno 22]`, a single read of the whole file over 2 GiB), and the RomFS is one huge file with a short name (`42`) whose bytes look random past a table at its start (magic `CRA.`).
@@ -263,6 +271,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Cause:** another PlatinumGames wrapper stores a binding table before the code and control sections, rather than the stage-tagged object above or a BNSH file: u32 prefix length (including that word), binding bytes, u32 code length, code, u32 control length, control. The observed prefix is `0x88` bytes and the control section `0x880` bytes.
 - **Fix:** `shader_split.py` `pg_sized_shader` recognizes the self-described section boundaries and NVN magics (`0x12345678` for graphics code, `0x12345679` for compute, `0x98761234` for control). The prefix must be aligned and in bounds, both sections must fit, the record must end with its control section, and the control's code length at `+0x704` must agree. Graphics stages come from SPH; the compute magic identifies compute. The reader emits `#PGSO` records so the existing single-stage cover pairing applies. Recognition needs no title or filename rule, and the shader translation chain is unchanged.
 - **Found on:** [NieR:Automata The End of YoRHa Edition](../../dm/games/010056B015FE8000/README.md): the objects in five DAT shader archives inside `data000.cpk`; the game note records the census and the runtime-key checks.
+
+### Level-5 NNDXDHSC shader objects
+
+- **Symptom:** the CPK directory and CRILAYLA decoder find shader files, but the split does not recognize their contents.
+- **Cause:** each `NNDXDHSC` version 1 object wraps one shader. Its stage tag at `+0x0c` identifies vertex (1), pixel (2), geometry (3) or compute (6). Little-endian offset/length pairs at `+0x48` and `+0x50` locate code and control, respectively. Reflection data may follow.
+- **Fix:** validate both sections and the reported stage, then pass them to the existing single-stage pairing path. Select by magic, not extension: an `.esb` can hold a vertex stage.
+- **Found on:** Inazuma Eleven: Victory Road (`0100B36008F90000`), base CPK members under `data/nx/shader/`. This identifies shader objects, not runtime compatibility.
 
 ### BNSH files in PlatinumGames DAT archives inside CRI CPK archives
 
@@ -1930,11 +1945,11 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 ### Half conversions flushing fp16 subnormals on Adreno 6xx / 7xx
 
 - **Symptom:** (Android, Vulkan; PEANUTS, an entry of this fork) effects that turn into white or black shapes, or NaN spreading through bloom, where a shader divides by a value it stored in half precision. No `[RED]` line.
-- **Cause:** Maxwell keeps fp16 denormals unless an instruction asks for FTZ, and the translator turns every conversion to and from half precision (`F2F.F16`, the operands and results of `HADD2` / `HMUL2` / `HFMA2`, half texture results) into GLSL.std.450 `PackHalf2x16` / `UnpackHalf2x16`. A device that cannot preserve fp16 denormals (`shaderDenormPreserveFloat16` false: Adreno 6xx / 7xx on Turnip and on Qualcomm's driver) may make those conversions with its half conversion, which gives 0 below 2^-14. Fire Emblem Engage's engage-attack effects compute `1 - f16(a) * (1 / a)`: flushed, the division gave infinity, then NaN (an Eden-based emulator with the same Maxwell → SPIR-V path, on the AYN Thor; fixed there the same way).
+- **Cause:** Maxwell keeps fp16 denormals unless an instruction asks for FTZ, and the translator turns every conversion to and from half precision (`F2F.F16`, the operands and results of `HADD2` / `HMUL2` / `HFMA2`, half texture results) into GLSL.std.450 `PackHalf2x16` / `UnpackHalf2x16`. A device that cannot preserve fp16 denormals (`shaderDenormPreserveFloat16` false: Adreno 6xx / 7xx on Turnip and on Qualcomm's driver) may make those conversions with its half conversion, which gives 0 below 2^-14. Fire Emblem Engage's engage-attack effects compute `1 - f16(a) * (1 / a)`: flushed, the division gave infinity, then NaN.
 - **Fix:** on such a device every module is rewritten when it is made (`vka_spv_fp16_exact` in `vka_spvpatch.c`, from `prep_words` in `vka_shader.c`): each `PackHalf2x16` encodes a component below 2^-14 in magnitude as sign | round-to-even(|x| · 2^24), each `UnpackHalf2x16` decodes a half of exponent 0 as ±mantissa · 2^-24, both exact in fp32; other values keep the hardware's result. No library or chain change. `DM_VK_FP16_EXACT` (restart): 0 off, 1 on any device; the default follows `shaderDenormPreserveFloat16`, logged as `fp16 subnormals: ...`.
 - **Check:** `t_android_spvpatch` (both instructions rewritten, `spirv-val` when on the `PATH`, and the arithmetic against the compiler's `_Float16` conversions for every subnormal half and a 2^-34 grid below 2^-14).
-- **Open:** whether the phones' drivers flush in these two instructions, and the cost in GPU time. The rewrite runs on the AYN Thor (Adreno 740) on Qualcomm's driver and on Turnip, which both report `shaderDenormPreserveFloat16` false: Pokémon Legends: Z-A logs 92 conversions made exact in its first frames; no picture was compared with it off, and Fire Emblem Engage's engage attacks were not run here (in that emulator, Z-A rendered the same with the fix).
-- **Found on:** [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md#found-on-this-game), in an Eden-based emulator.
+- **Open:** whether the phones' drivers flush in these two instructions, and the cost in GPU time. The rewrite runs on the AYN Thor (Adreno 740) on Qualcomm's driver and on Turnip, which both report `shaderDenormPreserveFloat16` false: Pokémon Legends: Z-A logs 92 conversions made exact in its first frames; no picture was compared with it off, and Fire Emblem Engage's engage attacks were not run here.
+- **Found on:** [Fire Emblem Engage](../../dm/games/0100A6301214E000/README.md#found-on-this-game), in an Eden-based emulator with the same Maxwell → SPIR-V path on the AYN Thor. The same rewrite fixed Engage there without changing Z-A's rendering.
 
 ## Optional page candidates for compute-mesh raw loads
 

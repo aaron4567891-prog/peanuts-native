@@ -7,6 +7,8 @@ Switch update **1.0.6 (v131072)** only. The patch CNMT `01007B102141A800` names 
 
 **Odin 2: the English opening and first command attack are verified on v131072.** The original profile stopped before presenting. With the 16 GiB alias region, `ab5c36725c` reserved the 13.01 GiB arena and retained its 1.84 GiB heap, but the opening on Turnip v27.0.0-R1 showed overlapping colored glyphs above a black area (`horizon-va-first.png`, `horizon-va-attract.mp4`). With the same device, driver, game, and shader library, `50beb919a0` showed no such glyphs or colored rectangles in the inspected opening scenes. This comparison includes private-main runtime changes; it does not isolate a single rendering fix.
 
+The profile can be selected for a test build with `-PnxGames=01007B102141A000`; use the [test app instructions](../../../peanuts/docs/NEW-GAME.md#6-a-test-app) rather than replacing a release installation.
+
 ## Odin 2 opening checkpoint
 
 A fresh New Game on Normal reached the Zeku Space Base rocket launch, Marduk, the ruins and the Elder Wyvern Command Battle. Local recordings: `horizon-main-intro.mp4`, `horizon-main-prologue.mp4`, and `horizon-first-battle-control.mp4`. In the battle, pressing **A** on **Attack** produced Van's slash (`horizon-command-attack-after.png`). The enemy HUD changed from **4,873/4,873** to **4,458/4,873**; the next party member became active and SCLM Chain help registered (`horizon-sclm-help-close-after.png`). The battle clip contains 1,262 frames over 42.04 seconds (SHA-256 `c286f539b740f4d7a4b4654073a44605978b275f2755245eac741d90d2fc425c`). This does not verify the rest of the battle, later gameplay, save/load, or sustained performance.
