@@ -1590,3 +1590,7 @@ The [profile](../dm/games/01002C9022770000/README.md) retains the private fork�
 ### Crisis Core –Final Fantasy VII– Reunion
 
 The [base-game profile](../dm/games/01004BC0166CC000/README.md) registers an Android bring-up target. Its generated shader tables remain unmodified. The matching-bank test cleared the first station encounter; it did not test later progression.
+
+### FANTASIAN Neo Dimension
+
+The [experimental profile](../dm/games/01001BB01E8E2000/README.md) registers the 1.0.0 and 1.0.2 executables. Its shader indexes come from 1.0.2; their generated files are listed in `upstream-unmarked.txt`.
