@@ -168,40 +168,49 @@ public final class NupJvmTest {
     }
 
     static void embeddedMember(File repo, File t) throws Exception {
-        String menu = "010090C022978000", member = "010090C022978003";
+        embeddedMember(repo, new File(t, "kh1"), 1, "kh1_first.pkg", "badf2faf580b712464365c4d529d92c9");
+        embeddedMember(repo, new File(t, "kh2"), 3, "kh2_fifth.pkg", "e1bced80ffd14436980f7490b1d3c3e7");
+    }
+
+    static void embeddedMember(File repo, File t, int program, String marker, String khMain) throws Exception {
+        String menu = "010090C022978000", member = "010090C02297800" + program, tree = "program/" + program;
         File src = new File(t, "Collection");
-        for (int i : new int[]{0, 3}) {
+        for (int i : new int[]{0, program}) {
             File root = new File(src, "base/program/" + i);
             byte[] meta = npdm(Long.parseUnsignedLong(menu, 16) + i, 0);
             meta[0x74] = 0x20;
             write(new File(root, "exefs/main.npdm"), meta);
             write(new File(root, "exefs/main"), nso(i, 512));
-            write(new File(root, "romfs/" + (i == 0 ? "menu" : "kh2_fifth.pkg")), new byte[]{42});
+            write(new File(root, "romfs/" + (i == 0 ? "menu" : marker)), new byte[]{42});
         }
-        Nup full = Nup.open(pack(repo, src, new File(t, "collection.nup"), "python3", true, "--program", "3"));
+        Nup full = Nup.open(pack(repo, src, new File(t, "collection.nup"), "python3", true, "--program", String.valueOf(program)));
         EmbeddedInput.checkMember(full, member, 0);
         check(!EmbeddedInput.modules(full, full.base(), "exefs").equals(
-                EmbeddedInput.modules(full, full.base(), "program/3/exefs")), "distinct menu and member inventories");
+                EmbeddedInput.modules(full, full.base(), tree + "/exefs")), "distinct menu and member inventories");
         for (Nup bad : List.of(Nup.open(pack(repo, src, new File(t, "menu.nup"), "python3", true)), full)) {
             try {
                 EmbeddedInput.checkMember(bad, member, bad == full ? 1 : 0);
                 throw new AssertionError("accepted menu-only or updated member");
             } catch (IOException expected) { n++; }
         }
-        write(new File(src, "base/program/0/romfs/kh2_fifth.pkg"), new byte[]{42});
-        Nup alias = Nup.open(pack(repo, src, new File(t, "alias.nup"), "python3", true, "--program", "3"));
+        try {
+            EmbeddedInput.checkMember(full, program == 1 ? "010090C022978003" : "010090C022978001", 0);
+            throw new AssertionError("accepted another collection member");
+        } catch (IOException expected) { n++; }
+        write(new File(src, "base/program/0/romfs/" + marker), new byte[]{42});
+        Nup alias = Nup.open(pack(repo, src, new File(t, "alias.nup"), "python3", true, "--program", String.valueOf(program)));
         try {
             EmbeddedInput.checkMember(alias, member, 0);
             throw new AssertionError("accepted a member RomFS in the menu");
         } catch (IOException expected) { n++; }
         String driver = "b41a99f4a432f87173f6b5be456d636f8ca3c56a000000000000000000000000";
-        String khMain = "e1bced80ffd14436980f7490b1d3c3e7", khCode = khMain + "00".repeat(16);
+        String khCode = khMain + "00".repeat(16);
         EmbeddedInput.checkBuild(member, 0, Map.of("main", khCode, "subsdk0", driver), Map.of("main", khMain));
         for (Map<String, String> bad : List.of(Map.of("main", khCode, "subsdk1", driver),
                 Map.of("main", khCode, "subsdk0", driver.substring(0, 63) + "1"), Map.of("subsdk0", driver))) {
             try {
                 EmbeddedInput.checkBuild(member, 0, bad, Map.of("main", khMain));
-                throw new AssertionError("accepted unregistered KH2 modules: " + bad);
+                throw new AssertionError("accepted unregistered member modules: " + bad);
             } catch (IOException expected) { n++; }
         }
         String absolum = "0100A83022A22000";
@@ -225,17 +234,17 @@ public final class NupJvmTest {
         File dir = new File(t, "member-pack"), tsv = new File(dir, "pack.tsv");
         byte[] bank = {5, 7, 8, 9};
         write(new File(dir, "main.patched.bin"), bank);
-        Map<String, String> observed = EmbeddedInput.modules(full, full.base(), "program/3/exefs");
+        Map<String, String> observed = EmbeddedInput.modules(full, full.base(), tree + "/exefs");
         String prefix = observed.get("main").substring(0, 32);
         Map<String, String> required = Map.of("main", prefix);
-        String root = full.file.getName() + ":base", own = root + "/program/3/romfs";
-        String rows = "format\t1\ntarget\tandroid\nname\tFixture\ntitle_id\t" + member + "\nversion\t0\nprogram\t3\napplication\t" + menu
-                + "\nromfs_program\t0\t" + root + "/romfs\nromfs_program\t3\t" + own + "\nromfs\t" + own + "\nmodules\tmain\nbuild\tmain=" + prefix + "\n";
+        String root = full.file.getName() + ":base", own = root + "/" + tree + "/romfs";
+        String rows = "format\t1\ntarget\tandroid\nname\tFixture\ntitle_id\t" + member + "\nversion\t0\nprogram\t" + program + "\napplication\t" + menu
+                + "\nromfs_program\t0\t" + root + "/romfs\nromfs_program\t" + program + "\t" + own + "\nromfs\t" + own + "\nmodules\tmain\nbuild\tmain=" + prefix + "\n";
         write(tsv, rows.getBytes(StandardCharsets.UTF_8));
         EmbeddedInput.checkPack(Pack.read(dir, true), full.file, member, 0, observed, required);
-        for (String invalid : List.of(rows.replace("program\t3\n", "program\t0\n"),
+        for (String invalid : List.of(rows.replace("program\t" + program + "\n", "program\t0\n"),
                 rows.replace("application\t" + menu, "application\t" + member), rows.replace(own, root + "/romfs"),
-                rows + "build\tmain=" + prefix + "\n", rows + "program\t3\n", rows.replace(prefix, prefix.substring(0, 16)))) {
+                rows + "build\tmain=" + prefix + "\n", rows + "program\t" + program + "\n", rows.replace(prefix, prefix.substring(0, 16)))) {
             write(tsv, invalid.getBytes(StandardCharsets.UTF_8));
             try {
                 EmbeddedInput.checkPack(Pack.read(dir, true), full.file, member, 0, observed, required);

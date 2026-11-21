@@ -6,13 +6,19 @@ import java.util.Map;
 
 /** The embedded packer accepts a collection member only from its own verified program tree. */
 final class EmbeddedInput {
-    static final String KH2 = "010090C022978003", COLLECTION = "010090C022978000";
+    static final String COLLECTION = "010090C022978000";
+    private static final String KH1 = "010090C022978001", KH2 = "010090C022978003";
 
     private EmbeddedInput() {}
 
+    static int memberProgram(String title) {
+        return KH1.equals(title) ? 1 : KH2.equals(title) ? 3 : 0;
+    }
+
     static void checkMember(Nup n, String title, long version) throws IOException {
         Nup.Pkg base = n.base();
-        if (!KH2.equals(title) || version != 0 || base == null || base.version != 0 || base.titleId != 0x010090C022978000L
+        int program = memberProgram(title);
+        if (program == 0 || version != 0 || base == null || base.version != 0 || base.titleId != 0x010090C022978000L
                 || n.of(Nup.BASE).size() != 1 || !n.of(Nup.UPDATE).isEmpty())
             throw new IOException("The member requires the original v0 collection base package without updates.");
         // The absolute ExeFS/RomFS record pointers must also be the menu root's own children.
@@ -29,12 +35,13 @@ final class EmbeddedInput {
         }
         if (!code || !data) throw new IOException("The collection root has no menu ExeFS or RomFS.");
         checkNpdm(n, base, "exefs/main.npdm", COLLECTION);
-        checkNpdm(n, base, "program/3/exefs/main.npdm", title);
-        Nup.Node menu = n.lookup(base, "romfs"), member = n.lookup(base, "program/3/romfs");
-        Nup.Node marker = n.lookup(base, "program/3/romfs/kh2_fifth.pkg");
+        String tree = "program/" + program, markerName = program == 1 ? "kh1_first.pkg" : "kh2_fifth.pkg";
+        checkNpdm(n, base, tree + "/exefs/main.npdm", title);
+        Nup.Node menu = n.lookup(base, "romfs"), member = n.lookup(base, tree + "/romfs");
+        Nup.Node marker = n.lookup(base, tree + "/romfs/" + markerName);
         if (menu == null || !menu.dir || menu.childCount == 0 || member == null || !member.dir || menu.index == member.index
-                || marker == null || marker.dir || marker.size == 0 || n.lookup(base, "romfs/kh2_fifth.pkg") != null)
-            throw new IOException("The export must contain separate collection menu and KH2 RomFS payloads.");
+                || marker == null || marker.dir || marker.size == 0 || n.lookup(base, "romfs/" + markerName) != null)
+            throw new IOException("The export must contain separate collection menu and program " + program + " RomFS payloads.");
     }
 
     private static void checkNpdm(Nup n, Nup.Pkg base, String path, String expected) throws IOException {
@@ -66,13 +73,14 @@ final class EmbeddedInput {
     /** pack_android writes each compiled module's 16-byte prefix; the snapshot retains each full 32-byte NSO ID. */
     static void checkPack(Pack p, java.io.File input, String title, long version, Map<String, String> observed,
                           Map<String, String> required) throws IOException {
-        boolean member = KH2.equals(title);
+        int program = memberProgram(title);
+        boolean member = program != 0;
         if (p.simulated || !title.equals(p.titleId) || !Long.toString(version).equals(p.version)
-                || p.program != (member ? 3 : 0) || !p.application.equals(member ? COLLECTION : "") || member && p.shadersRel != null)
+                || p.program != program || !p.application.equals(member ? COLLECTION : "") || member && p.shadersRel != null)
             throw new IOException("The completed pack is not for this exact application, program and version.");
         String root = input.getName() + ":" + Nup.versionSelector(version);
-        String romfs = root + (member ? "/program/3/romfs" : "/romfs");
-        if (!romfs.equals(p.romfsRel) || !p.romfsProgram.equals(member ? Map.of(0, root + "/romfs", 3, romfs) : Map.of()))
+        String romfs = root + (member ? "/program/" + program + "/romfs" : "/romfs");
+        if (!romfs.equals(p.romfsRel) || !p.romfsProgram.equals(member ? Map.of(0, root + "/romfs", program, romfs) : Map.of()))
             throw new IOException("The pack does not mount the selected program's exact RomFS.");
         Map<Integer, String> dlc = new LinkedHashMap<>();
         long app = Long.parseUnsignedLong(member ? COLLECTION : title, 16);
@@ -110,7 +118,8 @@ final class EmbeddedInput {
     }
 
     private static boolean omitted(String title, long version, String main, String module, String id) {
-        if (KH2.equals(title)) return version == 0 && main.equals("e1bced80ffd14436980f7490b1d3c3e7") && module.equals("subsdk0")
+        if (memberProgram(title) != 0) return version == 0 && main.equals(KH1.equals(title)
+                ? "badf2faf580b712464365c4d529d92c9" : "e1bced80ffd14436980f7490b1d3c3e7") && module.equals("subsdk0")
                 && id.equals("b41a99f4a432f87173f6b5be456d636f8ca3c56a000000000000000000000000");
         // These two full IDs were observed in the retail v0 ExeFS. Updates must independently match the
         // exact registered build row and these same driver bytes' IDs; a different driver is not approved.

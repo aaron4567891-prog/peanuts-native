@@ -416,7 +416,7 @@ public final class EmbeddedGame {
         // The promoted index copies these fields from the private generation verbatim. Replacing the
         // removable snapshot, sidecar and index together must not rebind that generation to new bytes.
         for (String field : new String[]{"input_size", "input_modified", "nup_header", "enabled_dlc", "build_ids", "menu_build_ids"}) {
-            if (field.equals("menu_build_ids") && !EmbeddedInput.KH2.equals(title)) continue;
+            if (field.equals("menu_build_ids") && EmbeddedInput.memberProgram(title) == 0) continue;
             if (!identity.get(field).toString().equals(index.get(field).toString()))
                 throw new IOException("The prepared input's " + field + " differs from its private generation.");
         }
@@ -603,7 +603,8 @@ public final class EmbeddedGame {
                 throw new IOException("The exported NUP's size or content-table identity changed.");
             Nup n = Nup.open(file);
             Nup.Pkg pkg = n.newest();
-            boolean member = EmbeddedInput.KH2.equals(titleId);
+            int program = EmbeddedInput.memberProgram(titleId);
+            boolean member = program != 0;
             if (member) EmbeddedInput.checkMember(n, titleId, version);
             else if (Profile.program(titleId) != 0 || pkg == null || pkg.titleId != Long.parseUnsignedLong(titleId, 16)
                     || pkg.kind != (version == 0 ? Nup.BASE : Nup.UPDATE) || pkg.version != version || DumpLayout.newest(file) != version ||
@@ -620,21 +621,22 @@ public final class EmbeddedGame {
                         !numberEquals(expected, "version", addon.version))
                     throw new IOException("The exported NUP's enabled DLC identity does not match: package " + (i + 1) + ".");
             }
-            Map<String, String> actual = EmbeddedInput.modules(n, pkg, member ? "program/3/exefs" : "exefs");
+            String tree = member ? "program/" + program + "/" : "";
+            Map<String, String> actual = EmbeddedInput.modules(n, pkg, tree + "exefs");
             requireIds(exported.getJSONObject("build_ids"), actual);
             DumpCheck.Result r = new DumpCheck.Result();
             if (member) r.menuBuildIds = EmbeddedInput.modules(n, pkg, "exefs");
             if (member || exported.has("program_index") || exported.has("application_id") || exported.has("programs")) {
                 String application = member ? EmbeddedInput.COLLECTION : titleId;
                 org.json.JSONArray programs = exported.getJSONArray("programs");
-                if (!application.equals(exported.getString("application_id")) || !numberEquals(exported, "program_index", member ? 3 : 0)
+                if (!application.equals(exported.getString("application_id")) || !numberEquals(exported, "program_index", program)
                         || programs.length() != (member ? 2 : 1)) throw new IOException("Wrong exported application/program selection.");
                 if (member) requireProgram(programs.getJSONObject(0), 0, application, 0, r.menuBuildIds);
-                requireProgram(programs.getJSONObject(member ? 1 : 0), member ? 3 : 0, titleId, version, actual);
+                requireProgram(programs.getJSONObject(member ? 1 : 0), program, titleId, version, actual);
             }
             EmbeddedInput.checkBuild(titleId, version, actual, Profile.of(titleId).buildMap().get(version));
             if (!DumpLayout.hasRomfs(file, version)) throw new IOException("The exported input has no effective RomFS.");
-            String path = member ? Nup.spec(file, "base", "program/3/romfs") : DumpCheck.versionPath(file, version, "romfs");
+            String path = member ? Nup.spec(file, "base", tree + "romfs") : DumpCheck.versionPath(file, version, "romfs");
             String romfs = RomfsCheck.check(Profile.of(titleId), path, actual.get("main"), version);
             if (romfs != null) throw new IOException(romfs);
             r.dump = file; r.titleId = titleId; r.version = version; r.build = version;
