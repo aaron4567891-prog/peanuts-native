@@ -928,7 +928,7 @@ def shader_work(a, work):
 
 def shader_paths(a, g, work):
     root = work / 'android-shaders'
-    if len(shader_versions(g)) > 1:
+    if not (a.shader_cache and a.shader_pkg) and len(shader_versions(g)) > 1:
         root /= f'v{a.pack_ver}'
     return a.shader_cache or root / 'lib', a.shader_pkg or root / 'pkg'
 
