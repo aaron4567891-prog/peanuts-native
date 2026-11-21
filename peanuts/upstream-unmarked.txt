@@ -240,3 +240,8 @@ dm/games/01007A2027548000/shader_facts.tsv	Generated compute launch dimensions. 
 dm/games/01007A2027548000/shader_pairs.tsv	Generated vertex and pixel key pairs. Keep the shader input stamp reproducible.
 dm/games/01007A2027548000/pso_pairs.tsv	Generated supplemental pair list. Keep the shader input stamp reproducible.
 dm/games/01007A2027548000/shader_files.tsv	Generated shader-bearing file inventory for the targeted split.
+dm/games/01002C9022770000/shader_map.tsv	Generated shader key and offset map; preserve the shader input stamp.
+dm/games/01002C9022770000/shader_facts.tsv	Generated compute launch dimensions; preserve the shader input stamp.
+dm/games/01002C9022770000/shader_pairs.tsv	Generated vertex and pixel key pairs; preserve the shader input stamp.
+dm/games/01002C9022770000/pso_pairs.tsv	Generated supplemental pair list; preserve the shader input stamp.
+dm/games/01002C9022770000/shader_files.tsv	Generated shader-bearing file inventory for the targeted split.
