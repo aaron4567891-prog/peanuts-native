@@ -7,9 +7,6 @@ Status on 1.4.0: brought up on the Mac: initial settings, the opening movie, the
 <!-- PEANUTS: Android preparation of 1.2.0 -->
 Update **1.2.0 (v262144)** has a different `main` (`aaaa1ed3b0a458d66ab322e166622286`) and the same SDK build as 1.4.0. The update ExeFS and imports select `main` and `sdk`; the job-pool patch below remains gated to 1.4.0. A full split of 1.2.0's `main` and 35,309 RomFS files reproduced all 306 map rows (including source offsets), 32 compute facts and 30 vertex/pixel pairs, with no supplemental pipeline pairs. Only the shader set is aliased. Boot, rendering and gameplay on 1.2.0 have not been established by the offline survey.
 
-<!-- PEANUTS: Android update 1.2.0 -->
-Update 1.2.0 (v262144) has a different `main` but the same SDK as 1.4.0. Its shader split reproduced all 306 map entries, including source offsets, 32 compute facts and 30 vertex/pixel pairs. No version-specific shader rows are needed. The job-pool patch below remains limited to 1.4.0.
-
 ## What it needs
 
 | Setting | Where | Why |
