@@ -38,6 +38,8 @@ int main(void) {
     assert(guest_set_buffer_crop(win, &r) < 0);  // no call through a truncated producer
     assert(guest_title_selected("010090C022978003", "010090C022978003"));
     assert(!guest_title_selected("010090C022978003", "010090C022978000"));
+    assert(guest_title_selected("010090C022978001", "010090C022978001"));
+    assert(!guest_title_selected("010090C022978001", "010090C022978003"));
     assert(!guest_title_selected("1", "010090C022978003"));
     assert(!guest_title_selected(NULL, "010090C022978003"));
     guest_window_state w = {0};
