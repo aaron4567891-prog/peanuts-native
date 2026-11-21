@@ -1586,3 +1586,7 @@ The Trinity reader in `dm/gfx/tools/shader_split.py` narrows a recognized build 
 ### Trails in the Sky 1st Chapter 1.0.4
 
 The [profile](../dm/games/01002C9022770000/README.md) retains the private fork’s Flip 2 playtest and replay notes. Its readiness row, game index row and default Android build selection are marked `PEANUTS`; the five generated metadata tables are listed in `upstream-unmarked.txt`. `draw_body` in `dm/gfx/vk_android/vka_draw.c` recognizes the first chapter's pixel key at the existing Turnip D16 shadow pass split.
+
+### Crisis Core –Final Fantasy VII– Reunion
+
+The [base-game profile](../dm/games/01004BC0166CC000/README.md) registers an Android bring-up target. Its generated shader tables remain unmodified. The matching-bank test cleared the first station encounter; it did not test later progression.
