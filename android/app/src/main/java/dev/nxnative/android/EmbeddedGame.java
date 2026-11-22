@@ -401,7 +401,7 @@ public final class EmbeddedGame {
             // An app update whose shaders did not change: the older library becomes this version's by its header (manifest stamp rows), as the standalone launcher does
             String restamped = Pack.restamp(directory, titleId);
             if (restamped != null) android.util.Log.i("nxnative", titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
-            Pack pack = checkedPack(context, directory, input, titleId, version, modules);
+            Pack pack = checkedPack(context, directory, input, titleId, version, modules, false);
             Pack.Launch shaders = Pack.launchLibrary(directory, titleId);
             String coverage = shaderCoverage(context, pack, shaders.library, version, index, false);
             if (shaders.notice != null) coverage += "\n" + shaders.notice;
@@ -926,10 +926,18 @@ public final class EmbeddedGame {
         catch (JSONException e) { throw new IOException("The preparation snapshot identity is incomplete.", e); }
     }
 
+    /** Publication and capture: the pack must hold this version's own library. */
     static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules) throws IOException {
+        return checkedPack(c, directory, input, title, version, modules, true);
+    }
+
+    /** ownLibrary false: a launch, whose library Pack.launchLibrary picks and shaderCoverage proves. */
+    private static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules,
+                                    boolean ownLibrary) throws IOException {
         Pack p = Pack.read(directory, true);
         EmbeddedInput.checkPack(p, input, title, version, modules, Profile.of(title).buildMap().get(version));
         String problem = PackCheck.blocking(c, p, input);
+        if (problem == null && ownLibrary) problem = PackCheck.shaders(directory, title);
         if (problem != null) throw new IOException(problem);
         // ponytail: an embedded generation never adopts a pack (Job.validateEmbeddedCaches), so new rewriter code still means a whole Prepare;
         // a code-only generation that copies the verified library (Job.adopt's standalone shape) is the upgrade path.
@@ -971,8 +979,6 @@ public final class EmbeddedGame {
     static void promote(Context c, Job j) throws IOException {
         Map<String, String> modules = checkJob(c, j);
         Pack pack = checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version(), modules);
-        String shaders = PackCheck.shaders(j.pack(), j.titleId());   // publication requires this version's own library
-        if (shaders != null) throw new IOException(shaders);
         JSONObject info = j.embeddedInfo();
         shaderCoverage(c, pack, pack.library(), j.version(), info, true);
         locked(c, () -> {

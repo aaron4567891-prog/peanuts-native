@@ -29,6 +29,7 @@ class LaunchGate(unittest.TestCase):
         self.assertIn('Pack.restamp(directory, titleId)', prepare)
         self.assertIn('Pack.launchLibrary(directory, titleId)', prepare)
         self.assertLess(prepare.index('Pack.restamp('), prepare.index('checkedPack('))
+        self.assertIn('modules, false)', prepare)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
