@@ -392,16 +392,19 @@ public final class EmbeddedGame {
             JSONObject index = json(new File(directory, INDEX));
             requireIdentity(index, originalPath, titleId, version, contentKey);
             preparedOwner(context, titleId, index);
-            JSONObject apk = Job.apk(), built = index.getJSONObject("apk");
-            for (java.util.Iterator<String> it = apk.keys(); it.hasNext(); ) {
-                String field = it.next();
-                if (!apk.get(field).equals(built.get(field))) throw new IOException("The app's compiler or profile changed. Prepare this selection again.");
-            }
+            // No app-version gate: the index's "apk" record (its version_code changes with every build) is not compared. Each output is proven
+            // directly instead: the code by its rewrite key from this APK's rewriter (checkedPack, PackCheck.code), the shaders by the library the
+            // host actually loads (Pack.launchLibrary: its header's game/chain/ABI as vka_shader.c decides, this profile's shader tables) and its coverage.
             File input = new File(index.getString("input_path"));
             checkRegisteredInput(context, originalPath, input, titleId, version, contentKey, false);
             Map<String, String> modules = checkSnapshot(context, input, index);
-            Pack pack = checkedPack(context, directory, input, titleId, version, modules);
-            String coverage = shaderCoverage(context, pack, version, index, false);
+            // An app update whose shaders did not change: the older library becomes this version's by its header (manifest stamp rows), as the standalone launcher does
+            String restamped = Pack.restamp(directory, titleId);
+            if (restamped != null) android.util.Log.i("nxnative", titleId + ": shader library v-" + restamped + " taken over as v-" + BuildConfig.NX_DMSH_VK_CHAIN + " (restamp)");
+            Pack pack = checkedPack(context, directory, input, titleId, version, modules, false);
+            Pack.Launch shaders = Pack.launchLibrary(directory, titleId);
+            String coverage = shaderCoverage(context, pack, shaders.library, version, index, false);
+            if (shaders.notice != null) coverage += "\n" + shaders.notice;
             return new Intent(context, GameActivity.class)
                     .putExtra("title_id", titleId).putExtra("name", pack.name)
                     .putExtra("game", input.getPath()).putExtra("duet_game_path", originalPath)
@@ -923,19 +926,31 @@ public final class EmbeddedGame {
         catch (JSONException e) { throw new IOException("The preparation snapshot identity is incomplete.", e); }
     }
 
+    /** Publication and capture: the pack must hold this version's own library. */
     static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules) throws IOException {
+        return checkedPack(c, directory, input, title, version, modules, true);
+    }
+
+    /** ownLibrary false: a launch, whose library Pack.launchLibrary picks and shaderCoverage proves. */
+    private static Pack checkedPack(Context c, File directory, File input, String title, long version, Map<String, String> modules,
+                                    boolean ownLibrary) throws IOException {
         Pack p = Pack.read(directory, true);
         EmbeddedInput.checkPack(p, input, title, version, modules, Profile.of(title).buildMap().get(version));
         String problem = PackCheck.blocking(c, p, input);
-        if (problem == null) problem = PackCheck.shaders(directory, title);
+        if (problem == null && ownLibrary) problem = PackCheck.shaders(directory, title);
         if (problem != null) throw new IOException(problem);
+        // ponytail: an embedded generation never adopts a pack (Job.validateEmbeddedCaches), so new rewriter code still means a whole Prepare;
+        // a code-only generation that copies the verified library (Job.adopt's standalone shape) is the upgrade path.
         if (!Boolean.TRUE.equals(PackCheck.code(c, p, input)))
             throw new IOException("The completed native code could not be verified for this app build.");
         return p;
     }
 
-    /** The checked pack already passed Pack.libraryProblem, including the byte-range digest for an embedded SPIR-V bank. */
-    private static String shaderCoverage(Context c, Pack pack, long version, JSONObject index, boolean publish) throws IOException {
+    /**
+     * Proves the library a launch plays (Pack.launchLibrary, which checked its shader-table stamp; for an embedded SPIR-V bank, Pack.libraryProblem's byte-range digest):
+     * its header names this game, every entry and module is well formed, and it holds every shader this profile requires for the version, counted as at publication.
+     */
+    private static String shaderCoverage(Context c, Pack pack, File library, long version, JSONObject index, boolean publish) throws IOException {
         try {
             JSONObject proof = publish ? new JSONObject() : index.getJSONObject("shader_coverage");
             if (publish) index.put("shader_coverage", proof);
@@ -946,7 +961,6 @@ public final class EmbeddedGame {
                     throw new IOException("The prepared embedded SPIR-V bank no longer matches this profile.");
                 return "Verified embedded SPIR-V bank in the rewritten main.";
             }
-            File library = pack.library();
             if (library == null) throw new IOException("Missing native shader library.");
             try (InputStream tools = c.getAssets().open("pack/tools.zip")) {
                 dev.peanuts.build.RuntimeShaderMap.Coverage coverage = dev.peanuts.build.RuntimeShaderMap.coverage(
@@ -966,7 +980,7 @@ public final class EmbeddedGame {
         Map<String, String> modules = checkJob(c, j);
         Pack pack = checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version(), modules);
         JSONObject info = j.embeddedInfo();
-        shaderCoverage(c, pack, j.version(), info, true);
+        shaderCoverage(c, pack, pack.library(), j.version(), info, true);
         locked(c, () -> {
             checkJob(c, j);
             if (j.apkChanged()) throw new IOException("The app's compiler profile changed during preparation. Prepare again.");
