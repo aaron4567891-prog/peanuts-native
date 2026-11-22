@@ -809,6 +809,7 @@ public final class EmbeddedGame {
                 if (data.busy) throw new IOException("Stop native gameplay and preparation before forcing a fresh compilation.");
             }
             File remembered = Job.remembered(c);
+            if (remembered != null && retireUnsupportedJob(c, remembered)) remembered = null;
             if (remembered != null) {
                 Job old = force ? ownedJob(c, remembered, false) : controlJob(c, remembered);
                 if (!force && remembered.isFile()) old = openJob(c, remembered);
@@ -856,6 +857,28 @@ public final class EmbeddedGame {
                 throw new IOException("Cannot persist the native preparation job.");
             return j;
         });
+    }
+
+    /** A stopped generation of a game version this app's profile no longer has (the profile moved to another update) would
+     * otherwise fail supported() and block every new Prepare. Retire its private identity and remove only its own staging
+     * (jobs/<generation>, packs/<title>.<generation>.partial). A generation that is running or began publication, every pack,
+     * input and save stay. Caller holds prepare arbitration. */
+    private static boolean retireUnsupportedJob(Context c, File path) throws IOException {
+        if (!control(c, path).remembered()) return false;
+        Job old = ownedJob(c, path, false);
+        Profile profile = Profile.of(old.titleId());
+        if (profile != null && profile.buildMap().containsKey(old.version()) || old.control().publicationStarted()) return false;
+        try (PrepareControl.IdleLease lease = old.control().tryIdle()) {
+            if (lease == null) return false; // its worker or a compiler descendant still runs
+            old.control().cancel(); // a delayed queued worker must never revive it
+            CompiledFiles staging = new CompiledFiles(boundRoot(c), old.embeddedInfo().optString("original_path"));
+            staging.add(old.work(), false);
+            staging.add(old.pack(), false);
+            old.control().retire();
+            staging.delete();
+        }
+        Job.remember(c, null);
+        return true;
     }
 
     static FileChannel workerChannel(Job j) throws IOException { return j.control().workerChannel(); }
