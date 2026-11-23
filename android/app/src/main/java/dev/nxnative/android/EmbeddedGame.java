@@ -460,7 +460,8 @@ public final class EmbeddedGame {
                     + dev.peanuts.build.SpaceEstimate.words(internalFree) + " free).");
         // A prepared game's older library is kept by the shaders step (PackService DMSH_VK_DELTA_FROM): only the delta manifest's changed shaders are translated.
         int delta = p == null ? -1 : Pack.deltaShaders(target(context, titleId), titleId);
-        String time = delta >= 0 ? ShaderLibs.jobMinutesText(delta) + " (" + String.format(java.util.Locale.ROOT, "%,d", delta)
+        String time = keptLibrary(context, titleId, -1) != null ? "a few minutes: the game's code is rewritten and its prepared shaders are kept" :
+                delta >= 0 ? ShaderLibs.jobMinutesText(delta) + " (" + String.format(java.util.Locale.ROOT, "%,d", delta)
                         + " changed shaders; the other " + String.format(java.util.Locale.ROOT, "%,d", p.shaderTotal - delta) + " are kept)" :
                 hogwarts ? "about 4 hours 10 minutes for a fresh compile on Odin 2; other devices vary" :
                 p == null ? "time unknown for this profile" : ShaderLibs.jobMinutesText(p.shaderTotal);
@@ -583,6 +584,18 @@ public final class EmbeddedGame {
     // ponytail: one compiler transaction at a time, matching PackService; per-title locks if parallel preparation is introduced.
     static <T> T locked(Context c, Callable<T> action) throws IOException {
         return PrepareControl.locked(new File(c.getFilesDir(), "native-peanuts-prepare.lock"), action);
+    }
+
+    /** The library the published pack of this game version plays (this version's, or an older one with a compatible ABI and the profile's inputs); null when none. */
+    static File keptLibrary(Context c, String title, long version) {
+        if (Pack.guestVulkan(title)) return null;
+        try {
+            File target = target(c, title);
+            if (version >= 0 && json(new File(target, INDEX)).optLong("version", -1) != version) return null;   // version < 0: any (the estimate)
+            return Pack.launchLibrary(target, title).library;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     static JSONObject json(File file) throws IOException {
@@ -856,6 +869,11 @@ public final class EmbeddedGame {
             if (r.menuBuildIds != null) info.put("menu_build_ids", new JSONObject(r.menuBuildIds));
             Job j = Job.create(r, stage);
             j.embeddedInfo(info);
+            // An app update that only made the code stale: the published pack's library still plays (an older ABI-compatible version included), so the job
+            // rewrites the code and keeps it instead of translating every shader again. A forced compilation makes this version's library.
+            if (!force && keptLibrary(c, title, version) != null) {
+                try { j.reuseShaders(new File(target(c, title), "shaders")); } catch (JSONException e) { throw new IOException(e); }
+            }
             j.save();
             PrepareControl control = control(c, j.file);
             control.remember(j.json());
@@ -984,7 +1002,8 @@ public final class EmbeddedGame {
         Map<String, String> modules = checkJob(c, j);
         Pack pack = checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version(), modules);
         JSONObject info = j.embeddedInfo();
-        shaderCoverage(c, pack, pack.library(), j.version(), info, true);
+        File library = pack.library() != null ? pack.library() : Pack.playableLibrary(j.pack(), j.titleId());   // a kept older library (newJob, reuseShaders)
+        shaderCoverage(c, pack, library, j.version(), info, true);
         locked(c, () -> {
             checkJob(c, j);
             if (j.apkChanged()) throw new IOException("The app's compiler profile changed during preparation. Prepare again.");

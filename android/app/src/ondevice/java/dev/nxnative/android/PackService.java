@@ -749,6 +749,21 @@ public final class PackService extends Service {
                 tool = "scripts/pack_android.py";
                 argv = new String[] {dump.getPath(), "--version", v, "--out", pack.getPath(), "--shader-cache", j.shaderCache().getPath(), "--keep-code", "-j", "1", "--in-process",
                         "--made-by", "app " + BuildConfig.VERSION_NAME};   // the pack's own marker: the launcher updates its code by itself when only the tools change (Ondevice.ownPack)
+                // A kept older library (EmbeddedGame.newJob: the code was stale, the shaders still play): pack_android.py places only this version's library, so the
+                // older one is copied into the new pack as it is and the code is packed alone. The game plays it with the "shader update is optional" notice.
+                File kept = Outputs.libraryComplete(j.shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN) ? null : Pack.playableLibrary(j.shaderCache().getParentFile(), j.titleId());
+                if (kept != null) {
+                    File into = new File(new File(pack, "shaders"), kept.getParentFile().getName());
+                    into.mkdirs();
+                    File[] files = kept.getParentFile().listFiles(File::isFile);
+                    for (File f : files == null ? new File[0] : files) {
+                        File to = new File(into, f.getName());
+                        if (!to.isFile() || to.length() != f.length()) Files.copy(f.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                    stepLog(j, "keeping the prepared shader library " + kept.getParentFile().getName() + " (it still plays with this version); packing the code alone");
+                    argv[5] = "--no-shaders";
+                    argv = java.util.Arrays.stream(argv).filter(x -> !x.equals(j.shaderCache().getPath())).toArray(String[]::new);
+                }
                 // PEANUTS begin: a build with code mods packs with the same extra argv as its rewrite step (Job.modArgs): pack.tsv's modules row is then the
                 // variant's (the host loads the modules that row names, main.c pack_modules), where it listed the game's own and the added module of
                 // Luminescent Platinum for Pokemon Brilliant Diamond (subsdk1, rewritten and in the pack) was never loaded. --keep-code rewrites nothing

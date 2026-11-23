@@ -507,7 +507,9 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);
+        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN)
+                // reuseShaders of a pack whose library is an older one that still plays (EmbeddedGame.newJob): the pack step carries it over as it is
+                || o.has("shader_cache") && Pack.playableLibrary(shaderCache().getParentFile(), titleId()) != null;
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
