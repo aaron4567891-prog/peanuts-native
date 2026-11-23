@@ -1011,9 +1011,12 @@ public final class EmbeddedGame {
     /** Called by the compiler worker, never the observer. The metadata index and pack become visible in the same checked swap. */
     static void promote(Context c, Job j) throws IOException {
         Map<String, String> modules = checkJob(c, j);
-        Pack pack = checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version(), modules);
+        // A job that kept the published library (newJob, keepLibrary) publishes it as a launch plays it: Pack.launchLibrary accepts this version's library or an
+        // older one with a compatible ABI and the profile's inputs, and shaderCoverage proves it. Any other job must hold this version's own library.
+        boolean kept = !j.keptLibrary().isEmpty();
+        Pack pack = checkedPack(c, j.pack(), j.dump(), j.titleId(), j.version(), modules, !kept);
         JSONObject info = j.embeddedInfo();
-        File library = pack.library() != null ? pack.library() : Pack.playableLibrary(j.pack(), j.titleId());   // a kept older library (newJob, reuseShaders)
+        File library = kept ? Pack.launchLibrary(j.pack(), j.titleId()).library : pack.library();
         shaderCoverage(c, pack, library, j.version(), info, true);
         locked(c, () -> {
             checkJob(c, j);
