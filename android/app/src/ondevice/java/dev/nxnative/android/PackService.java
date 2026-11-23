@@ -852,7 +852,12 @@ public final class PackService extends Service {
         PackEngine.setenv("DMSH_VK_ABSENT_FILE", absentFile);   // PEANUTS: reset for every step and retry
         PackEngine.setenv("DMSH_VK_RESULTS", xlate.getPath());
         // the delta update: entries of the pack's older libraries that the profile's manifest has unchanged are kept, only the rest translated (android/SHADERS.md#delta-updates)
-        PackEngine.setenv("DMSH_VK_DELTA_FROM", new File(pack, "shaders").getPath());
+        // An embedded job writes a new generation folder that starts with no shaders/: the published pack's libraries are the older ones a delta keeps from
+        // (read only; vk_android_build.py takes several paths). Without them an app update re-translated every shader of a prepared game (Hogwarts Legacy: all
+        // 65,047 instead of the 13,469 whose entries changed).
+        String deltaFrom = new File(pack, "shaders").getPath();
+        if (j.embedded()) deltaFrom += File.pathSeparator + new File(EmbeddedGame.target(this, j.titleId()), "shaders").getPath();
+        PackEngine.setenv("DMSH_VK_DELTA_FROM", deltaFrom);
         PackEngine.setenv("XLATE", "libdmsh_xlate.so");
         PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
         // a library without every shader is a failed step, never a finished one; with Try anyway (the player's choice, warned that parts may not show) it is written
