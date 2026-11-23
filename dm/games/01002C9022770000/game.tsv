@@ -1,4 +1,4 @@
-# PEANUTS: Trails in the Sky 1st Chapter, Switch 1.0.4 (SDK 19.3.13) and 1.0.8 (SDK 21.4.4), NVN.
+# PEANUTS: Trails in the Sky 1st Chapter, Switch 1.0.4 (SDK 19.3.13) and 1.0.7/1.0.8 (SDK 21.4.4), NVN.
 title_id	01002C9022770000
 program_id	01002C9022770000
 name	Trails in the Sky 1st Chapter
@@ -6,9 +6,22 @@ ipa	Trails-in-the-Sky-1st-Chapter.ipa
 app_category	public.app-category.role-playing-games
 
 build	v196608	1.0.4	main=2ad8cc7892ebf9fab667f6d218366c24	subsdk0=ca7f78a09c547c54beac3a33ed6bf364	sdk=7bba185a35ee9b4d0af66a4df910a823
+build	v393216	1.0.7	main=8963a531fa7f27a52323081ace0f2f6e	subsdk0=fc537f0b21c880e89d6f247d22a150ca	sdk=148394139d9d26ca8afd5c9ba5d30601
 build	v458752	1.0.8	main=4cabd528adbc28e8f35ec047c0abc4cd	subsdk0=fc537f0b21c880e89d6f247d22a150ca	sdk=148394139d9d26ca8afd5c9ba5d30601
 package	v458752
-shader_versions	v196608 v458752
+shader_versions	v196608 v393216 v458752
+# These keys occur in two builds even though the map records one source location.
+shader_key_versions	69e046bcfd7a826b	v196608	v393216
+shader_key_versions	d6b693ab092e75d3	v196608	v393216
+shader_key_versions	567fcd0c97a29418	v196608	v393216
+shader_key_versions	399c56088c9eaf65	v393216	v458752
+shader_key_versions	2bde176d1f77a3b3	v393216	v458752
+shader_key_versions	957a1ce86488f4d1	v393216	v458752
+shader_key_versions	ba4980cf236273e4	v393216	v458752
+shader_key_versions	3cd7805225b9e60c	v393216	v458752
+shader_key_versions	d946e37f3edd998e	v393216	v458752
+shader_key_versions	b4a32912db3e7b84	v393216	v458752
+shader_key_versions	ac97849b283c4c1b	v393216	v458752
 modules	main subsdk0 sdk
 romfs_marker	multilang_resource_list.json
 zip_store	.mp4:.nxopus:.metallib
@@ -23,3 +36,6 @@ sys_resource	0x1000000
 
 shader_groups	/asset/=asset
 shader_note	Trails in the Sky 1st Chapter shaders
+
+# PEANUTS: the game steps by elapsed time (the same walk covers the same ground at 30 and 60 fps); its own limit is 60, so display pacing caps up to 60 are offered as experimental.
+fps_limit_present	1

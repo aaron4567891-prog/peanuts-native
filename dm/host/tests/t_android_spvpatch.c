@@ -240,6 +240,51 @@ static const uint32_t tab_frag[] = {   // glslang 16.6.0, vulkan1.1, of the GLSL
     0x00000000, 0x00050081, 0x00000007, 0x0000002b, 0x00000020, 0x0000002a, 0x0003003e, 0x00000009, 0x0000002b, 0x000100fd, 0x00010038};
 // PEANUTS end
 // Whether a variable is decorated Location loc (*var: the first one), and a global variable's storage class (-1: none)
+// PEANUTS begin: vka_spv_quad_shfl: spirv-as --target-env vulkan1.3 of a pixel shader with the translator's ShuffleXor and Shuffle helpers (their 64-lane form) called
+// with BFLY 1, BFLY 2 and IDX 0 under the mask 0x1c03 (inside a quad) and BFLY 4 under 0x1f (across quads), each call's result into one output component
+static const uint32_t QSHFL_FRAG[] = {
+    0x07230203, 0x00010600, 0x00070000, 0x00000064, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x00000041, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000004, 0x00000001, 0x6e69616d, 0x00000000, 0x00000002, 0x00000003, 0x00000004, 0x00030010, 0x00000001, 0x00000007, 0x00040047,
+    0x00000002, 0x0000000b, 0x00000029, 0x00030047, 0x00000002, 0x0000000e, 0x00040047, 0x00000003, 0x0000000b, 0x0000000f, 0x00040047, 0x00000004,
+    0x0000001e, 0x00000000, 0x00020013, 0x00000005, 0x00030021, 0x00000006, 0x00000005, 0x00040015, 0x00000007, 0x00000020, 0x00000001, 0x00040015,
+    0x00000008, 0x00000020, 0x00000000, 0x00030016, 0x00000009, 0x00000020, 0x00020014, 0x0000000a, 0x00040017, 0x0000000b, 0x00000009, 0x00000004,
+    0x00040020, 0x0000000c, 0x00000007, 0x00000007, 0x00040020, 0x0000000d, 0x00000001, 0x00000008, 0x00040020, 0x0000000e, 0x00000001, 0x0000000b,
+    0x00040020, 0x0000000f, 0x00000001, 0x00000009, 0x00040020, 0x00000010, 0x00000003, 0x0000000b, 0x00070021, 0x00000011, 0x00000007, 0x00000007,
+    0x00000007, 0x00000007, 0x0000000c, 0x0004003b, 0x0000000d, 0x00000002, 0x00000001, 0x0004003b, 0x0000000e, 0x00000003, 0x00000001, 0x0004003b,
+    0x00000010, 0x00000004, 0x00000003, 0x0004002b, 0x00000007, 0x00000012, 0x00000000, 0x0004002b, 0x00000007, 0x00000013, 0x00000001, 0x0004002b,
+    0x00000007, 0x00000014, 0x00000002, 0x0004002b, 0x00000007, 0x00000015, 0x00000004, 0x0004002b, 0x00000007, 0x00000016, 0x00000008, 0x0004002b,
+    0x00000007, 0x00000017, 0x0000001f, 0x0004002b, 0x00000007, 0x00000018, 0x00000060, 0x0004002b, 0x00000007, 0x00000019, 0xffffffff, 0x0004002b,
+    0x00000007, 0x0000001a, 0x00001c03, 0x0004002b, 0x00000007, 0x0000001b, 0x0000001f, 0x0004002b, 0x00000008, 0x0000001c, 0x00000003, 0x00050036,
+    0x00000005, 0x00000001, 0x00000000, 0x00000006, 0x000200f8, 0x0000001d, 0x0004003b, 0x0000000c, 0x0000001e, 0x00000007, 0x00050041, 0x0000000f,
+    0x0000001f, 0x00000003, 0x00000012, 0x0004003d, 0x00000009, 0x00000020, 0x0000001f, 0x0004007c, 0x00000007, 0x00000021, 0x00000020, 0x00080039,
+    0x00000007, 0x00000022, 0x00000023, 0x00000021, 0x00000013, 0x0000001a, 0x0000001e, 0x00080039, 0x00000007, 0x00000024, 0x00000023, 0x00000021,
+    0x00000014, 0x0000001a, 0x0000001e, 0x00080039, 0x00000007, 0x00000025, 0x00000026, 0x00000021, 0x00000012, 0x0000001a, 0x0000001e, 0x00080039,
+    0x00000007, 0x00000027, 0x00000023, 0x00000021, 0x00000015, 0x0000001b, 0x0000001e, 0x0004007c, 0x00000009, 0x00000028, 0x00000022, 0x0004007c,
+    0x00000009, 0x00000029, 0x00000024, 0x0004007c, 0x00000009, 0x0000002a, 0x00000025, 0x0004007c, 0x00000009, 0x0000002b, 0x00000027, 0x00070050,
+    0x0000000b, 0x0000002c, 0x00000028, 0x00000029, 0x0000002a, 0x0000002b, 0x0003003e, 0x00000004, 0x0000002c, 0x000100fd, 0x00010038, 0x00050036,
+    0x00000007, 0x00000023, 0x00000000, 0x00000011, 0x00030037, 0x00000007, 0x0000002d, 0x00030037, 0x00000007, 0x0000002e, 0x00030037, 0x00000007,
+    0x0000002f, 0x00030037, 0x0000000c, 0x00000030, 0x000200f8, 0x00000031, 0x000500c7, 0x00000007, 0x00000032, 0x0000002f, 0x00000017, 0x000500c2,
+    0x00000007, 0x00000033, 0x0000002f, 0x00000016, 0x000500c7, 0x00000007, 0x00000034, 0x00000033, 0x00000017, 0x0004003d, 0x00000008, 0x00000035,
+    0x00000002, 0x0004007c, 0x00000007, 0x00000036, 0x00000035, 0x000500c7, 0x00000007, 0x00000037, 0x00000036, 0x00000017, 0x000500c7, 0x00000007,
+    0x00000038, 0x00000037, 0x00000034, 0x000400c8, 0x00000007, 0x00000039, 0x00000034, 0x000500c7, 0x00000007, 0x0000003a, 0x00000032, 0x00000039,
+    0x000500c5, 0x00000007, 0x0000003b, 0x0000003a, 0x00000038, 0x000500c6, 0x00000007, 0x0000003c, 0x00000037, 0x0000002e, 0x0004007c, 0x00000008,
+    0x0000003d, 0x0000003c, 0x0004007c, 0x00000008, 0x0000003e, 0x0000003b, 0x000500b2, 0x0000000a, 0x0000003f, 0x0000003d, 0x0000003e, 0x000600a9,
+    0x00000007, 0x00000040, 0x0000003f, 0x00000019, 0x00000012, 0x0003003e, 0x00000030, 0x00000040, 0x000500c7, 0x00000007, 0x00000041, 0x00000036,
+    0x00000018, 0x000500c5, 0x00000007, 0x00000042, 0x00000041, 0x0000003c, 0x0004007c, 0x00000009, 0x00000043, 0x0000002d, 0x0004007c, 0x00000008,
+    0x00000044, 0x00000042, 0x00060159, 0x00000009, 0x00000045, 0x0000001c, 0x00000043, 0x00000044, 0x0004007c, 0x00000007, 0x00000046, 0x00000045,
+    0x000600a9, 0x00000007, 0x00000047, 0x0000003f, 0x00000046, 0x0000002d, 0x000200fe, 0x00000047, 0x00010038, 0x00050036, 0x00000007, 0x00000026,
+    0x00000000, 0x00000011, 0x00030037, 0x00000007, 0x00000048, 0x00030037, 0x00000007, 0x00000049, 0x00030037, 0x00000007, 0x0000004a, 0x00030037,
+    0x0000000c, 0x0000004b, 0x000200f8, 0x0000004c, 0x000500c7, 0x00000007, 0x0000004d, 0x0000004a, 0x00000017, 0x000500c2, 0x00000007, 0x0000004e,
+    0x0000004a, 0x00000016, 0x000500c7, 0x00000007, 0x0000004f, 0x0000004e, 0x00000017, 0x0004003d, 0x00000008, 0x00000050, 0x00000002, 0x0004007c,
+    0x00000007, 0x00000051, 0x00000050, 0x000500c7, 0x00000007, 0x00000052, 0x00000051, 0x00000017, 0x000500c7, 0x00000007, 0x00000053, 0x00000052,
+    0x0000004f, 0x000400c8, 0x00000007, 0x00000054, 0x0000004f, 0x000500c7, 0x00000007, 0x00000055, 0x0000004d, 0x00000054, 0x000500c5, 0x00000007,
+    0x00000056, 0x00000055, 0x00000053, 0x000500c7, 0x00000007, 0x00000057, 0x00000049, 0x00000054, 0x000500c5, 0x00000007, 0x00000058, 0x00000057,
+    0x00000053, 0x0004007c, 0x00000008, 0x00000059, 0x00000058, 0x0004007c, 0x00000008, 0x0000005a, 0x00000056, 0x000500b2, 0x0000000a, 0x0000005b,
+    0x00000059, 0x0000005a, 0x000600a9, 0x00000007, 0x0000005c, 0x0000005b, 0x00000019, 0x00000012, 0x0003003e, 0x0000004b, 0x0000005c, 0x000500c7,
+    0x00000007, 0x0000005d, 0x00000051, 0x00000018, 0x000500c5, 0x00000007, 0x0000005e, 0x0000005d, 0x00000058, 0x0004007c, 0x00000009, 0x0000005f,
+    0x00000048, 0x0004007c, 0x00000008, 0x00000060, 0x0000005e, 0x00060159, 0x00000009, 0x00000061, 0x0000001c, 0x0000005f, 0x00000060, 0x0004007c,
+    0x00000007, 0x00000062, 0x00000061, 0x000600a9, 0x00000007, 0x00000063, 0x0000005b, 0x00000062, 0x00000048, 0x000200fe, 0x00000063, 0x00010038};
+// PEANUTS end
 static int loc_of(const uint32_t *w, size_t n, uint32_t loc, uint32_t *var) {
     for (size_t i = 5; i < n && (w[i] >> 16); i += w[i] >> 16) if ((w[i] & 0xffff) == 71 && (w[i] >> 16) >= 4 && w[i + 2] == 30 && w[i + 3] == loc) { if (var) *var = w[i + 1]; return 1; }
     return 0;
@@ -562,6 +607,20 @@ int main(void) {
             CHECK(tv && samp && pointee == samp, "the array's variable is one sampler");
             CHECK(pool && rta, "a runtime array of the pool's images at set 1");
             CHECK(count_op(x, tout, 86) == 2, "an OpSampledImage per read");
+            {   // PEANUTS: NonUniform on the pool element's pointer, the loaded image and the sampled image (VUID-RuntimeSpirv-NonUniform-06274), each once
+                int need = 0, have = 0, twice = 0;
+                for (size_t i = 5; i < tout && (x[i] >> 16); i += x[i] >> 16) {
+                    uint32_t op = x[i] & 0xffff, id = 0;
+                    if (op == 86) id = x[i + 2];                                                           // OpSampledImage
+                    else if (op == 65 && x[i + 3] == pool) id = x[i + 2];                                  // OpAccessChain into the pool's array
+                    else if (op == 61) for (size_t k = 5; k < tout && (x[k] >> 16); k += x[k] >> 16) if ((x[k] & 0xffff) == 86 && x[k + 3] == x[i + 2]) id = x[i + 2];   // OpLoad of an image a read samples
+                    if (!id) continue;
+                    need++; int n = 0;
+                    for (size_t k = 5; k < tout && (x[k] >> 16); k += x[k] >> 16) n += (x[k] & 0xffff) == 71 && (x[k] >> 16) == 3 && x[k + 1] == id && x[k + 2] == 5300;
+                    have += n >= 1; twice += n > 1;
+                }
+                CHECK(need == 6 && have == need && !twice, "NonUniform on every pool pointer, image and sampled image: %d of %d (%d twice)", have, need, twice);
+            }
             int fs = 0, fe = 0; size_t fn = 0; uint32_t *y = vka_spv_pool_fb(x, tout, 1, 0, 2, 0, VKA_PFB_EARLY, 1, &fn, &fs, &fe, err, sizeof err);
             CHECK(y && fs == 2, "the pool reads take the feedback code: %d (%s)", fs, err);
             if (val) CHECK(validate(x, tout, "table through the pool"), "valid SPIR-V");
@@ -572,6 +631,22 @@ int main(void) {
         CHECK(!vka_spv_table_pool(tab_frag, tn, &none, 1, 1, 0, 0xfffff, &tout, &sites, err, sizeof err) && !err[0], "a module without the array is left alone, with no error");
         const vka_tabpool past = {2, 1, 65536};
         CHECK(!vka_spv_table_pool(tab_frag, tn, &past, 1, 1, 0, 0xfffff, &tout, &sites, err, sizeof err) && err[0], "a table past the end of its block is refused");
+    }   // PEANUTS end
+    {   // PEANUTS begin: vka_spv_quad_shfl: the three calls inside a quad become two quad swaps (horizontal, vertical) and a quad broadcast of lane 0, the call across quads stays
+        size_t qn = sizeof QSHFL_FRAG / 4, qo = 0; int sites = 0; err[0] = 0;
+        uint32_t *x = vka_spv_quad_shfl(QSHFL_FRAG, qn, &qo, &sites, err, sizeof err);
+        CHECK(x && sites == 3, "quad shuffles: %d calls made quad operations (%s)", sites, err);
+        if (x) {
+            CHECK(count_op(x, qo, 366) == 2 && count_op(x, qo, 365) == 1, "two OpGroupNonUniformQuadSwap and one OpGroupNonUniformQuadBroadcast");
+            CHECK(count_op(x, qo, 57) == 1, "the BFLY 4 call is left as it is");
+            uint32_t dirs[2] = {9, 9}; int nd = 0;
+            for (size_t i = 5; i < qo && (x[i] >> 16); i += x[i] >> 16)
+                if ((x[i] & 0xffff) == 366 && nd < 2) for (size_t j = 5; j < qo && (x[j] >> 16); j += x[j] >> 16) if ((x[j] & 0xffff) == 43 && x[j + 2] == x[i + 5]) dirs[nd++] = x[j + 3];
+            CHECK(nd == 2 && dirs[0] == 0 && dirs[1] == 1, "BFLY 1 is the horizontal swap, BFLY 2 the vertical (%u %u)", dirs[0], dirs[1]);
+            if (val) CHECK(validate(x, qo, "quad shuffles"), "valid SPIR-V");
+            free(x);
+        }
+        CHECK(!vka_spv_quad_shfl(tab_frag, sizeof tab_frag / 4, &qo, &sites, err, sizeof err) && !err[0] && !sites, "a module without shuffles is left alone, with no error");
     }   // PEANUTS end
     // DM_VK_PFB_SPV_DIR=<folder of .spv modules>: each one that reads the pool rewritten (vertex-pipeline stores allowed, early tests asked for) and validated
     const char *pd = getenv("DM_VK_PFB_SPV_DIR");

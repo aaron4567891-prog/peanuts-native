@@ -171,7 +171,7 @@ def fpsLimitMaxOf = { String game ->
 def fpsLockerOf = { String game ->
     // PEANUTS: reviewed typed rows include dynamic elapsed FPS and full-width state caps.
     (tsvRows(game, 'fpslocker') + tsvRows(game, 'fps_memory')).collect { c ->
-        if (c.size() != 6 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in ['zero_i32','target_f32','frame_ms_f32','frame_ms2_f32','vsync_u32','inverse_f32','frame_scaled_f32','target_scaled_f32','time_ratio_f32','flag_cap_u8','target_i32','zero_u16','time_step_pair_f32','constant_i32','elapsed_fps_f32','flag_cap_u32_gt','step_ticks_u32']) || !(c[3] ==~ /[@%]?0x[0-9a-f]+(\/0x[0-9a-f]+){0,4}/) || !(c[4] in ['1','2'])) // PEANUTS: integer fixed-step ticks and four-offset chains
+        if (c.size() != 6 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in ['zero_i32','target_f32','frame_ms_f32','frame_ms2_f32','vsync_u32','inverse_f32','frame_scaled_f32','target_scaled_f32','time_ratio_f32','flag_cap_u8','target_i32','zero_u16','time_step_pair_f32','constant_i32','elapsed_fps_f32','flag_cap_u32_gt','step_ticks_u32','target_offset_f32','frame_offset_ms_f32']) || !(c[3] ==~ /[@%]?0x[0-9a-f]+(\/0x[0-9a-f]+){0,4}/) || !(c[4] in ['1','2'])) // PEANUTS: integer fixed-step ticks, four-offset chains, rate offsets
             throw new GradleException("$game: invalid reviewed fpslocker row")
         c[1..5].join(',')
     }.join(';')
@@ -527,7 +527,7 @@ if (nxPackEngine == 'native') {
             include 'dm/tools/rewriter_equiv/*'   // earlier rewriter files of identical output: their pack keys still count (pack_android.py EQUIV, RewriteKey)
             nxGames.each { include "dm/games/$it/**" }   // the profile of each game the APK runs
             // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
-            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin'
+            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin'
             include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
             include 'dm/gfx/tools/*.py', 'dm/gfx/tools/*.lock', 'dm/gfx/tools/*.metal', 'dm/gfx/tools/*.tsv', 'dm/gfx/tools/dmsh_xlate/Program.cs', 'dm/gfx/tools/dmsh_xlate/*.csproj'
             // the other files DMSH_CHAIN hashes (dmsh_chain.py FILES): vk_android_build.py recomputes the version on the phone
@@ -619,22 +619,27 @@ if (nxGenericHost) {
         inputs.file(script)
         inputs.file(new File(repo, 'dm/games/game.py'))
         nxGames.each { inputs.file(new File(repo, "dm/games/$it/game.tsv")) }
+        inputs.files(nxGames.collectMany { g ->
+            ['shader_pairs.tsv', 'pso_pairs.tsv'].collect { new File(repo, "dm/games/$g/$it") }
+        }.findAll { it.isFile() })
+        if (!nxEmbedded) inputs.files(nxGames.collect { new File(repo, "dm/games/$it/vk_programs.bin") }.findAll { it.isFile() })
         // PEANUTS: a profile's prewarm seed is an input too (which games have one, and each one's bytes): without it a seed added or changed
         // after the first build left the task up to date and the .seed asset empty (found 2026-11-15: ten new seeds packaged as 0 bytes)
-        def seeds = nxGames.collect { new File(repo, "dm/games/$it/vk_prewarm.bin") }.findAll { it.isFile() }
+        def seeds = nxEmbedded ? [] : nxGames.collect { new File(repo, "dm/games/$it/vk_prewarm.bin") }.findAll { it.isFile() }
         inputs.property('seeds', seeds.collect { it.parentFile.name }.join(','))
         inputs.files(seeds)
+        inputs.property('embedded', nxEmbedded)
         // PEANUTS: release seeds captured on the device are private build inputs.
         def manifest = new File(repo, 'peanuts/prewarm-sha256.tsv')
         def seedDir = providers.environmentVariable('PN_PREWARM_SEEDS').getOrElse('')
-        if (nxEmbedded && (seedDir || !seeds.isEmpty())) {
-            throw new GradleException('Embedded distributions must not include captured Vulkan seeds. Unset PN_PREWARM_SEEDS and use a source tree without dm/games/*/vk_prewarm.bin.')
+        if (nxEmbedded && seedDir) {
+            throw new GradleException('Embedded distributions must not include captured Vulkan seeds. Unset PN_PREWARM_SEEDS.')
         }
         def expectedSeeds = manifest.readLines('UTF-8').collectEntries { line ->
             def fields = line.split('\t')
             [(fields[0]): fields[1]]
         }
-        def releaseSeeds = nxGames.findAll { expectedSeeds.containsKey(it) }.collectEntries { title ->
+        def releaseSeeds = nxEmbedded ? [:] : nxGames.findAll { expectedSeeds.containsKey(it) }.collectEntries { title ->
             def seed = seedDir ? new File(seedDir, "${title}.seed") : new File(repo, "dm/games/$title/vk_prewarm.bin")
             [(title): seed]
         }
@@ -659,7 +664,9 @@ if (nxGenericHost) {
                 // PEANUTS: check the actual bytes written, including on a same-version rebuild.
                 def output = new File(o, "${g}.seed")
                 def seed = releaseSeeds[g]
-                if (seed?.isFile()) {
+                if (nxEmbedded) {
+                    output.bytes = new byte[0]
+                } else if (seed?.isFile()) {
                     def bytes = seed.bytes
                     def digest = java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString()
                     if (digest != expectedSeeds[g]) throw new GradleException("Prewarm seed for $g has SHA-256 $digest, expected ${expectedSeeds[g]}")
@@ -668,6 +675,25 @@ if (nxGenericHost) {
                     throw new GradleException("Missing release prewarm seed for $g. Set PN_PREWARM_SEEDS to the folder containing ${g}.seed")
                 } else {
                     run(['seed', g, output.path])
+                }
+                // Static profile pairs warm the pipeline parts without using any recorded device cache.
+                def seenPairs = new HashSet<String>()
+                def pairBytes = new ByteArrayOutputStream()
+                ['shader_pairs.tsv', 'pso_pairs.tsv'].each { table ->
+                    def file = new File(repo, "dm/games/$g/$table")
+                    if (file.isFile()) file.eachLine { line ->
+                        def fields = line.trim().split(/\s+/)
+                        if (fields.length >= 2 && fields[0] ==~ /[0-9a-fA-F]{16}/ && fields[1] ==~ /[0-9a-fA-F]{16}/) {
+                            def pair = (fields[0] + fields[1]).toLowerCase(Locale.ROOT)
+                            if (seenPairs.add(pair)) pairBytes.write(pair.decodeHex())
+                        }
+                    }
+                }
+                new File(o, "${g}.pairs").bytes = pairBytes.toByteArray()
+                def programs = new File(repo, "dm/games/$g/vk_programs.bin")
+                if (!nxEmbedded && programs.isFile()) {
+                    if (programs.length() % 64 != 0) throw new GradleException("$programs is not a list of 64-byte records")
+                    new File(o, "${g}.programs").bytes = programs.bytes
                 }
             }
         }

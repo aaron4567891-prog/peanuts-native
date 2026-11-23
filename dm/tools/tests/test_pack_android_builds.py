@@ -153,6 +153,18 @@ class SplitAbsent(unittest.TestCase):
         g2, _ = self.union('v100 v2000')   # v200 is not v2000
         self.assertEqual(pa.other_version_keys(g2, 100), set())
 
+    def test_sky_requires_the_exact_selected_build_keys(self):
+        g = pa.game.load('01002C9022770000')
+        all_keys = pa.map_keys(g.dir / 'shader_map.tsv')
+        self.assertEqual(len(all_keys), 6611)
+        for version, required in ((196608, 6600), (393216, 6602), (458752, 6602)):
+            with self.subTest(version=version):
+                self.assertEqual(len(all_keys - pa.may_lack(g, version)), required)
+        may_lack = pa.may_lack(g, 393216)
+        self.assertTrue({'d73bbf5447ad0a87', '49debe757bdabeff'} <= may_lack)
+        self.assertFalse({'69e046bcfd7a826b', 'ba4980cf236273e4'} & may_lack)
+        self.assertEqual(pa.may_lack(g, 0), set())
+
     def test_mario_kart_8_deluxe_is_two_versions(self):   # the profile as it is: 135 of 29,785 rows are 4.0.1's own
         g = pa.game.load('0100152000022000')
         self.assertEqual(pa.shader_versions(g), ['v1441792', 'v1507328'])

@@ -25,7 +25,7 @@ static uint64_t ubo_word(const vka_bstate *s, int st, int reg, unsigned off, uns
 }
 int vka_texu_elem = 1;
 // Element k's byte offset past an array's base: a uniform buffer's array of 64-bit NVN handles that the shader indexes (BindlessToArray: the host fills element k from base + 8k)
-static unsigned ubo_elem(const dmsh_vk_bind *b, unsigned k) { return b->count > 1 && vka_texu_elem ? 8u * k : 0; }
+static unsigned ubo_elem(const dmsh_vk_bind *b, unsigned k) { return b->count > 1 && vka_texu_elem ? (b->step ? b->step : 8u) * k : 0; }
 static int ubo_tex_id(const vka_bstate *s, uint32_t h) { int t = (int)(h & 0xfffff); return t ? t + s->tex_base : 0; }
 static int ubo_samp_id(const vka_bstate *s, uint32_t h) { int x = (int)(h >> 20); return x ? x + s->samp_base : 0; }
 
@@ -135,7 +135,7 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
 
 // PEANUTS begin: a table of handles read through the pool keeps its place in its sampler's record (vka_bind.h)
 void vka_tabpool_record(dmsh_vk_bind *x) {
-    x->reserved = (uint16_t)(x->reg + 1); x->bytes = (uint32_t)x->off | (uint32_t)x->count << 16;
+    x->step = (uint16_t)(x->reg + 1); x->bytes = (uint32_t)x->off | (uint32_t)x->count << 16;
     x->kind = x->skind; x->reg = x->sreg; x->off = x->soff == 0xFFFF ? 0 : x->soff; x->skind = 0; x->count = 1;
     x->desc = 0 /* VK_DESCRIPTOR_TYPE_SAMPLER */; x->flags |= VKA_BF_TABPOOL;
 }
@@ -144,12 +144,12 @@ int vka_tabpool_ids(const vka_bstate *s, int st, const dmsh_vk_entry *e, const d
     if (st < 0 || st >= VKA_NSTAGE) return 0;
     for (unsigned i = 0; i < e->bind_count; i++) {
         const dmsh_vk_bind *b = &bs[i]; unsigned j = 0;
-        if (!(b->flags & VKA_BF_TABPOOL) || !b->reserved) continue;
-        while (j < i && !((bs[j].flags & VKA_BF_TABPOOL) && bs[j].reserved == b->reserved && (bs[j].bytes & 0xffff) == (b->bytes & 0xffff))) j++;
+        if (!(b->flags & VKA_BF_TABPOOL) || !b->step) continue;
+        while (j < i && !((bs[j].flags & VKA_BF_TABPOOL) && bs[j].step == b->step && (bs[j].bytes & 0xffff) == (b->bytes & 0xffff))) j++;
         if (j < i) continue;   // (its table was read for an earlier record)
         if (!n && dim) *dim = b->dim;
         for (unsigned k = 0, cnt = b->bytes >> 16; k < cnt && n < max; k++) {
-            int tid = ubo_tex_id(s, (uint32_t)ubo_word(s, st, b->reserved - 1, (b->bytes & 0xffff) + 8u * k, 4, rd, ctx));
+            int tid = ubo_tex_id(s, (uint32_t)ubo_word(s, st, b->step - 1, (b->bytes & 0xffff) + 8u * k, 4, rd, ctx));
             if (tid) ids[n++] = tid;
         }
     }

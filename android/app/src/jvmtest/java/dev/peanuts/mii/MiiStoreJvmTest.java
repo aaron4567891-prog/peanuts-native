@@ -28,6 +28,7 @@ public final class MiiStoreJvmTest {
         m.set("hair_type", 500); m.set("eyebrow_y", 0); m.set("favorite_color", -3);
         check(m.get("hair_type") == 131 && m.get("eyebrow_y") == 3 && m.get("favorite_color") == 0, "values clamp to the console's ranges");
         check(MiiStore.cleanName("  ").equals("Mii") && MiiStore.cleanName("ABCDEFGHIJKL").length() == 10, "names: never empty, at most 10");
+        check(MiiStore.copyName("ABCDEFG\uD83D\uDE00XY").equals("ABCDEFG 2"), "copy suffix never splits a surrogate pair");
         Random r = new Random(1);
         for (int i = 0; i < 200; i++) {
             byte[] c = MiiStore.charInfo(MiiStore.random("R", r));
