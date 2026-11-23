@@ -17,6 +17,30 @@ nvdrv), or the change is an emulator setting, a tool, a build fix or a release.
 
 **Verified** means: read in the code, and the unit test named run on a PC. **No ported fix has run on a phone yet.** The device checks are at the end.
 
+## Peanuts 0.1.7 upstream sync
+
+The Duet distribution starts at `c678fd265217` and integrates igawa6 `main` at
+`719d4f7b`. It retains the private raw pool-local texture/sampler handles, sparse
+registry, fp16-subnormal correction, texel-buffer reuse, and Hogwarts's local-memory
+bindless-handle fix. Upstream adds record-strided bindings, pipeline preparation and
+concurrent compute warming, and Vulkan fixes for bounded draws and image lifetimes.
+
+Vulkan ABI `3d4e8bb1e1e8` puts a stride in the former reserved field; the replay still
+accepts `cb5a89b39291`, where zero uses the previous eight-byte stride. Duet keeps
+its exact build and shader-coverage checks, shared saves and driver inheritance.
+Its embedded assets exclude captured pipeline seeds; standalone Peanuts can use them.
+
+Sky 1st Chapter keeps 1.0.4 and 1.0.8 and adds 1.0.7. Each build has its own required
+shader keys. Hogwarts 1.0.5 remains the Android build; base code stays registered,
+but does not have the update's supported shader inputs.
+
+The Hogwarts 1.0.5 reference was rebuilt for `6874df3070a8` with the combined
+translator: 65,045 of 65,047 shader keys and all 83,431 emitted SPIR-V modules
+passed Vulkan 1.3 validation. The two omissions are unchanged. The delta from
+Duet's previous `b1683fc3bd6d` reference translates 13,469 entries.
+Daybreak II's tessellation proof still applies only to the recorded shader chain;
+its annotations were not retagged. No handheld gameplay was measured for this sync.
+
 ## Summary
 
 | | Rows |

@@ -389,13 +389,16 @@ def other_versions(g, ver):
 
 
 def other_version_keys(g, ver):
-    """The keys of the profile's shader_map.tsv whose source is tagged with a listed version other than the dump's: shaders only those versions have"""
+    """The keys of the profile's shader_map.tsv that belong only to other listed versions."""
     others, keys, f = other_versions(g, ver), set(), g.dir / 'shader_map.tsv'
     if not others or not f.is_file(): return keys
+    membership = game.shader_key_membership(g, f'v{ver}')
     tagged = lambda s: any(s.startswith(f'/{v}/') or (i := s.find(f'@{v}')) >= 0 and not s[i + len(v) + 1:i + len(v) + 2].isdigit() for v in others)
     with open(f, encoding='utf-8') as h:
         for c in (l.rstrip('\n').split('\t') for l in h):
-            if len(c) > 4 and c[0].endswith('.bin') and tagged(c[4]): keys.add(c[3])
+            if len(c) <= 4 or not c[0].endswith('.bin'): continue
+            belongs = membership.get(c[3])
+            if belongs is False or (belongs is None and tagged(c[4])): keys.add(c[3])
     return keys
 
 
@@ -543,10 +546,21 @@ class ProgressTee:
 def run_in_process(script, args, env, log, progress=None):
     """script run as `python3 script args` would run it, in this process: its sys.argv, env added to os.environ, stdout and stderr to the file log;
     everything put back after it (the modules it imported from outside the standard library are dropped, so the next run starts afresh). → its exit code.
-    progress: (base, width) to pass the tool's progress lines on to this script's output (ProgressTee)"""
+    progress: (base, width) to pass the tool's progress lines on to this script's output (ProgressTee)
+    PEANUTS: the tool sees DM_IN_PROCESS=1. One that would run itself again with more variables (patch_nso.py's DM_PATCH_FRONT, an os.execve the app's process does not allow)
+    ends with sys.exit({'rerun_env': {...}}) instead; it is run again with them, after the first run is undone (its memory freed), its output appended to the same log"""
+    extra = {}
+    for attempt in range(3):
+        code, rerun = _run_in_process_once(script, args, {**env, **extra, 'DM_IN_PROCESS': '1'}, log, progress, 'a' if attempt else 'w')
+        if not rerun or rerun.items() <= extra.items(): return code if not rerun else 1
+        extra.update(rerun)
+    return 1
+
+
+def _run_in_process_once(script, args, env, log, progress, mode):   # PEANUTS: run_in_process's single run → (exit code, the rerun variables the tool asked for or None)
     saved = (sys.argv, list(sys.path), dict(os.environ), set(sys.modules), sys.stdout, sys.stderr, os.getcwd())
-    code = 0
-    with open(log, 'w', buffering=1, encoding='utf-8', errors='backslashreplace') as f:
+    code, rerun = 0, None
+    with open(log, mode, buffering=1, encoding='utf-8', errors='backslashreplace') as f:
         sys.stdout = sys.stderr = ProgressTee(f, saved[4], *progress) if progress else f
         try:
             os.environ.update(env); sys.argv = [str(script)] + [str(a) for a in args]; sys.path.insert(0, str(Path(script).parent))
@@ -554,6 +568,8 @@ def run_in_process(script, args, env, log, progress=None):
         except SystemExit as e:
             if e.code is None: code = 0
             elif isinstance(e.code, int): code = e.code
+            elif isinstance(e.code, dict) and isinstance(e.code.get('rerun_env'), dict):   # PEANUTS: the rerun the tool asks for
+                rerun = {str(k): str(v) for k, v in e.code['rerun_env'].items()}
             else: print(e.code, file=f); code = 1
         except BaseException:
             import traceback; traceback.print_exc(); code = 1
@@ -564,7 +580,7 @@ def run_in_process(script, args, env, log, progress=None):
             std = os.path.realpath(sys.base_prefix) + os.sep
             for m in set(sys.modules) - mods:
                 if not os.path.realpath(getattr(sys.modules.get(m), '__file__', None) or '').startswith(std): sys.modules.pop(m, None)
-    return code
+    return code, rerun   # PEANUTS
 
 
 def staging(out, m):   # where a module is rewritten before it goes into the pack (inside it: same file system, so the swap is renames)

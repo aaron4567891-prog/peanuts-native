@@ -59,8 +59,12 @@ class Jvm(unittest.TestCase):
         cls.t = Path(cls.td.name).resolve()
         (cls.t / 'BuildConfig.java').write_text(test_nup.Launcher.STUB)
         mods = ('Nup', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Verdict', 'GameList', 'Frontend')
-        subprocess.run(['javac', '-Xlint:all', '-Xlint:-deprecation', '-d', str(cls.t / 'classes')] + [str(SRC / f'{c}.java') for c in mods] + [str(TEST), str(cls.t / 'BuildConfig.java')],
-                       check=True, capture_output=True, text=True)
+        sources = [SRC / f'{c}.java' for c in mods]
+        sources += [SRC.parent.parent / 'peanuts/build/RuntimeShaderMap.java', TEST, cls.t / 'BuildConfig.java']
+        r = subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Xlint:-deprecation', '-d', str(cls.t / 'classes'), *map(str, sources)],
+                           capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(f'PackCheck JVM fixture did not compile:\n{r.stderr}')
 
     @classmethod
     def tearDownClass(cls): cls.td.cleanup()
