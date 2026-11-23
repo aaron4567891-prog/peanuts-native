@@ -436,6 +436,7 @@ public final class PackService extends Service {
                     ? new File(j.control().workerFile().getParentFile(), "shader-capture") : null;
             if (captureWork != null) CompiledFiles.plain(captureWork);
             ranNow.clear();
+            if (j.embedded() && !j.keptLibrary().isEmpty() && j.keptLibraryFile() == null) copyKeptLibrary(j);
             dropMissing(j, "before it goes on");
             j.state("running", null, null);
             save(j, true);
@@ -751,18 +752,11 @@ public final class PackService extends Service {
                         "--made-by", "app " + BuildConfig.VERSION_NAME};   // the pack's own marker: the launcher updates its code by itself when only the tools change (Ondevice.ownPack)
                 // A kept older library (EmbeddedGame.newJob: the code was stale, the shaders still play): pack_android.py places only this version's library, so the
                 // older one is copied into the new pack as it is and the code is packed alone. The game plays it with the "shader update is optional" notice.
-                File kept = Outputs.libraryComplete(j.shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN) ? null : Pack.playableLibrary(j.shaderCache().getParentFile(), j.titleId());
-                if (kept != null) {
-                    File into = new File(new File(pack, "shaders"), kept.getParentFile().getName());
-                    into.mkdirs();
-                    File[] files = kept.getParentFile().listFiles(File::isFile);
-                    for (File f : files == null ? new File[0] : files) {
-                        File to = new File(into, f.getName());
-                        if (!to.isFile() || to.length() != f.length()) Files.copy(f.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    }
-                    stepLog(j, "keeping the prepared shader library " + kept.getParentFile().getName() + " (it still plays with this version); packing the code alone");
+                if (j.keptLibraryFile() != null && !Outputs.libraryComplete(j.shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN)) {
+                    stepLog(j, "keeping the prepared shader library " + j.keptLibrary() + " (it still plays with this version); packing the code alone");
+                    String cache = j.shaderCache().getPath();
                     argv[5] = "--no-shaders";
-                    argv = java.util.Arrays.stream(argv).filter(x -> !x.equals(j.shaderCache().getPath())).toArray(String[]::new);
+                    argv = java.util.Arrays.stream(argv).filter(x -> !x.equals(cache)).toArray(String[]::new);
                 }
                 // PEANUTS begin: a build with code mods packs with the same extra argv as its rewrite step (Job.modArgs): pack.tsv's modules row is then the
                 // variant's (the host loads the modules that row names, main.c pack_modules), where it listed the game's own and the added module of
@@ -929,6 +923,27 @@ public final class PackService extends Service {
     private final java.util.Set<String> ranNow = new java.util.HashSet<>();
 
     /** Job.dropMissing with a line in the step's log for each step that runs again; → those steps */
+    /** keepLibrary: the published pack's library folder copied into this generation's pack (a partial copy is replaced; the published pack is only read) */
+    private void copyKeptLibrary(Job j) throws IOException {
+        File from = new File(EmbeddedGame.target(this, j.titleId()), "shaders/" + j.keptLibrary());
+        File into = new File(j.pack(), "shaders/" + j.keptLibrary());
+        File[] files = from.listFiles(File::isFile);
+        if (files == null || !new File(from, "dmsh_vk.lib").isFile()) {   // the published pack changed since Prepare began: make this version's library instead
+            stepLog(j, "the prepared shader library " + j.keptLibrary() + " is gone from the published pack: translating the shaders");
+            j.stepState("split", "pending");
+            j.stepState("shaders", "pending");
+            return;
+        }
+        into.mkdirs();
+        java.util.Arrays.sort(files, java.util.Comparator.comparing((File f) -> f.getName().equals("dmsh_vk.lib")));   // the library last: keptLibraryFile marks a complete copy
+        for (File f : files) {
+            File to = new File(into, f.getName()), tmp = new File(into, f.getName() + ".copy");
+            Files.copy(f.toPath(), tmp.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.move(tmp.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        stepLog(j, "kept the prepared shader library " + j.keptLibrary() + " (" + files.length + " files copied into the new pack)");
+    }
+
     private List<String> dropMissing(Job j, String when) {
         File cache = j.shaderCache();   // before the check: a library the pack held that went is no longer the job's
         List<String> gone = j.dropMissing();

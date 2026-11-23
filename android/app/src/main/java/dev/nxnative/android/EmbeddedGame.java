@@ -832,7 +832,17 @@ public final class EmbeddedGame {
             if (remembered != null && retireUnsupportedJob(c, remembered)) remembered = null;
             if (remembered != null) {
                 Job old = force ? ownedJob(c, remembered, false) : controlJob(c, remembered);
-                if (!force && remembered.isFile()) old = openJob(c, remembered);
+                if (!force && remembered.isFile()) {
+                    try { old = openJob(c, remembered); }
+                    catch (IOException e) {
+                        if (!old.adoptedCache()) throw e;
+                        // a generation that recorded an outside shader cache can never run (validateEmbeddedCaches): superseded by a new one
+                        try (PrepareControl.IdleLease lease = old.control().tryIdle()) {
+                            if (lease == null) throw new IOException("The previous compiler generation is still running.");
+                            old.control().cancel();
+                        }
+                    }
+                }
                 JSONObject info = old.embeddedInfo();
                 boolean same = original.equals(info.optString("original_path")) && title.equals(old.titleId()) && version == old.version() && key.equals(info.optString("content_key"));
                 if (!force && same && !cancelled(old) && !old.control().publicationStarted() && (!"done".equals(old.state()) || alive(old))) return old;
@@ -871,8 +881,9 @@ public final class EmbeddedGame {
             j.embeddedInfo(info);
             // An app update that only made the code stale: the published pack's library still plays (an older ABI-compatible version included), so the job
             // rewrites the code and keeps it instead of translating every shader again. A forced compilation makes this version's library.
-            if (!force && keptLibrary(c, title, version) != null) {
-                try { j.reuseShaders(new File(target(c, title), "shaders")); } catch (JSONException e) { throw new IOException(e); }
+            File kept = force ? null : keptLibrary(c, title, version);
+            if (kept != null) {
+                try { j.keepLibrary(kept.getParentFile().getName()); } catch (JSONException e) { throw new IOException(e); }
             }
             j.save();
             PrepareControl control = control(c, j.file);
