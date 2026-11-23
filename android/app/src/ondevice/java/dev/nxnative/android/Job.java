@@ -204,6 +204,26 @@ final class Job {
         return s.isEmpty() ? new File(dir(), "lib") : new File(s);
     }
 
+    /** An embedded job that keeps the published pack's library (EmbeddedGame.newJob): its v-&lt;V&gt; folder name; split and shaders are done, the worker copies
+     *  that library into this generation's own pack before the steps (PackService.work), so no cache outside the generation is ever referenced */
+    synchronized void keepLibrary(String version) throws JSONException {
+        o.put("kept_library", version);
+        stepState("split", "done");
+        stepState("shaders", "done");
+    }
+
+    synchronized String keptLibrary() { return o.optString("kept_library", ""); }
+
+    /** Whether the job recorded a shader cache outside its generation (never valid for an embedded job, validateEmbeddedCaches) */
+    synchronized boolean adoptedCache() { return !o.optString("shader_cache", "").isEmpty(); }
+
+    /** The kept library inside this job's pack, null when the job keeps none or it is not there (yet) */
+    synchronized File keptLibraryFile() {
+        String v = keptLibrary();
+        File f = v.matches("v-[0-9a-f]{12}") ? new File(pack(), "shaders/" + v + "/dmsh_vk.lib") : null;
+        return f != null && f.isFile() ? f : null;
+    }
+
     /** Embedded caches are derived from the checked generation, never adopted from persisted standalone metadata. */
     synchronized void validateEmbeddedCaches() throws IOException {
         if (embedded() && !o.optString("shader_cache", "").isEmpty())
@@ -507,7 +527,8 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);
+        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN)
+                || keptLibraryFile() != null;   // the published pack's library, copied into this generation (keepLibrary)
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
