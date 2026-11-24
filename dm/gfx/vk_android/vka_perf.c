@@ -168,13 +168,19 @@ void vka_perf_frame(double period_s) {
 #include "vka_pace.h"
 void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns); uint64_t vka_worker_sub_cpu(void); void mtl_stats(uint64_t *passes, uint64_t *draws);
 const char *vka_floor_state(int *pct, int *res); void vka_present_rates(int *fps, double *hz);
+static void *th_mgr; static int (*th_st)(void *); static float (*th_hr)(void *, int);   // PEANUTS: the thermal manager, looked up once (th_status)
+static void th_look(void) { void *h = dlopen("libandroid.so", RTLD_NOW); void *(*acq)(void) = h ? (void *(*)(void))dlsym(h, "AThermal_acquireManager") : NULL;
+    if (acq) { th_mgr = acq(); th_st = (int (*)(void *))dlsym(h, "AThermal_getCurrentThermalStatus"); th_hr = (float (*)(void *, int))dlsym(h, "AThermal_getThermalHeadroom"); } }
+static int th_status(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, th_look); return th_mgr && th_st ? th_st(th_mgr) : -1; }   // PEANUTS: once, from any thread
 static int pace_thermal(float *headroom) {   // the thermal status (-1: not available) and the headroom (NaN when the platform has none)
-    static int looked; static void *mgr; static int (*st)(void *); static float (*hr)(void *, int);
-    if (!looked) { looked = 1; void *h = dlopen("libandroid.so", RTLD_NOW); void *(*acq)(void) = h ? (void *(*)(void))dlsym(h, "AThermal_acquireManager") : NULL;
-                   if (acq) { mgr = acq(); st = (int (*)(void *))dlsym(h, "AThermal_getCurrentThermalStatus"); hr = (float (*)(void *, int))dlsym(h, "AThermal_getThermalHeadroom"); } }
-    *headroom = mgr && hr ? hr(mgr, 0) : __builtin_nanf("");
-    return mgr && st ? st(mgr) : -1;
+    int s = th_status();
+    *headroom = th_mgr && th_hr ? th_hr(th_mgr, 0) : __builtin_nanf("");
+    return s;
 }
+// PEANUTS: the thermal state on iOS's scale (0 nominal, 1 fair, 2 serious, 3 critical) for hle_nvn.c's thermal cap (30 fps while serious or worse) and its probes' gates,
+// which read -1 (none) on Android before: light and moderate are fair, severe serious, critical and above critical. A Galaxy S24 Ultra at severe (skin 45 C) had its GPU
+// capped at 231 of 1,000 MHz (kgsl max_gpuclk) while Hogwarts Legacy ran uncapped at 24-37 fps (2026-11-24)
+int dm_thermal_now(void) { int s = th_status(); return s < 0 ? -1 : s >= 4 ? 3 : s == 3 ? 2 : s >= 1 ? 1 : 0; }
 static void pace_cpu(char *b, size_t n) {   // "now/cap" MHz of each cpufreq policy
     size_t o = 0; b[0] = 0;
     for (int k = 0; k < 16 && o < n; k++) {

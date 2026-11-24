@@ -326,8 +326,13 @@ void vka_pso_save(int force) {
     if (!g_pc) return;
     uint64_t t = now_ns();
     if (force != 1) {
-        if (__atomic_load_n(&g_made, __ATOMIC_RELAXED) == g_saved_at && !atomic_load(&g_pcl_due)) return;   // PEANUTS: g_pcl_due (the shader parts' cache has something to save)
-        int s = force == 2 ? VKA_ENV("DM_VK_PCACHE_SAVE_SLOW_S", 3) : VKA_ENV("DM_VK_PCACHE_SAVE_S", 20); if (s < 1) s = 1;
+        uint64_t made = __atomic_load_n(&g_made, __ATOMIC_RELAXED);
+        if (made == g_saved_at && !atomic_load(&g_pcl_due)) return;   // PEANUTS: g_pcl_due (the shader parts' cache has something to save)
+        // PEANUTS: fewer than PC_SAVE_FEW pipelines since the last save wait PC_SAVE_FEW_S, not DM_VK_PCACHE_SAVE_S. A save copies and writes the whole cache: Hogwarts Legacy's
+        // is 72 MB, and on a Galaxy S24 Ultra short of memory each save of 2 or 3 new pipelines took 4.5 s and stopped the game for 2.8 s while the player walked through
+        // Hogsmeade (2026-11-24). Those few are still kept: the save at suspend (Home, another app) and at the end of the run is forced, and a slow one is saved within seconds
+        enum { PC_SAVE_FEW = 32, PC_SAVE_FEW_S = 600 };
+        int s = force == 2 ? VKA_ENV("DM_VK_PCACHE_SAVE_SLOW_S", 3) : made - g_saved_at < PC_SAVE_FEW ? PC_SAVE_FEW_S : VKA_ENV("DM_VK_PCACHE_SAVE_S", 20); if (s < 1) s = 1;
         if (t - g_save_ns < (uint64_t)s * 1000000000ull) return;
         g_save_ns = t;
         if (g_sv_up) { pthread_mutex_lock(&g_sv_mu); g_sv_want = 1; pthread_cond_signal(&g_sv_cv); pthread_mutex_unlock(&g_sv_mu); return; }

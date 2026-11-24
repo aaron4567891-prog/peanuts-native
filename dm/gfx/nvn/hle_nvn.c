@@ -2212,6 +2212,7 @@ static int thermal_capped(void) {
     pthread_mutex_unlock(&mu);
     return result;
 }
+int dm_thermal_capped(void) { return thermal_capped(); }   // PEANUTS: hle_fpslock.c limit_raw: a frame limit above 30 holds 30 while capped (FPSLocker rows: Hogwarts Legacy)
 __attribute__((weak)) int dm_fps_limit_step(void) { return 0; }   // hle_fpslock.c; graphics unit tests have no host
 static int fps_step_cap(void) {
     // PEANUTS: Elapsed-time hooks pace independently of whole steps.

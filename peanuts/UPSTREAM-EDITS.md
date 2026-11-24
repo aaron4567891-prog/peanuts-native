@@ -2225,3 +2225,23 @@ Tears of the Kingdom's Depths caves drew chunks with another chunk's vertices fo
 | `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | `<!-- PEANUTS -->` |
 
 Tests: the `t_android_*` suite; on the AYN Thor (Turnip v26.2.0-R5), the owner's Depths cave save: per-frame cave draw count changes 906 → 11 in about 1,300 frames. Upstream candidate: yes (the replay code is upstream's).
+
+### Hogwarts Legacy on phones: Game owned again, the game hold in the embedded build, the thermal cap on Android, fewer pipeline cache saves, Handheld at 12 GB or less (2026-11-24)
+
+Hogsmeade on a Galaxy S24 Ultra (Adreno 750, Turnip Gen8 V39, 11 GB) did not hold 30 fps and froze for seconds. The launcher had stopped starting the game Game owned once `optInPresentRate` asked for `fps_limit_max` above 60: it passed the main screen's cap of 60 and FPSLocker interval 1 with no limit, so the game ran uncapped (24-37 fps) until the phone reached a severe thermal status with the GPU held at 231 of 1,000 MHz. The thermal cap read no thermal state on Android, and did not reach a frame limit held by FPSLocker rows. Each pipeline cache save of 2 or 3 new pipelines copied and wrote the whole 72 MB cache and stopped the game for 2.8 s. Docked, the low-memory killer's bursts froze it for 1.2-3 s.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100F7E00C70E000/game.tsv` | 1 | `fps_owned_default 1` | `# PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/Prefs.java` | 1 | `limited` counts `ownedByDefault` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_perf.c` | 1 | the thermal manager looked up once from any thread (`th_status`); `dm_thermal_now` on iOS's scale (severe = serious) | `PEANUTS` |
+| `dm/gfx/nvn/hle_nvn.c` | 1 | `dm_thermal_capped` for the host | `PEANUTS` |
+| `dm/host/hle_fpslock.c` | 1 | `limit_raw`: a limit above 30 holds 30 while the thermal cap holds; weak `dm_thermal_capped` for the host tests | `PEANUTS` |
+| `dm/gfx/vk_android/vka_pso.c` | 1 | `vka_pso_save`: fewer than 32 new pipelines since the last save wait 600 s (the saves at suspend and at the end stay forced) | `PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/ScreenMode.java` | 3 | `PREFER_HANDHELD_LOW_RAM`, `ownMode` (Hogwarts Legacy on a device of 12 GB or less) | Peanuts' own file |
+| `docs/env_switches.tsv` | 2 | `DM_THERMAL_CAP` on Android, `DM_VK_PCACHE_SAVE_S`'s few-pipelines wait | `[PEANUTS]` in the text |
+| `dm/games/0100F7E00C70E000/README.md` | 1 | the fix and the Handheld default under Frame rate | `<!-- PEANUTS -->` |
+| `android/app/src/embedded/AndroidManifest.xml` | 1 | the game hold (`dev.peanuts.GameHold`) declared in `:peanuts_game`, and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | XML comment |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 2 | the embedded build starts and stops the game hold (no companion there): the game stays a foreground service's process while another app is in front; the low-memory killer took the 3.9 GB game seconds after a switch to a chat app | `PEANUTS` |
+
+Tests: on the Galaxy S24 Ultra, Hogsmeade, the same scripted minute of walking: before, interval 1, 16-37 fps, two 2.8 s freezes at pipeline cache saves of 4.5 s; Game owned, docked, interval 2 at 30 fps with four 1.2-3 s freezes at low-memory-killer bursts; Game owned, handheld, two minutes at 30.0 fps, interval 2 100 %, no frame over 135 ms, thermal status 1-2. The S24's NDK build compiles; the host tests that need `mmap` were not run (Windows host). Upstream candidate: yes (the thermal state, the limit and the cache saves are upstream's code).
