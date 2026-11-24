@@ -450,7 +450,9 @@ public final class EmbeddedGame {
         PackZip.checkDurability(storage);
         boolean hogwarts = "0100F7E00C70E000".equals(titleId);
         long snapshot = Math.max(0, inputBytes);
-        long additional = hogwarts ? (long) Math.ceil(26.2 * 1073741824.0) : dev.peanuts.build.SpaceEstimate.packBytes(snapshot);
+        // PEANUTS: Batman: Arkham Knight left 0.45 GB of packs and temp files after Prepare on a Galaxy S24 Ultra (2026-11-24); the generic 1.3x the input (37.8 GB) kept a 28.7 GB game off a 47 GB card. 3 GB leaves room for its working files
+        boolean batman = "0100ACD0163D0000".equals(titleId);
+        long additional = hogwarts ? (long) Math.ceil(26.2 * 1073741824.0) : batman ? 3L << 30 : dev.peanuts.build.SpaceEstimate.packBytes(snapshot);
         long required = additional < 0 || snapshot > Long.MAX_VALUE - additional ? Long.MAX_VALUE : snapshot + additional;
         long toolBytes = toolBytes(context), internalNeed = internalToolNeed(context, toolBytes);
         long internalFree = dev.peanuts.build.SpaceEstimate.freeBytes(context.getFilesDir());
@@ -466,6 +468,7 @@ public final class EmbeddedGame {
                 hogwarts ? "about 4 hours 10 minutes for a fresh compile on Odin 2; other devices vary" :
                 p == null ? "time unknown for this profile" : ShaderLibs.jobMinutesText(p.shaderTotal);
         String compiler = hogwarts ? "about 26.2 GB additional compiler storage in an earlier measurement" :
+                batman ? "about 3 GB additional compiler storage (0.45 GB measured after Prepare, plus working files)" :
                 "roughly " + dev.peanuts.build.SpaceEstimate.words(additional) + " additional compiler storage (uncalibrated estimate)";
         String text = "Prepare: " + time + ". Keep the device charged; heat can extend this.\n"
                 + "Retained input snapshot: about " + dev.peanuts.build.SpaceEstimate.words(snapshot)
