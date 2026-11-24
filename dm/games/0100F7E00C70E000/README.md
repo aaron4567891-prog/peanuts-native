@@ -49,6 +49,12 @@ The display versions are the control data's. The base game's RomFS (7 GB) lacks 
 | `sys_resource 0x1000000` | `game.tsv` | the NPDM declares 16 MB of system resource |
 | `pad_layout full` | `game.tsv` | a 3D game with a free camera on the right stick |
 
+## Frame rate <!-- PEANUTS -->
+
+- Game owned by default (`fps_owned_default 1`; the frame limit list counts it, `Prefs.limited`): its own 30 fps (interval 2). Without it the launcher passed the main screen's cap of 60 and the game ran uncapped at 24-37 fps on a Galaxy S24 Ultra (Adreno 750, Turnip Gen8 V39), which heated it to a severe thermal status with the GPU held at 231 of 1,000 MHz (kgsl `max_gpuclk`); Game owned holds 30.0 fps in Hogsmeade. <!-- PEANUTS -->
+- The thermal cap (`thermal_cap 1`, opt-in on Android): while Android reports a severe thermal status or worse, a frame limit above 30 holds 30, and the chosen limit comes back after 30 s at moderate or below. The in-game panel says so while it holds; Game owned is the game's own 30 and is not changed. `DM_THERMAL_CAP=0` in the game's env lines turns it off. <!-- PEANUTS -->
+- Phones of 12 GB or less start Handheld (`ScreenMode` `PREFER_HANDHELD_LOW_RAM`; a device with a built-in gamepad, such as a 12 GB AYN Thor, keeps docked): docked, the same S24 Ultra froze 1.2-3 s four times in a minute through Hogsmeade, each with a burst of the low-memory killer; handheld held 30 fps through two minutes of the same walk with no frame over 135 ms. <!-- PEANUTS -->
+
 ## Memory
 
 - **Open: Unreal's FMallocBinned3 is not cut.** `dm/tools/ue_malloc.py` looks for the UTF-16 name `Binned3`; this build's `TCHAR` is 8-bit, and `main` has the name only in ASCII (`main+0x7aeac6c`). Taken with an 8-bit name, the rest of the chain holds (one getter, one vtable slot, one constructor, one call site), but the getter is slot 23 of the vtable (`main+0x8f313c0`), a slot layout `hle_uemalloc.c` does not know (19 for 4.26 / 4.27, 22 for UE 5, 26 for 5.6). So Unreal's own allocator runs and reserves its pools in the engine region, which is why the alias region is 64 GB. Mapping slot 23's layout (four slots more than stock 4.27) would let the host run Unreal's heap as on the other Unreal games.

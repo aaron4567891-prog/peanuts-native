@@ -48,3 +48,7 @@ pad_layout	full
 # (shader_split.py separable_pairs)
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
 shader_note	Hogwarts Legacy shaders
+# PEANUTS: Game owned (its own 30 fps, interval 2) until the player picks a limit; the frame limit list counts this row (Prefs.limited). Without it the launcher passed the main screen's cap of 60, an uncapped 24-37 fps that heated a Galaxy S24 Ultra into its GPU throttle (2026-11-24)
+fps_owned_default	1
+# PEANUTS: the thermal cap on Android (opt-in): a frame limit above 30 holds 30 while the phone is severe or worse (README, Frame rate)
+thermal_cap	1

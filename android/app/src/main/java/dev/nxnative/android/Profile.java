@@ -43,6 +43,7 @@ final class Profile {
     String fpsLocker = "";   // reviewed build-gated FPSLocker memory writes, serialized by build.gradle
     int fpsLimitMin = 20;   // checked lower bound for timing correction plans
     int fpsLimitMax = 60;   // launcher-only opt-in to higher caps; does not change the runtime profile ABI
+    boolean thermalCap;   // PEANUTS: game.tsv thermal_cap 1: the launcher passes DM_THERMAL_CAP=1 (rates above 30 hold 30 while the phone is hot; hle_nvn.c thermal_capped)
     boolean drs;   // game.tsv has drs_ctl rows (build.gradle drsOf): the host can steer the game's dynamic resolution (Prefs.drsGame)
     String recommend = "";   // game.tsv recommend rows (build.gradle recommendOf): "<match>|<setting>=<value> …", ';' between them; the recommended settings per phone (Recommend, Prefs.recommended)
     String skipLayers = "";   // game.tsv skip_layers (build.gradle skipLayersOf): pixel shader keys whose draws the Speedhack setting drops (Prefs.skipLayersGame), "" = not offered
@@ -588,6 +589,7 @@ final class Profile {
             p.elapsedFrameStep = c.length > 37 && c[37].equals("1"); // PEANUTS: Optional trailing field for older profile tables.
             p.guestVulkanVersion = c.length > 38 ? c[38] : "";
             p.ownedByDefault = c.length > 39 && c[39].equals("1");   // PEANUTS: fps_owned_default
+            p.thermalCap = c.length > 40 && c[40].equals("1");   // PEANUTS: thermal_cap
             out.add(p);
         }
         return Collections.unmodifiableList(out);
