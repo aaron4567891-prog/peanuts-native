@@ -51,6 +51,11 @@ No frame-rate key: the game asks for present interval 2 and runs at 30 fps, as o
 - 2026-10-29, Mac (headless), with the zero 3D texture: from `save_diner` (it resumes at the cremation) through the cremation into the diner, no texture type mismatch left (`texture type mismatches no view bridges 0`), the cremation and the diner drawn as before; the only red line is `stage 0 cb0 has no uniform buffer bound`, once, at boot ([Files and shaders](#files-and-shaders)).
 - Not checked: Gotham beyond the diner, a save and continue, the iPhone or iPad.
 
+## Android <!-- PEANUTS -->
+
+- 2026-11-24, Galaxy S24 Ultra (Adreno 750, Turnip Gen8 V39, Android 17), the Peanuts app with this profile: Prepare on the phone from a `.nup` of 1.0.5 (the code a few minutes, 21,923 shaders in about 4 minutes, then the driver's pipeline step); the boot movies (Sofdec) and the opening at Pauli's Diner in the engine at 30 fps, GPU about 21-25 ms a frame. Not checked yet: the cremation, the diner in play, a save. <!-- PEANUTS -->
+- The update 1.0.5 is a whole-game patch over a base stub with no RomFS: tools that need the base's RomFS to apply the patch (hactool) stop; the patch's relocations all point into the update. <!-- PEANUTS -->
+
 ## Open
 
 - iOS: no IPA built yet; untested on a device (the 2 GB block comes from #384's iPad run).
