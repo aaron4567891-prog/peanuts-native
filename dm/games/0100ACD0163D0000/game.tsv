@@ -40,3 +40,12 @@ shader_groups	/BmGame/=bmgame
 shader_note	Batman: Arkham Knight shaders (Unreal Engine 3 global and combined shader caches)
 # the engine shares one control section among shaders whose sections differ only in GLSLC's compile information (+0x778..+0x791 and +0x7d0..+0x7e7), so the keys leave those bytes out (README.md, Files and shaders)
 shader_key_skip	0x770+0x78
+
+# PEANUTS: the tile pass (compute 752e5bf8b7496d94, 45x26 groups of 16x16 with shared memory and subgroup operations) and its helper (da62b52f4641ad83) give wrong per-tile results
+# on Turnip (Galaxy S24 Ultra, Adreno 750, Turnip Gen8 V39, 2026-11-24): the wet road layer missing in light-grey 16-pixel squares on roads and kerbs. Their subgroup operations as
+# one-invocation subgroups draw them clean (README, Android). The keys apply on Qualcomm's driver by default; the option turns them on for any driver, recommended on Turnip
+subgroup_one_lane	752e5bf8b7496d94
+subgroup_one_lane	da62b52f4641ad83
+option	DM_VK_ONE_LANE	Road tiles fix	Runs the tile shaders one lane at a time so roads draw without grey squares. Restart the game to apply.	restart
+# Turnip: the squares above (S24 Ultra, Turnip Gen8 V39)
+recommend	driver.id=18	option.DM_VK_ONE_LANE=on
