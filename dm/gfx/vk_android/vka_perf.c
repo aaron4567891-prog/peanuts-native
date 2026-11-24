@@ -177,10 +177,23 @@ static int pace_thermal(float *headroom) {   // the thermal status (-1: not avai
     *headroom = th_mgr && th_hr ? th_hr(th_mgr, 0) : __builtin_nanf("");
     return s;
 }
-// PEANUTS: the thermal state on iOS's scale (0 nominal, 1 fair, 2 serious, 3 critical) for hle_nvn.c's thermal cap (30 fps while serious or worse) and its probes' gates,
-// which read -1 (none) on Android before: light and moderate are fair, severe serious, critical and above critical. A Galaxy S24 Ultra at severe (skin 45 C) had its GPU
-// capped at 231 of 1,000 MHz (kgsl max_gpuclk) while Hogwarts Legacy ran uncapped at 24-37 fps (2026-11-24)
-int dm_thermal_now(void) { int s = th_status(); return s < 0 ? -1 : s >= 4 ? 3 : s == 3 ? 2 : s >= 1 ? 1 : 0; }
+// PEANUTS: the thermal state on iOS's scale (0 nominal, 1 fair, 2 serious, 3 critical) for hle_nvn.c's thermal cap (frame rates above 30 hold 30 while serious or worse) and
+// its probes' gates. Opt-in on Android: only with DM_THERMAL_CAP set and not 0 (the launcher sets 1 for a profile with thermal_cap 1, Hogwarts Legacy), else -1 (none) as
+// before, so every other game runs as it did. Light and moderate are fair, severe serious, critical and above critical. The status is a binder call: read at most once a
+// second (callers ask once a second, and the probe gates on every frame). A Galaxy S24 Ultra at severe (skin 45 C) had its GPU capped at 231 of 1,000 MHz (kgsl
+// max_gpuclk) while Hogwarts Legacy ran uncapped at 24-37 fps (2026-11-24)
+int dm_thermal_now(void) {
+    static _Atomic int on = -1, cached = -1; static _Atomic uint64_t at;
+    int o = atomic_load_explicit(&on, memory_order_relaxed);
+    if (o < 0) { const char *e = getenv("DM_THERMAL_CAP"); o = e && *e && strcmp(e, "0") != 0; atomic_store_explicit(&on, o, memory_order_relaxed); }
+    if (!o) return -1;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); uint64_t t = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec + 1, a = atomic_load_explicit(&at, memory_order_relaxed);
+    if (!a || t - a >= 1000000000ull) {   // two threads may both read it at the turn of a second: harmless
+        int s = th_status();
+        atomic_store_explicit(&cached, s < 0 ? -1 : s >= 4 ? 3 : s == 3 ? 2 : s >= 1 ? 1 : 0, memory_order_relaxed); atomic_store_explicit(&at, t, memory_order_relaxed);
+    }
+    return atomic_load_explicit(&cached, memory_order_relaxed);
+}
 static void pace_cpu(char *b, size_t n) {   // "now/cap" MHz of each cpufreq policy
     size_t o = 0; b[0] = 0;
     for (int k = 0; k < 16 && o < n; k++) {
