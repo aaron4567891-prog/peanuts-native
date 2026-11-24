@@ -710,6 +710,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         if (prof != null && prof.vegetationDetail && !Prefs.fullVegetation(this, id)) env.add("DM_VK_VEGETATION=0");
         if (prof != null) env.addAll(prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv)));
+        // PEANUTS: DM_VK_TU_FLUSHALL (a game option): Turnip reads TU_DEBUG once, when the first Vulkan device of the process is made (the readiness check's), so the
+        // option's TU_DEBUG=flushall goes into the environment here, with the option's line; an env.txt TU_DEBUG line comes later and wins (Batman: Arkham Knight's road decals)
+        if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");
         Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         env.add(CrtFilter.line(this, id));   // PEANUTS: the CRT filter (Settings › Display, Game settings, the in-game panel; CrtFilter)
