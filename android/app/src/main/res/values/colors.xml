@@ -19,4 +19,8 @@
     <color name="bn_danger">#FFB83A12</color>
     <color name="bn_danger_tint">#FFFDE3D8</color>
     <color name="bn_warn_tint">#FFFFE7B0</color>
+    <!-- The in-game side panel (SidePanel): selected tab, its text, the focus frame. An embedding app overrides these with its own scheme. -->
+    <color name="nx_panel_tab">#FFD54F</color>
+    <color name="nx_panel_on_tab">#000000</color>
+    <color name="nx_panel_focus">#FFD54F</color>
 </resources>

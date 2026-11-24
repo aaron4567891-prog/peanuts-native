@@ -34,6 +34,7 @@ void nxhost_env_changed(void);
 #pragma weak nxhost_set_window
 #pragma weak nxhost_vk_selftest
 #pragma weak nxhost_prewarm_progress   // PEANUTS: optional startup shader progress
+#pragma weak nxhost_prewarm_skip       // PEANUTS: Play anyway on the standalone Preparing shaders screen
 #pragma weak nxhost_input_device_added
 #pragma weak nxhost_input_device_removed
 #pragma weak nxhost_input_key
@@ -648,6 +649,18 @@ JNIEXPORT jlong JNICALL Java_dev_nxnative_android_Native_prewarmProgress(JNIEnv 
     (void)env; (void)cls;
     return nxhost_prewarm_progress ? nxhost_prewarm_progress() : 0;
 }
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_prewarmSkip(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (nxhost_prewarm_skip) nxhost_prewarm_skip();
+}
+// Background shader compilation notice: -1 when the loaded host has no counter.
+#pragma weak nxhost_warm_status
+int nxhost_warm_status(void);
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_warmStatus(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_warm_status ? nxhost_warm_status() : -1;
+}
+
 // The skipped-work notice (SkipNotice): "<percent> <causes>" once the replay's warning fired (DM_VK_SKIP_WARN), else ""
 #pragma weak nxhost_skip_status
 void nxhost_skip_status(char *buf, size_t n);   // vka_exec.c

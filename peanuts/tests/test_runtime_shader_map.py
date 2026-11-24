@@ -25,12 +25,16 @@ public final class RuntimeShaderMapTest {
         try {
             if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
+            else if (args.length > 3 && args[3].equals("bootstrap")) {
+                RuntimeShaderMap.requireCaptureBootstrap(new FileInputStream(args[0]), args[1], 327680, new File(args[2]));
+                System.out.println("capture only");
+            }
             else if (args.length > 3 && args[3].startsWith("coverage=")) {
                 RuntimeShaderMap.Coverage c = RuntimeShaderMap.coverage(new FileInputStream(args[0]), args[1], Long.parseLong(args[3].substring(9)), new File(args[2]));
                 System.out.println(c.text());
             }
-            else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], java.util.Arrays.asList(args[4].split(","))));
-            else if (args.length > 3) System.out.println(RuntimeShaderMap.missingStatic(new FileInputStream(args[0]), args[1], new File(args[2])));
+            else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], args[3].substring(7), java.util.Arrays.asList(args[4].split(","))));
+            else if (args.length > 3) System.out.println(RuntimeShaderMap.missingStatic(new FileInputStream(args[0]), args[1], new File(args[2]), args[3].substring(7)));
             else if (args.length > 2) System.out.println(RuntimeShaderMap.missing(new FileInputStream(args[0]), args[1], new File(args[2])));
             else System.out.println(RuntimeShaderMap.compilesAtRunTime(new FileInputStream(args[0]), args[1]));
         } catch (IOException e) {
@@ -45,7 +49,7 @@ public final class RuntimeShaderMapTest {
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def detect(self, entries, title, library=None, static=False, builds=None, coverage_version=None):
+    def detect(self, entries, title, library=None, static=False, builds=None, coverage_version=None, bootstrap=False, pack_version=''):
         archive = self.root / 'tools.zip'
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
             for name, text in entries.items():
@@ -53,8 +57,10 @@ public final class RuntimeShaderMapTest {
         args = ['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(archive), title]
         if library is not None:
             args.append(str(library))
+        if bootstrap:
+            args.append("bootstrap")
         if static:
-            args.append("static")
+            args.append(f"static={pack_version}")
         if coverage_version is not None:
             args.append(f"coverage={coverage_version}")
         if builds is not None:
@@ -137,8 +143,14 @@ public final class RuntimeShaderMapTest {
         # No job.json is needed: the incomplete library itself is sufficient evidence.
         lib = self.library(title, [(key, 1) for key in sorted(static)])
         self.assertEqual(self.detect(entries, title, lib), '9')
+        entries[f'dm/games/{title}/game.tsv'] = (REPO / f'dm/games/{title}/game.tsv').read_text()
+        self.assertEqual(self.detect(entries, title, lib, bootstrap=True), 'capture only')
+        self.assertIn('9 required IDs missing', self.detect(entries, title, lib, coverage_version=327680))
+        swapped = (static - {min(static)}) | {min(runtime)}
+        self.assertTrue(self.detect(entries, title, self.library(title, [(k, 1) for k in swapped]), bootstrap=True).startswith('error:'))
         lib = self.library(title, [(key, 1) for key in sorted(static | runtime)])
         self.assertEqual(self.detect(entries, title, lib), '0')
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=327680), '1372/1372 native shaders (complete)')
 
     def test_entry_without_modules_is_still_missing(self):
         title = '0100000000000001'
@@ -176,6 +188,28 @@ public final class RuntimeShaderMapTest {
         entries[f'dm/games/{title}/shader_map.tsv'] += 'vs_shared.bin\t3\tvertex\t0000000000000002\t/base/shared\n'
         lib = self.library(title, [('1', 1)])
         self.assertIn('0000000000000002', self.detect(entries, title, lib, coverage_version=0))
+
+    def test_sky_embedded_coverage_requires_overlapping_keys(self):
+        title = '01002C9022770000'
+        root = f'dm/games/{title}/'
+        entries = {root + name: (REPO / root / name).read_text() for name in ('game.tsv', 'shader_map.tsv')}
+        rows = [c for c in (line.split('\t') for line in entries[root + 'shader_map.tsv'].splitlines())
+                if len(c) >= 5 and c[0].endswith('.bin')]
+        absent_107 = {'d73bbf5447ad0a87', '2e782502668d7cea', 'e263c58c8ed74c8a', '174db9aa7660c808',
+                      'f2f1ad1cd2632736', '97af144af2725b76', '49debe757bdabeff', '1903d5554aad3454', '453d5d926b12938b'}
+        keys_107 = {c[3] for c in rows} - absent_107
+        lib = self.library(title, [(key, 1) for key in keys_107])
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=393216), '6602/6602 native shaders (complete)')
+        ids_107 = 'main=8963a531fa7f27a52323081ace0f2f6e,subsdk0=fc537f0b21c880e89d6f247d22a150ca,sdk=148394139d9d26ca8afd5c9ba5d30601'
+        self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=393216, builds=ids_107), 'true')
+        self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=458752, builds=ids_107), 'false')
+        self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=393216), '0')
+        for key in ('69e046bcfd7a826b', 'ba4980cf236273e4'):
+            lib = self.library(title, [(k, 1) for k in keys_107 - {key}])
+            self.assertIn(f'required IDs missing: [{key}]', self.detect(entries, title, lib, coverage_version=393216))
+            self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=393216), '1')
+        lib = self.library(title, [(c[3], 1) for c in rows if not c[4].startswith('/v196608/')])
+        self.assertEqual(self.detect(entries, title, lib, static=True), '0')
 
     def test_embedded_rejects_zero_modules_and_truncated_blob_or_module_ranges(self):
         title = '0100000000000001'

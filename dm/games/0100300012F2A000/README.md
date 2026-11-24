@@ -12,7 +12,7 @@ On AYN Thor, a fresh 1.0.0 run reached **Field Training: Troop Orders**. Both in
 |---|---|---|
 | Node area cut 1 GB → 62 MB, and 2 MB alignment for regions of 4 MB and more (SDK 20's) | `dm/tools/sdk_patches.py` SDK-wide rules, `sdk` build `d9add76f…` | StandardAllocator's region (more than 1 GB) aborted in `nninitStartup`; see [Memory](#memory) |
 | `sys_resource 0x1000000` | [`game.tsv`](game.tsv) | the NPDM declares 16 MB of system resource (virtual address memory) |
-| 5 GiB block with a 3285 MiB application pool: `mem_reserve 0x140000000`, `mem_alias 0x118000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | Retail Switch application budget. On Android the 2 GiB cap refused physical mappings during the opening movie; the alias region still had room. |
+| <!-- PEANUTS: the retail application pool (Android) --> 5 GiB block with a 3285 MiB application pool: `mem_reserve 0x140000000`, `mem_alias 0x118000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | `game.tsv` | Retail Switch application budget. On Android the 2 GiB cap refused physical mappings during the opening movie; the alias region still had room. |
 | `pad_layout full` | `game.tsv` | the 3D gamepad layout: the map cursor moves with the D-pad |
 
 ## Frame rate

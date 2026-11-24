@@ -1,3 +1,4 @@
+# PEANUTS: Level-5 VFS3 reader and dual-vertex constant-bank fixtures.
 """Synthetic Level-5 VFS3 zstd and dual-vertex constant-bank layouts. No game files needed."""
 import ast
 import io

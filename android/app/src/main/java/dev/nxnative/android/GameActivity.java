@@ -50,6 +50,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import dev.peanuts.ui.PrepareCover;
+import dev.peanuts.ui.WarmNotice;
+
 /**
  * Runs one game in this process (":game"): sets up its folders and environment, starts nxhost_main, and shows a SurfaceView (handed to the host's Vulkan replay with
  * nxhost_set_window) with the newest log lines and the on-screen controls (TouchControls) over it. Gamepad keys and axes, touches, the Activity lifecycle, audio focus and audio route changes go to the host through
@@ -91,6 +94,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // Embedded capture has its own non-exported activity. Extras must never turn ordinary Play into an unbound save launch.
+        if (BuildConfig.NX_EMBEDDED && dev.peanuts.build.ShaderCapture.active(this)) { finish(); return; }
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
         ExitWatch.game(this, id, getIntent().getStringExtra("name"), saved == null && !hostRunning);
@@ -99,7 +104,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             fail("The native game process was stopped. Start it again from the launcher.");
             return;
         }
-        if (BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {
+        if (BuildConfig.NX_EMBEDDED) {
             setContentView(new FrameLayout(this));
             new Thread(() -> {
                 try {
@@ -221,7 +226,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (!BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
             dev.peanuts.Companion.start(this, getIntent().getStringExtra("name"));   // PEANUTS: the companion on the second display
             dev.peanuts.launch.RecentGames.touch(this, getIntent().getStringExtra("peanuts_list_id") != null ? getIntent().getStringExtra("peanuts_list_id") : id, getIntent().getStringExtra("name"));   // PEANUTS: last-3-played dynamic shortcuts (LAUNCHERS.md), by the title ID the list holds (an edition's start: MainActivity.start)
-        }   // PEANUTS
+        } else if (BuildConfig.NX_EMBEDDED) dev.peanuts.GameHold.start(this, getIntent().getStringExtra("name"));   // PEANUTS: embedded, no companion: the game hold alone (the embedded manifest puts it in this process)
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
         UserPicker.screen(this);   // the user selector shows on this screen, as the input box   // the keyboard applet's input box shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -286,13 +291,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     // PEANUTS: show the cold pipeline build while the native host waits to start the game.
     private final Runnable prewarmPoll = this::prewarmTick;
-    private LinearLayout prewarmCover;
+    private View prewarmCover;
     private ProgressBar prewarmBar;
     private TextView prewarmText;
 
     private void prewarmTick() {
         ui.removeCallbacks(prewarmPoll);
         long progress = Native.prewarmProgress();
+        boolean standalone = !BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this);
+        if (standalone) dev.peanuts.Companion.preparing(progress != 0);
         if (progress == 0) {
             if (prewarmCover != null) {
                 rootView.removeView(prewarmCover);
@@ -304,25 +311,38 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         if (progress > 0) {
             int total = (int) (progress >>> 32), done = (int) progress;
-            if (prewarmCover == null) {
-                prewarmCover = new LinearLayout(this);
-                prewarmCover.setOrientation(LinearLayout.VERTICAL);
-                prewarmCover.setGravity(Gravity.CENTER);
-                prewarmCover.setBackgroundColor(0xff101714);
-                prewarmCover.setClickable(true);
-                prewarmText = new TextView(this);
-                prewarmText.setTextColor(Color.WHITE);
-                prewarmText.setTextSize(20);
-                prewarmText.setGravity(Gravity.CENTER);
-                prewarmCover.addView(prewarmText);
-                prewarmBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-                int width = Math.round(280 * getResources().getDisplayMetrics().density);
-                prewarmCover.addView(prewarmBar, new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT));
-                rootView.addView(prewarmCover, rootView.indexOfChild(pausedView), new FrameLayout.LayoutParams(-1, -1));
+            if (standalone) {
+                if (prewarmCover == null) {
+                    GpuDriver.Info drv = GpuDriver.selected(this, titleId());
+                    prewarmCover = new PrepareCover(this, titleId(), getIntent().getStringExtra("name"), drv == null ? null : drv.label(),
+                            Native::prewarmSkip, this::end);
+                    rootView.addView(prewarmCover, new FrameLayout.LayoutParams(-1, -1));
+                    ui.removeCallbacks(comboHeld);
+                    prewarmCover.requestFocus();
+                }
+                ((PrepareCover) prewarmCover).set(done, total);
+            } else {
+                if (prewarmCover == null) {
+                    LinearLayout cover = new LinearLayout(this);
+                    cover.setOrientation(LinearLayout.VERTICAL);
+                    cover.setGravity(Gravity.CENTER);
+                    cover.setBackgroundColor(0xff101714);
+                    cover.setClickable(true);
+                    prewarmText = new TextView(this);
+                    prewarmText.setTextColor(Color.WHITE);
+                    prewarmText.setTextSize(20);
+                    prewarmText.setGravity(Gravity.CENTER);
+                    cover.addView(prewarmText);
+                    prewarmBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                    int width = Math.round(280 * getResources().getDisplayMetrics().density);
+                    cover.addView(prewarmBar, new LinearLayout.LayoutParams(width, LinearLayout.LayoutParams.WRAP_CONTENT));
+                    prewarmCover = cover;
+                    rootView.addView(cover, rootView.indexOfChild(pausedView), new FrameLayout.LayoutParams(-1, -1));
+                }
+                prewarmText.setText("Preparing shaders · " + done + " of " + total);
+                prewarmBar.setMax(total);
+                prewarmBar.setProgress(done);
             }
-            prewarmText.setText("Preparing shaders · " + done + " of " + total);
-            prewarmBar.setMax(total);
-            prewarmBar.setProgress(done);
         }
         ui.postDelayed(prewarmPoll, 150);
     }
@@ -359,6 +379,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
     private void skipStart() {
         ui.removeCallbacks(skipRun);
+        ui.removeCallbacks(warmRun);
+        if (!dev.peanuts.build.ShaderCapture.active(this)) ui.postDelayed(warmRun, 1000);
         if (!skipShown) ui.postDelayed(skipRun, 30000);
     }
     private void skipShow(int pct) {
@@ -391,6 +413,43 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         h.postDelayed(gone, 20000);
     }
 
+    // Background compilation can leave parts of the frame undrawn. This notice is neutral in both hosts.
+    private TextView warmView;
+    private int warmCount;
+    private final Runnable warmRun = this::warmTick;
+
+    private void warmTick() {
+        if (rootView == null) return;
+        int n = stopped || paused ? 0 : Native.warmStatus();
+        if (WarmNotice.shown(n)) {
+            if (warmView == null) {
+                warmView = new TextView(this);
+                warmView.setTextColor(Color.WHITE);
+                warmView.setTextSize(13);
+                float dp = getResources().getDisplayMetrics().density;
+                int p = Math.round(8 * dp);
+                warmView.setPadding(p, p, p, p);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+                bg.setColor(0xCC000000);
+                bg.setCornerRadius(10 * dp);
+                warmView.setBackground(bg);
+                warmView.setMaxWidth(Math.round(460 * dp));
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                lp.topMargin = Math.round(16 * dp);
+                rootView.addView(warmView, rootView.indexOfChild(pausedView), lp);
+                Native.note("preparing graphics: notice shown (" + n + " pipelines waiting)");
+            }
+            if (warmCount != n) warmView.setText(WarmNotice.text(n));
+        } else if (warmView != null) {
+            rootView.removeView(warmView);
+            warmView = null;
+            Native.note("preparing graphics: notice hidden");
+        }
+        warmCount = n;
+        if (WarmNotice.poll(n)) ui.postDelayed(warmRun, 1000);
+    }
+
     // PEANUTS begin: the active display reports the compositor's required buffer-queue lead, independent of nominal refresh.
     private void presentationDeadlineUpdate() {
         android.view.Display display = getDisplay();
@@ -404,6 +463,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * views show them only while the present does not (not yet drawn, DM_VK_OVERLAY=0, a failure), the top-right one set again only when its text changed
      */
     private void fpsTick() {
+        dev.peanuts.launch.PlayTime.tick(this, titleId(), started && resumedNow && !stopped && !paused && prewarmCover == null);   // PEANUTS: total play time (only while the game runs, not behind "Preparing shaders")
         // PEANUTS: Stable 30 uses a window-local 60 Hz mode; requested FG and the running cap are authoritative.
         if (started && resumedNow && !stopped && !paused) runningDisplayMode.update(this, Native.fpsCapStatus(), Native.frameGenEnabled());
         else runningDisplayMode.clear(this);
@@ -639,7 +699,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (picSize < PictureFit.SIZE_MAX) env.add("DM_VK_PICTURE_SIZE=" + picSize);
         String lang = GameLanguage.env(Prefs.gameLang(this, id), GameSettings.phoneTag());   // Game settings › Game language: the phone's by default (a DM_LANG line of the user's wins)
         if (lang != null) env.add(lang);
-        env.addAll(Users.env(this));   // Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with
+        env.addAll(Users.env(Users.list(this), dev.peanuts.users.WhoPlaysActivity.startUser(this, getIntent(), Users.defaultUid(this))));   // PEANUTS: Settings › Users: the users the game's account calls list and its user selector offers (hle_account.c), and the one it starts with: the one Who's playing? picked
         return gpuNote;
     }
     private String readinessLine;
@@ -698,14 +758,19 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         catch (IOException | SecurityException e) { return new ArrayList<>(); }
     }
 
+    static List<Readiness.Check> startupChecks(Profile p, Map<String, String> facts) {
+        List<Readiness.Check> checks = new ArrayList<>();
+        Readiness.Check status = Readiness.status(p != null ? p.status : null);
+        if (status != null) checks.add(status);
+        checks.addAll(Readiness.evaluate(facts, Readiness.parseReqs(p != null ? p.reqs : null)));
+        return checks;
+    }
+
     private void readinessDecide(String id, String vulkan) {
         Profile p = Profile.of(id);
         Map<String, String> f = Readiness.merge(vulkan, ReadinessActivity.ramGib(this), Build.VERSION.SDK_INT);
         if (probedChoice != null) Prefs.rememberFacts(this, probedChoice, vulkan);   // what the recommended settings match on (Recommend), for this driver
-        List<Readiness.Check> l = new ArrayList<>();
-        Readiness.Check st = Readiness.status(p != null ? p.status : null);
-        if (st != null) l.add(st);
-        l.addAll(Readiness.evaluate(f, Readiness.parseReqs(p != null ? p.reqs : null)));
+        List<Readiness.Check> l = startupChecks(p, f);
         rFacts = f;
         rChecks = l;
         readinessLine = Readiness.summary(id, f, l);
@@ -726,7 +791,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             for (Readiness.Check c : fails) placed |= "ext.VK_KHR_map_memory2".equals(c.fact) || "ext.VK_EXT_map_memory_placed".equals(c.fact) || "feature.memoryMapPlaced".equals(c.fact);
             GpuDriver.Info drv = GpuDriver.selected(this, id);
             boolean custom = Readiness.customDriversFit(f);   // the custom drivers are Adreno drivers: no help on another GPU (its reported vendor ID)
-            if (placed && drv == null && !custom) m.append(".\n\nThis GPU's own driver has no placed memory maps, so nothing is drawn: the screen stays black while the game runs. "
+            if (placed && dev.peanuts.ui.MaliDriver.arm(f)) m.append(dev.peanuts.ui.MaliDriver.advice(drv == null ? null : drv.label(), f));   // PEANUTS: on Mali a PanVK build with placed maps, never System (#262)
+            else if (placed && drv == null && !custom) m.append(".\n\nThis GPU's own driver has no placed memory maps, so nothing is drawn: the screen stays black while the game runs. "
                     + "The custom drivers the app can install are for Adreno GPUs only, so this phone cannot draw the game yet.");
             else if (placed) m.append(".\n\nWith this GPU driver (").append(drv == null ? "System" : drv.label()).append(") nothing is drawn: the screen stays black while the game runs. ")
                     .append(drv == null ? "Pick a custom driver that has placed memory maps" : "Pick System (the phone's own driver)")
@@ -1165,6 +1231,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onDestroy() {
         runningDisplayMode.clear(this);   // PEANUTS: release this game window's display request
         dev.peanuts.Companion.stop();   // PEANUTS
+        if (BuildConfig.NX_EMBEDDED) dev.peanuts.GameHold.stop(this);   // PEANUTS: the embedded game hold (onCreate)
+        dev.peanuts.launch.PlayTime.flush(this);   // PEANUTS: total play time, what is still in memory
         TextInput.gone(this);
         UserPicker.gone(this);
         CtrlScreen.gone(this);
@@ -1562,6 +1630,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (dev.peanuts.build.ShaderCapture.active(this) && gamepad(e.getSource())) return true;   // PEANUTS: no gameplay input during preparation
+        if (prewarmCover instanceof PrepareCover) return super.dispatchKeyEvent(e);   // keep input out of the game and its panel
         if (panel == null) return super.dispatchKeyEvent(e);   // no host for this game (onCreate): only the message is shown
         // A controller opens and closes the in-game panel (PadPanel.Combo: Home, or − and + held; Settings › Controller: in-game panel); while it is open the pad moves
         // through it and the game gets no pad keys. A key the panel took a press of stays the panel's until it comes up
@@ -1619,6 +1688,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public boolean onGenericMotionEvent(MotionEvent e) {
         if (dev.peanuts.build.ShaderCapture.active(this)) return true;   // PEANUTS: no gameplay input during preparation
+        if (prewarmCover instanceof PrepareCover) return true;
         if (panel != null && panel.isOpen() && (e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return panel.padMotion(e);   // the panel's, never the game's
         if (!input || panel.isOpen() || paused || (e.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK || e.getAction() != MotionEvent.ACTION_MOVE || e.getDevice() == null)
             return super.onGenericMotionEvent(e);
@@ -1633,7 +1703,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Back (the phone's button or its edge swipe) opens and closes the in-game panel, which has Stop; while the controller applet's join screen shows, it cancels that */
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } /* PEANUTS: Back cancels preparation */ if (panel != null && !panel.isOpen() && CtrlScreen.back()) return; if (panel != null) panel.toggle(); else end(); }
+    @Override public void onBackPressed() {
+        if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; }
+        if (prewarmCover instanceof PrepareCover) return;   // the standalone cover has its own Close button
+        if (panel != null && !panel.isOpen() && CtrlScreen.back()) return;
+        if (panel != null) panel.toggle(); else end();
+    }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel), and whether a gamepad is connected (then the on-screen controls are hidden and cannot join)
     FrameLayout rootView() { return rootView; }

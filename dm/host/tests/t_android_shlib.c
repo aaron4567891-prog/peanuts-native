@@ -255,6 +255,19 @@ static void test_walk(void) {
         CHECK(ni == 2 && ids[1] == 123, "an empty entry is left out: %d", ni);
         memcpy(g_mem + 0x48, &hs[1], 4);
     }
+    // Record-strided handles retain both halves and the queue's independent pool bases.
+    {
+        vka_bstate rs = s; rs.ubo[1][0].size = sizeof g_mem; rs.tex_base = 2 << 20; rs.samp_base = 4096;
+        dmsh_vk_bind rb = {.kind = DMSH_VK_KIND_TEX_UBO, .desc = 1, .binding = 256, .count = 3, .reg = 0, .off = 0x100,
+                          .skind = DMSH_VK_KIND_SAMP_UBO, .sreg = 0, .soff = 0x100, .step = 256, .dim = 2};
+        dmsh_vk_entry re = {.stage = DMSH_VK_STAGE_FS, .bind_count = 1};
+        for (unsigned k = 0; k < 3; k++) { uint32_t h = (21 + k) | (31 + k) << 20; memcpy(g_mem + 0x100 + 256 * k, &h, 4); }
+        int nr = vka_walk(&rs, 1, &re, &rb, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
+        CHECK(nr == 3 && r[1].tid == (2 << 20) + 22 && r[1].sid == 4128 && r[2].tid == (2 << 20) + 23 && r[2].sid == 4129,
+              "record stride and pool bases: %d, %d/%d %d/%d", nr, r[1].tid, r[1].sid, r[2].tid, r[2].sid);
+        nr = vka_walk(&rs, 1, &e, b, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
+        CHECK(nr == 13 && r[2].sid == 4099 && r[3].sid == 4107, "direct samplers retain the second pool: %d/%d", r[2].sid, r[3].sid);
+    }
     // An image whose handle the game keeps in its uniform buffer (DMSH_VK_KIND_IMG_UBO; Unreal Engine 5.6 on the Switch 2, Orbitals' compute shaders: c[3] word 2): a storage
     // image of the handle's texture ID with the pool base, as tex_ubo's and upstream's IMGU; a zero handle binds nothing
     {

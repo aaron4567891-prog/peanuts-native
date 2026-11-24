@@ -153,6 +153,7 @@ final class Job {
         int from = Outputs.complete(new File(dir(), "split")) ? FIRST_CHAIN_STEP : FIRST_CHAIN_STEP - 1;
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
+        o.remove("kept_library");   // another APK may not play the kept library: this job makes its own
         o.put("apk", apk());
         if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
     }
@@ -202,6 +203,26 @@ final class Job {
         }
         String s = o.optString("shader_cache", "");
         return s.isEmpty() ? new File(dir(), "lib") : new File(s);
+    }
+
+    /** An embedded job that keeps the published pack's library (EmbeddedGame.newJob): its v-&lt;V&gt; folder name; split and shaders are done, the worker copies
+     *  that library into this generation's own pack before the steps (PackService.work), so no cache outside the generation is ever referenced */
+    synchronized void keepLibrary(String version) throws JSONException {
+        o.put("kept_library", version);
+        stepState("split", "done");
+        stepState("shaders", "done");
+    }
+
+    synchronized String keptLibrary() { return o.optString("kept_library", ""); }
+
+    /** Whether the job recorded a shader cache outside its generation (never valid for an embedded job, validateEmbeddedCaches) */
+    synchronized boolean adoptedCache() { return !o.optString("shader_cache", "").isEmpty(); }
+
+    /** The kept library inside this job's pack, null when the job keeps none or it is not there (yet) */
+    synchronized File keptLibraryFile() {
+        String v = keptLibrary();
+        File f = v.matches("v-[0-9a-f]{12}") ? new File(pack(), "shaders/" + v + "/dmsh_vk.lib") : null;
+        return f != null && f.isFile() ? f : null;
     }
 
     /** Embedded caches are derived from the checked generation, never adopted from persisted standalone metadata. */
@@ -507,7 +528,8 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);
+        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN)
+                || keptLibraryFile() != null;   // the published pack's library, copied into this generation (keepLibrary)
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
@@ -623,6 +645,8 @@ final class Job {
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
     synchronized String stepText() {
         int i = current();
+        if ((i == SHADERS || STEPS[i].equals("split")) && Pack.guestVulkan(titleId()))
+            return "Checking the embedded SPIR-V bank in the rewritten main";
         String note = note(i);
         if (i == SHADERS) {
             String stage = step(STEPS[i]).optString("stage");

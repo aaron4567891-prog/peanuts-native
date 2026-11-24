@@ -194,38 +194,70 @@ final class Pack {
 
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
-        Profile prof = Profile.of(titleId);
-        if (guestVulkan(titleId)) return embeddedShaders(dir, prof);
-        String inputs = prof == null ? "unknown" : prof.shaderInputs;
+        if (guestVulkan(titleId)) return embeddedShaders(dir, Profile.of(titleId));
         File lib = libraryOf(dir);
-        if (lib != null) {
-            // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
-            // loads but lacks or misplaces shaders, and the pack step would refuse to take it
-            if ("unknown".equals(inputs)) return null;
-            Map<String, String> st = new LinkedHashMap<>();
-            try {
-                for (String l : Files.readAllLines(new File(lib.getParentFile(), "inputs.tsv").toPath(), StandardCharsets.UTF_8)) {
-                    int t = l.indexOf('\t');
-                    if (t > 0 && !l.startsWith("#")) st.put(l.substring(0, t), l.substring(t + 1).trim());
-                }
-            } catch (IOException e) {
-                // no inputs.tsv (a library copied by hand): the library's own header carries the game and the inputs (dmsh_abi_vk.h: 16 bytes at 40 and 56)
-                try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(lib, "r")) {
-                    byte[] h = new byte[72];
-                    r.readFully(h);
-                    st.put("inputs", new String(h, 56, 16, StandardCharsets.US_ASCII).replace("\0", "").trim());
-                } catch (IOException e2) {
-                    return "The pack's shader library (" + lib + ") cannot be read: " + e2.getMessage();
-                }
-            }
-            if (inputs.equals(st.get("inputs"))) return null;
-            return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than this app's (" + inputs
-                    + "): its shaders need making again.";
-        }
+        if (lib != null) return inputsProblem(lib, titleId);
         List<String> have = libraryVersions(dir);
         String need = BuildConfig.NX_DMSH_VK_CHAIN;
         if (have.isEmpty()) return "The pack folder " + dir + " has no shader library: this app needs shaders/v-" + need + "/dmsh_vk.lib in it.";
         return "The pack folder " + dir + " has the shader library version " + String.join(", ", have) + ", but this app needs version " + need + " (shaders/v-" + need + "/dmsh_vk.lib).";
+    }
+
+    /**
+     * Why a library was not built from this APK's profile of the game, null when it was: its stamp (inputs.tsv beside it, else its header's) against the profile's shader
+     * inputs, as pack_android.py's library_current asks. The digest covers the shader tables and profile rows only (dmsh_chain.py inputs), not the translator chain, so a
+     * library of an older chain from the same tables passes: a library built from other shader tables loads but lacks or misplaces shaders
+     */
+    static String inputsProblem(File lib, String titleId) {
+        Profile prof = Profile.of(titleId);
+        String inputs = prof == null ? "unknown" : prof.shaderInputs;
+        if ("unknown".equals(inputs)) return null;
+        Map<String, String> st = new LinkedHashMap<>();
+        try {
+            for (String l : Files.readAllLines(new File(lib.getParentFile(), "inputs.tsv").toPath(), StandardCharsets.UTF_8)) {
+                int t = l.indexOf('\t');
+                if (t > 0 && !l.startsWith("#")) st.put(l.substring(0, t), l.substring(t + 1).trim());
+            }
+        } catch (IOException e) {
+            // no inputs.tsv (a library copied by hand): the library's own header carries the game and the inputs (dmsh_abi_vk.h: 16 bytes at 40 and 56)
+            try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(lib, "r")) {
+                byte[] h = new byte[72];
+                r.readFully(h);
+                st.put("inputs", new String(h, 56, 16, StandardCharsets.US_ASCII).replace("\0", "").trim());
+            } catch (IOException e2) {
+                return "The pack's shader library (" + lib + ") cannot be read: " + e2.getMessage();
+            }
+        }
+        if (inputs.equals(st.get("inputs"))) return null;
+        return "The pack's shader library was built from other shader tables (inputs " + st.get("inputs") + ") than this app's (" + inputs
+                + "): its shaders need making again.";
+    }
+
+    /** The library a launch plays (null for a guest Vulkan bank, which is in the rewritten main) and, when it is not this version's own, the sentence that says so */
+    static final class Launch {
+        final File library;
+        final String notice;
+        Launch(File library, String notice) { this.library = library; this.notice = notice; }
+    }
+
+    /**
+     * The shader library the host plays from this pack (vka_shader.c lib_load picks it the same way), for a launch that must not block on an app update: this version's
+     * (libraryProblem); else, only when this version's is missing, the older one of the same or a compatible ABI (playableLibrary), else one made before the ABI field
+     * (legacyLibrary, as the standalone launcher plays it), with a notice instead of a block. An older library must still be built from this APK's shader tables
+     * (inputsProblem); its completeness is the caller's coverage proof. IOException: why no library can play (Prepare again)
+     */
+    static Launch launchLibrary(File dir, String titleId) throws IOException {
+        String problem = libraryProblem(dir, titleId);
+        if (problem == null) return new Launch(guestVulkan(titleId) ? null : libraryOf(dir), null);
+        if (guestVulkan(titleId) || libraryOf(dir) != null) throw new IOException(problem);   // the host loads this version's library whenever it is there
+        File older = playableLibrary(dir, titleId);
+        String notice = "These shaders (version " + (older == null ? "" : older.getParentFile().getName().substring(2)) + ") were made by an earlier app version and"
+                + " still play with this one. A shader update is optional: Prepare again makes this version's.";
+        if (older == null && (older = legacyLibrary(dir, titleId)) != null) notice = ShaderLibs.LEGACY_WARNING;
+        if (older == null) throw new IOException(problem);
+        String tables = inputsProblem(older, titleId);
+        if (tables != null) throw new IOException(tables);
+        return new Launch(older, notice);
     }
 
     private static String one(Map<String, List<String>> rows, String key) throws IOException {
@@ -235,12 +267,31 @@ final class Pack {
     }
 
     static Pack read(File dir) throws IOException {
+        return read(dir, false);
+    }
+
+    static Pack read(File dir, boolean embedded) throws IOException {
         File f = new File(dir, "pack.tsv");
         if (!f.isFile()) throw new IOException(dir + " has no pack.tsv");
         Map<String, List<String>> rows = new LinkedHashMap<>();
         for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
             int t = line.indexOf('\t');
             if (t > 0) rows.computeIfAbsent(line.substring(0, t), k -> new ArrayList<>()).add(line.substring(t + 1));
+        }
+        if (embedded) {
+            for (String key : List.of("format", "target", "title_id", "version", "modules", "application", "program", "romfs", "shaders")) {
+                if (rows.getOrDefault(key, List.of()).size() > 1) throw new IOException("Duplicate embedded pack field: " + key);
+            }
+            for (String key : List.of("romfs_program", "aoc")) {
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (String value : rows.getOrDefault(key, List.of())) {
+                    String[] pair = value.split("\t", 2);
+                    if (pair.length != 2 || !pair[0].matches("0|[1-9][0-9]{0,3}") || !seen.add(pair[0]))
+                        throw new IOException("Invalid or duplicate embedded " + key + " entry.");
+                }
+            }
+            if (rows.containsKey("program") && !rows.get("program").get(0).matches("0|[1-9][0-9]{0,2}"))
+                throw new IOException("Invalid embedded program index.");
         }
         return new Pack(dir, rows);
     }
