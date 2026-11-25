@@ -23,4 +23,10 @@
     <color name="nx_panel_tab">#FFD54F</color>
     <color name="nx_panel_on_tab">#000000</color>
     <color name="nx_panel_focus">#FFD54F</color>
+    <!-- PEANUTS: the overlay pill (dev.peanuts.overlay.PillBg, Hud.pill): its rim, glow and separator (the shell), the top line, the fill's top and body; opaque,
+         PillBg sets the alphas. An embedding app overrides these with its own scheme, as it does nx_panel_*. -->
+    <color name="nx_pill_rim">#D9A066</color>
+    <color name="nx_pill_sheen">#FFD6A0</color>
+    <color name="nx_pill_fill_top">#402C18</color>
+    <color name="nx_pill_fill_body">#140D07</color>
 </resources>

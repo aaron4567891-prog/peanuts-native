@@ -248,7 +248,7 @@ public final class Hud {
         boolean pill = "pill".equals(style(p));
         float dp = view.getResources().getDisplayMetrics().density;
         if (pill) fitTo(view, view.getMeasuredWidth());
-        if (pill && !(view.getBackground() instanceof PillBg)) view.setBackground(new PillBg());
+        if (pill && !(view.getBackground() instanceof PillBg)) view.setBackground(new PillBg(view.getContext()));
         else if (!pill && view.getBackground() instanceof PillBg) {
             android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
             bg.setColor(0x80000000);
@@ -266,12 +266,12 @@ public final class Hud {
     private static final int PILL_BARS = 6, PILL_FRAMES = 20;
     /**
      * The pill is plain: white values, warm grey units, light warm icons (toned to PillBg's peanut brown); yellow and red only mark a problem, and the throttle
-     * dot's green is its one other colour.
+     * dot's green is its one other colour. The separator is the rim's colour (nx_pill_rim, PillBg), so an embedding app's scheme reaches it too.
      * Everything is one size (a larger fps number stood out too much on the phone); the order comes from weight and colour instead: the fps number bold, the
      * units grey, the phone's values a dimmer white, and a thin line (IconSpan.SEP) between the frames' group (the graph, 1%L) and the phone's (the temperature,
      * the battery, RAM)
      */
-    private static final int GREY = 0xFFA89A8A, ICON = 0xFFE6DCCF, SECONDARY = 0xFFD6CDC2, SEP = 0x73D9A066;
+    private static final int GREY = 0xFFA89A8A, ICON = 0xFFE6DCCF, SECONDARY = 0xFFD6CDC2, SEP_A = 0x73;
     private static final float FPS_SIZE = 1f, UNIT_SIZE = 1f, SECONDARY_SIZE = 1f, GRAPH_SIZE = 1f;
 
     /**
@@ -335,7 +335,7 @@ public final class Hud {
             s.append(' ');
             int a = s.length();
             s.append('|');
-            s.setSpan(new IconSpan(IconSpan.SEP, SEP), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.setSpan(new IconSpan(IconSpan.SEP, PillBg.withAlpha(c.getColor(dev.nxnative.android.R.color.nx_pill_rim), SEP_A)), a, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             s.append(' ');
         }
         s.append(d);
