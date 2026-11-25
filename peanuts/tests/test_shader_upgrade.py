@@ -41,7 +41,7 @@ class Packaged(unittest.TestCase):
     """The tool reaches the phone the way vk_android_build.py does: in assets/pack/tools.zip (build.gradle nxPackTools), unpacked to repo/ and run by path"""
     def tools_globs(self):
         g = read(GRADLE)
-        block = g[g.index("def toolsZip = tasks.register('nxPackTools', Zip) {"):]
+        block = g[g.index("toolsZip = tasks.register('nxPackTools', Zip) {"):]   # PEANUTS: assigned to a def above in this fork
         block = block[:block.index("archiveFileName = 'tools.zip'")]
         inc = [x for line in re.findall(r"^\s*include (.+)$", block, re.M) for x in re.findall(r"'([^']+)'", line)]
         exc = [x for line in re.findall(r"^\s*exclude (.+)$", block, re.M) for x in re.findall(r"'([^']+)'", line)]

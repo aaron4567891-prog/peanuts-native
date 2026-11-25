@@ -393,7 +393,9 @@ def shader_versions(g):
 
 def other_versions(g, ver):
     """The listed versions other than the dump's (ver: a number), when the dump's version is listed; else [] (a single-version profile, a version the tables were not made from)"""
-    sets = game.shader_sets(g, shader_versions(g))
+    listed = shader_versions(g)
+    if not listed: return []   # PEANUTS: a single-version profile (no shader_versions row) has no aliases either
+    sets = game.shader_sets(g, listed)
     selected = sets.get(f'v{ver}')
     return [v for v in dict.fromkeys(sets.values()) if v != selected] if selected else []
 

@@ -94,7 +94,7 @@ class Due(unittest.TestCase):
         body = check_kept()
         self.assertIn('dev.peanuts.build.CheckDue.died(', body)
         self.assertLess(body.index('dev.peanuts.build.CheckDue.died('), body.index('dev.peanuts.build.CheckDue.begin('))
-        self.assertLess(body.index('dev.peanuts.build.CheckDue.begin('), body.index('step(j, Job.SHADERS)'))
+        self.assertLess(body.index('dev.peanuts.build.CheckDue.begin('), body.index('step(j, Job.SHADERS'))   # PEANUTS: step(j, Job.SHADERS, null) here (no capture work)
 
     def test_a_library_that_differed_is_the_checks_end_not_a_failure(self):
         s = PACK.read_text(encoding='utf-8')

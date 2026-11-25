@@ -99,12 +99,13 @@ public final class Screens {
         String defName = def != null ? def.getName() : null;
         for (Display d : all(dm)) {
             int id = d.getDisplayId();
-            if (id == Display.DEFAULT_DISPLAY || id == not || !d.isValid() || role(c, d) != ScreenRole.DEVICE) continue;
-            if (defName != null && defName.equals(d.getName())) {   // PEANUTS: a display named as the built-in one is the Odin 2's HDMI bridge, not a second screen
-                Log.i(Companion.TAG, "display " + id + " \"" + d.getName() + "\" has the built-in display's name: not a second screen (the Odin 2's HDMI bridge)");
-                continue;
+            if (id != Display.DEFAULT_DISPLAY && id != not && d.isValid() && role(c, d) == ScreenRole.DEVICE) {
+                if (defName != null && defName.equals(d.getName())) {   // PEANUTS: a display named as the built-in one is the Odin 2's HDMI bridge, not a second screen
+                    Log.i(Companion.TAG, "display " + id + " \"" + d.getName() + "\" has the built-in display's name: not a second screen (the Odin 2's HDMI bridge)");
+                    continue;
+                }
+                return d;
             }
-            return d;
         }
         return null;
     }

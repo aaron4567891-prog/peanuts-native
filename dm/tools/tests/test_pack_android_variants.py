@@ -301,6 +301,7 @@ class FpsVariantJvm(unittest.TestCase):
             d = Path(d); (d / 'stub').mkdir(); (d / 'run').mkdir()
             (d / 'stub/BuildConfig.java').write_text(stub)
             srcs = [SRC / f'{n}.java' for n in ('Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs', 'FrameRateCaps')]
+            srcs += [SRC.parent.parent / 'peanuts/build/RuntimeShaderMap.java', SRC / 'EmbeddedInput.java']   # PEANUTS: ShaderLibs and DumpLayout's dependencies in this fork
             test = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/FpsVariantJvmTest.java'
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), *map(str, srcs), str(test), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)

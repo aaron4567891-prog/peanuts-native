@@ -637,13 +637,14 @@ public final class PackService extends Service {
             }
             if (caches != null) caches.close();   // PEANUTS
             if (wake.isHeld()) wake.release();
-            Thread ended = Thread.currentThread();
-            main.post(() -> finished(j, ended));
+            Thread self = Thread.currentThread();   // PEANUTS: the post names the worker that ended (finished)
+            main.post(() -> finished(self));
         }
     }
 
-    private void finished(Job j, Thread ended) {
-        if (job != j || worker != ended) return;
+    private void finished(Thread w) {   // PEANUTS: w, the worker whose end this is
+        if (worker != w) return;   // PEANUTS: a job's start before this post (the thread gone, the post not yet run) runs its own worker now, under its own foreground
+        Job j = job;
         worker = null;
         publish(j, true);
         stopForeground(STOP_FOREGROUND_DETACH);

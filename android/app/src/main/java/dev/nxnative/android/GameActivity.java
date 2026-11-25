@@ -98,6 +98,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        dev.peanuts.ui.GameControls.host(controlsHost = peanutsControls());   // PEANUTS: the stats page's console mode and frame rate cap pop-ups
+        peanutsCtl = dev.peanuts.ctl.GameLink.register(this);   // PEANUTS: the same controls for the adb control's game command, from the launcher's process
         // Embedded capture has its own non-exported activity. Extras must never turn ordinary Play into an unbound save launch.
         if (BuildConfig.NX_EMBEDDED && dev.peanuts.build.ShaderCapture.active(this)) { finish(); return; }
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
@@ -132,8 +134,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 return;
             }
         }
-        dev.peanuts.ui.GameControls.host(controlsHost = peanutsControls());   // PEANUTS: the stats page's console mode and frame rate cap pop-ups
-        peanutsCtl = dev.peanuts.ctl.GameLink.register(this);   // PEANUTS: the same controls for the adb control's game command, from the launcher's process
         fitOrientation();
         // PEANUTS: the game stays behind the lock screen (GitHub issue #198: after the lid closed it was drawn over the lock screen, which then had no way to the PIN
         // prompt). Only a control command asks for it (--ez show_when_locked true, as Ondevice's), for test runs on a phone that locks
