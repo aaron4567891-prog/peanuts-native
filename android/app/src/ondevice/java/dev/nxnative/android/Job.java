@@ -245,6 +245,14 @@ final class Job {
 
     synchronized String keptLibrary() { return o.optString("kept_library", ""); }
 
+    /** PEANUTS: a kept older library the in-place upgrade could not take (PackService.upgradeKeptLibrary): the job translates the shaders after all (the copy
+     *  in its pack stays, a delta source) */
+    synchronized void dropKeptLibrary() {
+        o.remove("kept_library");
+        stepState("split", "pending");
+        stepState("shaders", "pending");
+    }
+
     /** Whether the job recorded a shader cache outside its generation (never valid for an embedded job, validateEmbeddedCaches) */
     synchronized boolean adoptedCache() { return !o.optString("shader_cache", "").isEmpty(); }
 
