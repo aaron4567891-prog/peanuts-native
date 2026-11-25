@@ -230,9 +230,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         setContentView(root);
         dev.peanuts.TvPicture.fit(this);   // PEANUTS: on a TV or monitor, a picture of at most 1080 lines and the TV's game mode (#358)
         immersive();
-        if (!BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
-            dev.peanuts.Companion.start(this, getIntent().getStringExtra("name"));   // PEANUTS: the companion on the second display
-            dev.peanuts.launch.RecentGames.touch(this, getIntent().getStringExtra("peanuts_list_id") != null ? getIntent().getStringExtra("peanuts_list_id") : id, getIntent().getStringExtra("name"));   // PEANUTS: last-3-played dynamic shortcuts (LAUNCHERS.md), by the title ID the list holds (an edition's start: MainActivity.start)
+        // PEANUTS: embedded, the frontend says whether the second screen is the game's (duet_second_screen: Duet's No Companion is not Off or App for it); without
+        // the extra the display is left alone, as before
+        boolean secondScreen = !BuildConfig.NX_EMBEDDED || getIntent().getBooleanExtra("duet_second_screen", false);
+        if (secondScreen && !dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
+            dev.peanuts.Companion.start(this, getIntent().getStringExtra("name"));   // PEANUTS: the companion on the second display, else the game's stats page there; it starts the game hold too
+            if (!BuildConfig.NX_EMBEDDED) dev.peanuts.launch.RecentGames.touch(this, getIntent().getStringExtra("peanuts_list_id") != null ? getIntent().getStringExtra("peanuts_list_id") : id, getIntent().getStringExtra("name"));   // PEANUTS: last-3-played dynamic shortcuts (LAUNCHERS.md), by the title ID the list holds (an edition's start: MainActivity.start)
         } else if (BuildConfig.NX_EMBEDDED) dev.peanuts.GameHold.start(this, getIntent().getStringExtra("name"));   // PEANUTS: embedded, no companion: the game hold alone (the embedded manifest puts it in this process)
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
