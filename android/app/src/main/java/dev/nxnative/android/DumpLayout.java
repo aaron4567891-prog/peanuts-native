@@ -391,7 +391,10 @@ final class DumpLayout {
                     if (matches == null) continue;
                     f.build = row.getKey();
                     f.buildIds.putAll(matches);
-                    return RomfsCheck.check(selected, romfs, matches.get("main"), f.version);
+                    RomfsCheck.Bad bad = RomfsCheck.check(selected, romfs, matches.get("main"), f.version);   // PEANUTS: RomfsCheck.Bad (0.1.8)
+                    if (bad == null) return null;
+                    f.detail = bad.detail;
+                    return bad.text;
                 }
                 return "Program " + n + " does not match a registered guest Vulkan build of " + selected.name + ".";
             }

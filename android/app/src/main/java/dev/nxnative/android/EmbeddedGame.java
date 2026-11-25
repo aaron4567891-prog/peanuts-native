@@ -666,8 +666,8 @@ public final class EmbeddedGame {
             EmbeddedInput.checkBuild(titleId, version, actual, Profile.of(titleId).buildMap().get(version));
             if (!DumpLayout.hasRomfs(file, version)) throw new IOException("The exported input has no effective RomFS.");
             String path = member ? Nup.spec(file, "base", tree + "romfs") : DumpCheck.versionPath(file, version, "romfs");
-            String romfs = RomfsCheck.check(Profile.of(titleId), path, actual.get("main"), version);
-            if (romfs != null) throw new IOException(romfs);
+            RomfsCheck.Bad romfs = RomfsCheck.check(Profile.of(titleId), path, actual.get("main"), version);   // PEANUTS: RomfsCheck.Bad (0.1.8)
+            if (romfs != null) throw new IOException(romfs.text + " (" + romfs.detail + ")");
             r.dump = file; r.titleId = titleId; r.version = version; r.build = version;
             r.buildIds.putAll(actual); r.dlc = n.of(Nup.ADDON).size();
             return r;

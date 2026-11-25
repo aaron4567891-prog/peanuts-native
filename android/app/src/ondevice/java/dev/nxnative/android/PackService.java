@@ -690,7 +690,7 @@ public final class PackService extends Service {
                 watch.setDaemon(true);
                 watch.start();
                 dev.peanuts.build.CheckDue.begin(rd);
-                String fail = step(j, Job.SHADERS);
+                String fail = step(j, Job.SHADERS, null);   // PEANUTS: no capture work: the full check runs for standalone jobs only
                 what = fail == null ? "done" : fail;
             }
         } catch (Throwable e) {   // the end below runs whatever happened: a check left running would hold every later job's start
