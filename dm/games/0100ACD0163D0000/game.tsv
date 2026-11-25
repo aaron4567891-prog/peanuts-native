@@ -52,9 +52,10 @@ recommend	driver.id=18	option.DM_VK_ONE_LANE=on
 # PEANUTS: dark stair-stepped 16-pixel blocks over the road markings on Turnip, changing as the view moves (S24 Ultra with Turnip Gen8 V39; Odin 2 with Turnip v27): the road
 # decals read the depth of the G-buffer pass's earlier draws, which Turnip had written only in some 16-pixel tiles at that point. TU_DEBUG=flushall draws them clean at the same
 # 30 fps (README, Android, 2026-11-25). Recommended on Turnip
-option	DM_VK_TU_FLUSHALL	Road markings fix	Flushes the GPU's caches after every draw and renders without its tile memory, so road markings and decals draw without dark blocks. Turnip only. Restart the game to apply.	restart
+option	DM_VK_TU_FLUSHALL	Road markings fix	Flushes the GPU's caches after every draw and turns off its tile memory, depth culling and compression, so road markings and decals draw without dark blocks. Turnip only. Restart the game to apply.	restart
 # PEANUTS: on an Adreno 740 (Odin 2, Turnip v27 and Gen8 V39) flushall alone still left dark 16-pixel squares on the roads (they blink between frames); with sysmem as well
-# (Turnip renders without its tile memory) they are gone (2026-11-25, README, Android). The option sets TU_DEBUG=flushall,sysmem
+# they were gone on one street but not at a crossing; with nolrz and noubwc as well they are gone there too, at 30 fps (2026-11-25, README, Android). The option sets
+# TU_DEBUG=flushall,sysmem,nolrz,noubwc
 recommend	driver.id=18	option.DM_VK_TU_FLUSHALL=on
 # PEANUTS: road decals (markings, cracks) switching on and off for about half a second at a time with the camera still (S24 Ultra with Turnip Gen8 V39; Odin 2 with Turnip v27):
 # the game hides a decal while its samples-passed report reads 0, and on Turnip about 9 of 11 reports a frame read 0. With every report written 1 (DM_VK_OCCLUSION=0) they stay
