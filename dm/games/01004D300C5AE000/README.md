@@ -55,7 +55,7 @@ Reviewed `fpslocker` rows in [`game.tsv`](game.tsv) apply the memory writes of t
 | `zero_i32` | `[main+0xA76728]+0x50` | the game's frame interval, 2 as shipped; 0 takes off its own 30 fps pacing and, by the config's note, makes the game step by the time that passed |
 | `inverse_f32 30:1.95`, `30:1.7` | `[[[[main+0xA767B0]+0x140]+0x1B0]+0x20]+0x34`, `+0x38` | the dynamic resolution's GPU frame-time budget, most and least: 1.95 and 1.7 at 30 fps, scaled by 30 / the limit |
 
-The host's frame limit then picks the rate once the player chooses one: the launcher's choices from 20 to 120 (`fps_limit_max 120`, 60 for `fps_limit 60`), and Game owned for the game's own 30 fps (a restart). Game owned is the default (`fps_owned_default 1`), see below. The budget's chain is four pointers deep, one more than the rows took, so the row format now takes four offsets after the first pointer ([`fpslocker_rows.h`](../../host/fpslocker_rows.h), `test_fpslocker_rows.py`).
+The host's frame limit then picks the rate once the player chooses one: the launcher's choices from 20 to 120 (`fps_limit_max 120`, 60 for `fps_limit 60`), and Game owned for the game's own 30 fps (a restart). Game owned was the default (`fps_owned_default 1`) until 0.1.8, see below; since then the game starts at 60. The budget's chain is four pointers deep, one more than the rows took, so the row format now takes four offsets after the first pointer ([`fpslocker_rows.h`](../../host/fpslocker_rows.h), `test_fpslocker_rows.py`).
 
 Run on an AYN Thor (Adreno 740, Turnip 27.0.0 R2, 1920x1080), 2026-11-18, a pack built on a PC, from Continue: 4 s standing, 3 s of walking forward by the wall clock, then on to the first guide movie, 120 frames captured on the way. The writes land in play (`reviewed FPS memory writes applied at 60 fps`), not at the prompts or the opening movie, which run at the panel's rate either way.
 
@@ -73,6 +73,24 @@ Open: **120 on a 120 Hz panel.** The window asked for 120 (`window frame rate 12
 
 **Game owned by default since GitHub issue #153.** On a Snapdragon 8+ Gen 1 (Poco F5 Pro, Turnip 27.0.0 R2, 0.1.5) the overworld collapsed to 3 to 6 fps at the 30 and the 60 limit alike, and Game owned held 30 there and in the levels. In the 30-limit log the frames slowed step by step as the overworld loaded (24, 16, 11, 6, then about 4 fps) while the GPU's median frame stayed near 30 ms and the replay recorded in about 10 ms: whole frames of 240 to 380 ms went to the game's threads waiting on each other. With the interval at 0 the game steps by the time that passed, and on this phone a slow frame hands the next one more work. The launcher now starts the game Game owned until the player picks a rate; the 20 to 120 limits stay, for phones that hold them (the Thor above). Open: a bound on the elapsed step, which would let the limits hold on slower phones.
 
+**60 fps by default since 0.1.8** (the owner's call, 2026-11-24, for every game that started Game owned): with no pick the game starts at the 60 limit, so the reviewed rows above run from the first start. On a phone like the Poco F5 Pro above, pick **Game owned** in the game's Frame rate cap; a saved pick stays.
+
+<!-- PEANUTS end -->
+
+<!-- PEANUTS begin: picture shapes -->
+## Picture shapes (Android)
+
+Game settings › Display offers **Fill the screen** beside Fit and Stretch (the game draws for the screen's own shape, from the next start), with no code of the game's own: one `aspect_plan` row (`width_movz` at `main+0x747408`). The game builds its screen size there (`mov x8,#1920; movk x8,#1080,lsl #32`, read on the 1.1.0 pack's main), and the loader makes the width the one for the picture's shape before code is sealed: 2520 for 21:9, 1234 for 8:7 ([`aspect_plan.h`](../../host/aspect_plan.h), `test_aspect_plan.py`). The site is the one the community's 21:9 patch for this build changes (Fl4sh9174, Switch-Emulator-Ultrawide-FPS-Mods: 2580 there, for 3440x1440), which says the cameras and part of the menus follow it.
+
+The two runs below used `aspect 21:9` and `aspect 8:7` rows and the Aspect ratio list, before Fill replaced them in this profile at the owner's request.
+
+**21:9 on an AYN Thor (2026-11-21, Turnip 27.0.0-R2, main `a6ce40dc…`, the top screen, started from the library with Aspect ratio 21:9):** the log has `aspect plan: 1 words for the 2.3333 picture`, and in the first stage the picture is 1920x823 with bars above and below, Kirby and the star blocks in their own proportions, the ability panel inside the picture and the coin counter near its right edge (outside the middle 16:9, so that part of the HUD follows the shape). 30 fps Game owned with the GPU at 9.3 ms, and 59 fps at the 60 limit with the GPU at 9.5 ms; no `CRASH` line in a run of about three minutes, two and a half of them the first start's shader preparation.
+
+**8:7 on the Thor's second screen (the same build and driver, Settings › Library › Swap screens on, Aspect ratio 8:7):** the log has `aspect plan: 1 words for the 1.1429 picture` and `swapchain 1080x1240`; the picture fills the 1240x1080 screen with no bars and the scenery and Kirby keep their proportions, 59 fps at the 60 limit with the GPU at 11.1 ms on the beach, 47 fps a minute later in the first stage with the GPU at 8.6 ms and the SoC at 90 °C (the top screen's 21:9 runs came just before it). No HUD element was on screen in the two captures, so whether the HUD stays inside the narrower picture is open.
+
+**Fill on the Thor's second screen (dev build 73e1d54e, Display › Fill the screen, Swap screens on):** the log has `aspect ratio: screen shape, window 1240x1080 -> 31:27` and `aspect plan: 1 words for the 1.1481 picture`, and the game runs at 60 fps on the title screen. **Known limit on a screen narrower than 16:9:** the title screen's game logo is cut at the picture's left edge (the game's own frame, `ctl` screenshot of frame 3325); the Nintendo and HAL marks in the corners and the file menu follow the shape. So the 3D view fills such a screen, and a 2D element the game places for 16:9 can fall outside it. Nothing of the kind was seen at 21:9.
+
+Not run yet: Fill on a screen wider than 16:9, the HUD at 8:7, the menus and the movies at either shape, and a 16:9 capture of the same spot to measure how much the view changes.
 <!-- PEANUTS end -->
 
 ## Audio

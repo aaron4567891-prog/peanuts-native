@@ -105,7 +105,7 @@ static int cs_variant(const vka_shader *s) {
 }
 VkShaderModule vka_shader_cs_module(vka_shader *s) {
     VkShaderModule m = cs_variant(s) == DMSH_VK_MOD_SHUFFLE_LDS ? vka_shader_module(s, DMSH_VK_MOD_SHUFFLE_LDS) : VK_NULL_HANDLE;
-    return m ? m : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (that module not made: logged by vka_shader_module; the base one)
+    return m ? m : vka_shader_module(s, DMSH_VK_MOD_BASE);   // (that module not made: logged by vka_shader_module; the base one) PEANUTS: through vka_shader_module (vka_shader_drop_modules)
 }
 
 const char *vka_shader_lib_path(void) { return g_lib_path; }
@@ -333,9 +333,12 @@ static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
     if ((e->stage == DMSH_VK_STAGE_TCS || e->stage == DMSH_VK_STAGE_TES) && !V.tess) return "a tessellation shader on a device without tessellationShader";
     if (e->stage == DMSH_VK_STAGE_TES) {   // PEANUTS: never draw an unknown domain as triangles just because the translated SPIR-V validates.
         if (L == &g_lib) {
+            // PEANUTS: a library of this tree's chain carries the guest's own modes (vk_android_build.py tess_modes_set, lower-left origin in vka_pso.c); an older
+            // chain's library (played while its update runs) still needs a verified row
+            char chain[17]; vka_shlib_str(g_lib.h->vk_chain, chain);
             pthread_once(&g_tess_once, tess_profile);
             size_t i = 0; while (i < g_ntess && g_tess_keys[i] != e->key) i++;
-            if (i == g_ntess) return "guest domain/spacing/winding not verified for this TES and Vulkan library chain";
+            if (i == g_ntess && strcmp(chain, DMSH_VK_CHAIN)) return "guest domain/spacing/winding not verified for this TES and Vulkan library chain";
         } else return "no guest domain proof for this tessellation evaluation shader library";
     }
     // NVN2 task and mesh programs, and the pixel shaders that read their per-primitive outputs (valid only in a mesh pipeline): only with VK_EXT_mesh_shader (vka_dev.c)
