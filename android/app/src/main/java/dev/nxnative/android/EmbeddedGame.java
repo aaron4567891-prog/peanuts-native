@@ -150,7 +150,7 @@ public final class EmbeddedGame {
         maintenanceTitle(originalPath, titleId);
         if (Prefs.open(c, "embedded_prepare").getString("storage", null) == null)
             return compiledState(null, running(c));
-        return locked(c, () -> {
+        return queryLocked(c, () -> {   // PEANUTS: busy after a while, never a page that waits without end
             CompiledInventory data = compiledInventory(c, originalPath, titleId);
             return compiledState(data.files, data.busy);
         });
@@ -589,6 +589,11 @@ public final class EmbeddedGame {
     // ponytail: one compiler transaction at a time, matching PackService; per-title locks if parallel preparation is introduced.
     static <T> T locked(Context c, Callable<T> action) throws IOException {
         return PrepareControl.locked(new File(c.getFilesDir(), "native-peanuts-prepare.lock"), action);
+    }
+
+    /** PEANUTS: the same lock for an inspection, which says busy (PrepareControl.BUSY) after PrepareControl.QUERY_WAIT_MS instead of waiting without end */
+    static <T> T queryLocked(Context c, Callable<T> action) throws IOException {
+        return PrepareControl.locked(new File(c.getFilesDir(), "native-peanuts-prepare.lock"), PrepareControl.QUERY_WAIT_MS, action);
     }
 
     /** The library the published pack of this game version plays (this version's, or an older one with a compatible ABI and the profile's inputs) that a Prepare

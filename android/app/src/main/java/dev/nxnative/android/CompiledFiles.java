@@ -94,6 +94,12 @@ final class CompiledFiles {
 
     private long scan(File file, boolean deleting) throws IOException {
         owned(file);
+        return walk(file, deleting);
+    }
+
+    /** PEANUTS: below a checked top, read without following links: a child of a canonical directory that is no link is canonical too, so only the top is
+     *  canonicalized. A realpath per file (a lookup of every path component) made a stopped job's 20,000-shader folder on a microSD card slow to inspect */
+    private static long walk(File file, boolean deleting) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(file.toPath(), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (attrs.isSymbolicLink() || !attrs.isDirectory() && !attrs.isRegularFile())
             throw new IOException("Native compiler data contains a link or special file: " + file);
@@ -102,7 +108,7 @@ final class CompiledFiles {
             File[] children = file.listFiles();
             if (children == null) throw new IOException("Cannot read native compiler data: " + file);
             for (File child : children) {
-                try { size = Math.addExact(size, scan(child, deleting)); }
+                try { size = Math.addExact(size, walk(child, deleting)); }
                 catch (ArithmeticException e) { throw new IOException("Native compiler data is too large to account for.", e); }
             }
         }
