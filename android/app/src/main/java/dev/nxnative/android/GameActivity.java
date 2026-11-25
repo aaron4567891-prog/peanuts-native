@@ -188,6 +188,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         controls.openSettings = panel::open;
         combo = new PadPanel.Combo(Prefs.panelPad(this));   // Settings › Controller: in-game panel
         panel.padButtons(PadPanel.confirmBack(Prefs.padMap(this, id), Prefs.xboxButtons(this, id) == 2 ? 2 : 0));   // the game's own A and B, as the host maps them from this start
+        // PEANUTS: embedded in the frontend's task the system's Back (the edge swipe, the key) went past onBackPressed to the frontend's screen under the game, leaving
+        // the game running behind it (an Odin 2 with gesture navigation, 2026-11-25): a callback of this window's own takes Back first, as onBackPressed does standalone
+        if (BuildConfig.NX_EMBEDDED) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         panel.onOpen = this::releaseGameInput;
         // The layout editor needs the whole screen: the panel closes, and Paused (over the controls: its first tap would continue the game) hides while it is open;
         // the game stays paused
