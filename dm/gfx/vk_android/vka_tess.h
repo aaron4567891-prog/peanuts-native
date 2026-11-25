@@ -1,5 +1,5 @@
-// PEANUTS: the offline translator currently emits triangle domain, equal spacing and guest CCW for every TES.
-// Only TES keys whose guest mode was verified against their Vulkan chain may run. pack_android.py ships game.tsv verbatim.
+// PEANUTS: libraries of chains before tess_modes_set (vk_android_build.py) have triangle domain, equal spacing and guest CCW in every TES; from such a
+// library only TES keys whose guest mode was verified against its Vulkan chain may run (vka_shader.c refusal). This tree's chain takes the guest's modes. pack_android.py ships game.tsv verbatim.
 #pragma once
 #include <stdint.h>
 #include <stdio.h>

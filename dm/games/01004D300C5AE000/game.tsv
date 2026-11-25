@@ -39,7 +39,7 @@ sys_resource	0x0
 # Reviewed FPSLocker Warehouse v4 memory writes for this exact main (01004D300C5AE000/A6CE40DC3AEDB1BE.yaml, interval offsets found by Hazerou); no executable patch or
 # arbitrary YAML evaluation. The frame interval set to 0 unlocks the game's own 30 fps pacing and makes it step by the time that passed; the dynamic resolution's GPU
 # frame-time budget (max 1.95, min 1.7 at 30 fps) follows the limit. The host's frame limit picks the rate: the launcher's choices from 20 to 120, 60 when chosen
-# without a value. Game owned by default (fps_owned_default, GitHub issue #153): with the interval at 0 an 8+ Gen 1 collapsed to 4 fps in the overworld at the 30
+# without a value. Game owned by default before 0.1.8 (fps_owned_default, GitHub issue #153; 60 fps by default since, the owner's call): with the interval at 0 an 8+ Gen 1 collapsed to 4 fps in the overworld at the 30
 # and 60 limits alike, every game thread waiting on the others while the GPU idled, and the frames slowed step by step (24, 16, 11, 6, 4 fps); the game's own 30
 # fps pacing held 30 there
 fps_limit	60
@@ -48,6 +48,13 @@ fps_limit_max	120
 fpslocker	a6ce40dc3aedb1becacd2f1ff4515307	zero_i32	0xa76728/0x50	1	0
 fpslocker	a6ce40dc3aedb1becacd2f1ff4515307	inverse_f32	0xa767b0/0x140/0x1b0/0x20/0x34	1	30:1.95
 fpslocker	a6ce40dc3aedb1becacd2f1ff4515307	inverse_f32	0xa767b0/0x140/0x1b0/0x20/0x38	1	30:1.7
+# PEANUTS end
+# PEANUTS begin: picture shapes without code of the game's own (aspect_plan, dm/host/aspect_plan.h)
+# The game builds its screen size at main+0x747408 (mov x8,#1920; movk x8,#1080,lsl #32) and the row makes the width the one for the picture's shape (2520 for
+# 21:9, 1234 for 8:7), read on the 1.1.0 pack's main. The site is the one of the community's 21:9 patch for this build (Fl4sh9174,
+# Switch-Emulator-Ultrawide-FPS-Mods), which says the cameras and part of the menus follow it. The row alone gives Game settings > Display > Fill (the screen's own shape); 21:9 on the top screen
+# and 8:7 on the second screen were seen on an AYN Thor with aspect rows, since taken out (the note).
+aspect_plan	a6ce40dc3aedb1becacd2f1ff4515307	width_movz	m0x747408	08f080d2
 # PEANUTS end
 
 # ---- Shader split (shader_split.py; BNSH in HAL's .cmp containers, the loose shader/ files and main) ----

@@ -45,6 +45,7 @@ public final class GenericProfile {
             profile = asset(c, new File(dir, titleId + ".profile.bin"), installed, true);
         }
         File seed = asset(c, new File(dir, titleId + ".seed"), installed, false);
+        // The game's programs (vertex and pixel shader pairs): their shader parts are compiled before the game starts (vka_pso.c pp_prepare).
         File pairs = asset(c, new File(dir, titleId + ".pairs"), installed, false);
         File programs = BuildConfig.NX_EMBEDDED ? null : asset(c, new File(dir, titleId + ".programs"), installed, false);
         return java.util.Arrays.asList("DM_PROFILE_PATH=" + profile.getPath(),
@@ -62,7 +63,7 @@ public final class GenericProfile {
             stream = c.getAssets().open(path);
         } catch (FileNotFoundException e) {
             if (!required) return null;
-            throw new IOException("This build has no generic host profile at assets/" + path, e);
+            throw new IOException("This app version is missing a file it needs for this game. Install the app again, then tap Retry.\nNo generic host profile at assets/" + path, e);
         }
         try (InputStream in = stream) {
             return install(in, dest, installed);
