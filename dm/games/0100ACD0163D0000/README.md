@@ -15,7 +15,7 @@ Two pull requests brought this game up before this profile, separately: [#339](h
 | A 2 GB block: `mem_reserve 0x80000000`, `mem_alias 0x58000000` | `game.tsv` | the host heap lies outside the block; see [Memory](#memory) |
 | `sys_resource 0x2000000` | `game.tsv` | the NPDM's 32 MB of system resource: virtual address memory |
 
-No frame-rate key: the game asks for present interval 2 and runs at 30 fps, as on the Switch.
+The game asks for present interval 2 and runs at 30 fps, as on the Switch. On Android it plays Game owned (that 30) by default; frame limits up to 60 are an experimental choice ([Frame rate](#frame-rate)). <!-- PEANUTS -->
 
 ## Files and shaders
 
@@ -39,6 +39,9 @@ No frame-rate key: the game asks for present interval 2 and runs at 30 fps, as o
 ## Frame rate
 
 - **Current:** 30 fps in the diner on the Mac (an Apple M6, headless): frame time p50 33.4 / p95 42.8 ms, GPU p50 9.7 ms, about a minute after it loaded; the first seconds there are slower while pipelines are built on first use (p50 41.8 ms), and there is no `pso_manifest.tsv` yet. #384 runs it at 60 with `present_interval display` (the engine's own cap is 62); not taken here.
+- **What holds 30** (`main` 1.0.5, `feae83dc…`, read from the disassembly): the window is built with present interval 2 (`nvnWindowBuilderSetPresentInterval(…, 2)` at `main+0xb6ce70`; `nvnWindowSetPresentInterval` is never called). The engine's own limit is `UGameEngine::GetMaxTickRate` (vtable `main+0x3353848` slot `0x158`, `main+0x1283dd4`): with `GSystemSettings.bUseVSync` on (`main+0x5117244`; `bUseVSync=TRUE` in `Switch-BmSystemSettings.ini`) it returns the float at `GEngine+0x884` (`GEngine` at `main+0x511a150`), the 62 of `MaxSmoothedFrameRate=62` as far as #384's 60 shows; nothing in `main` writes it. `FrameRateLimitingSetting=7` (`GEngine+0x9a0`) is only the debug menu's "Limit FPS" index (7 = 30 fps in its table at `main+0x2cc3910`); no native code reads it to pace frames. The game's own benchmark mode (`RPlayerController::SetBenchmarkingActive`, `main+0x20178c4`) uncaps by clearing vsync, that index and `bSmoothFrameRate`. <!-- PEANUTS -->
+- **Game speed follows the elapsed time.** The time update (`main+0x1932960`) takes `appSeconds()` each frame, sleeps to `1 / GetMaxTickRate()` and sets `GDeltaTime` (`main+0x32b6570`) to the measured time, sleep included (no clamp: `MaxDeltaTime=0.0`); the fixed step (`GUseFixedTimeStep`, `main+0x4840464`, 1/30 s) is off unless the `USEFIXEDTIMESTEP` console command turns it on. So a rate above 30 should not speed the game up; the game's own systems at 40-60 (Batmobile physics, combat timing, cutscene sync) are not checked. <!-- PEANUTS -->
+- **Android (experimental):** `fps_limit_present 1` offers Game owned and frame limits of 20 to 60 fps; a limit passes interval 1 (`DM_FPSLOCKER_INTERVAL`), the host's limiter, and the `fpslocker` row `target_f32 0x511a150/0x884`, which writes the chosen rate into the engine's limit each frame, so the engine paces itself at it. Game owned is the recommended choice on every phone (`recommend any fps_cap=own`), and `thermal_cap 1` holds 30 while the phone is hot. Expected (from GPU time alone, docked 1080p with the Turnip road fixes): an Odin 2 (GPU p50 about 24.5 ms) about 40 fps at best, a Galaxy S24 Ultra (about 22 ms) about 45; 60 is out of reach on both. Not measured yet on a device. <!-- PEANUTS -->
 
 ## Mac routes
 
@@ -65,7 +68,7 @@ No frame-rate key: the game asks for present interval 2 and runs at 30 fps, as o
 ## Open
 
 - iOS: no IPA built yet; untested on a device (the 2 GB block comes from #384's iPad run).
-- 60 fps, picture settings (render scale, the engine's SMAA): #384 has both; not taken here.
+- Picture settings (render scale, the engine's SMAA): #384 has both; not taken here. The frame limits above 30 on a device: rate, pacing and game speed. The dynamic resolution's budget (`[DynamicResolution] FrameTimeBudget=33.3`, `bLockedToMin=True`) is left at 30 fps. <!-- PEANUTS -->
 - Only update 1.0.5 is registered.
 
 ## Found on this game
