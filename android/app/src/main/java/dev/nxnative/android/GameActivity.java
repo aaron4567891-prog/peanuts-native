@@ -212,10 +212,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         handle.setContentDescription("Open the in-game panel");
         handle.setOnClickListener(v -> panel.open());   // TalkBack's double tap
         root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
+        // PEANUTS: the same handle on the left edge (a swipe in to the right): a handheld's own overlay can own the right edge (the AYN Odin 2's game assistant)
+        View leftHandle = new View(this);
+        float[] downL = {-1};
+        leftHandle.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) downL[0] = e.getRawX();
+            else if (a == MotionEvent.ACTION_MOVE && downL[0] >= 0 && e.getRawX() - downL[0] > 24 * dp) { downL[0] = -1; panel.open(); }
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) downL[0] = -1;
+            return true;
+        });
+        leftHandle.setContentDescription("Open the in-game panel");
+        leftHandle.setOnClickListener(v -> panel.open());
+        root.addView(leftHandle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.START | Gravity.TOP));
         // Auto with a gamepad connected, or Off: the handle goes with the controls (Back or a gamepad's Home button opens the panel)
-        controls.onSwitch = v -> handle.setVisibility(v ? View.VISIBLE : View.GONE);
+        controls.onSwitch = v -> { handle.setVisibility(v ? View.VISIBLE : View.GONE); leftHandle.setVisibility(v ? View.VISIBLE : View.GONE); };
         controls.setMode(TouchControls.mode(this));
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handle.setTranslationY((b - t) * 0.3f - 70 * dp));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { handle.setTranslationY((b - t) * 0.3f - 70 * dp); leftHandle.setTranslationY((b - t) * 0.3f - 70 * dp); });
         // Paused (pause(): the in-game panel's Pause, or the screen coming back with pause-on-return on): the game is suspended until a tap, or A / Start on a gamepad.
         // Under the panel and its handle, so Stop stays reachable
         pausedView = new TextView(this);

@@ -33,6 +33,8 @@ import android.widget.TextView;
  * (PadPanel.confirmBack, the game's Button mapping). The focused row has a yellow frame (focusMoved): the theme's own focus highlight is hard to see on the panel.
  */
 final class SidePanel extends FrameLayout {
+    // PEANUTS: embedded in a frontend (Duet Plus) the panel slides in from the left edge: a handheld's own overlay can own the right edge (the AYN Odin 2's game assistant)
+    static final boolean LEFT = BuildConfig.NX_EMBEDDED;
     private final Activity act;
     private final LinearLayout box, tabs;
     private final View sheet;
@@ -93,7 +95,7 @@ final class SidePanel extends FrameLayout {
         tabs.setBackgroundColor(0xFF2D2E31);
         sh.addView(tabs, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         sh.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        addView(sh, new LayoutParams(PanelLook.widthPx(Prefs.panelSize(a), dp, a.getResources().getDisplayMetrics().widthPixels), LayoutParams.MATCH_PARENT, Gravity.END));
+        addView(sh, new LayoutParams(PanelLook.widthPx(Prefs.panelSize(a), dp, a.getResources().getDisplayMetrics().widthPixels), LayoutParams.MATCH_PARENT, LEFT ? Gravity.START : Gravity.END));
         sheet = sh;
         getViewTreeObserver().addOnGlobalFocusChangeListener(this::focusMoved);
         setVisibility(GONE);
@@ -116,7 +118,7 @@ final class SidePanel extends FrameLayout {
         build();
         look();
         setVisibility(VISIBLE);
-        sheet.setTranslationX(sheet.getLayoutParams().width);
+        sheet.setTranslationX(LEFT ? -sheet.getLayoutParams().width : sheet.getLayoutParams().width);
         sheet.animate().translationX(0).setDuration(180).start();
         post(() -> { if (open && !isInTouchMode()) focusFirst(); });
         removeCallbacks(tick);
@@ -128,7 +130,7 @@ final class SidePanel extends FrameLayout {
         open = false;
         heldDir = stickHeld = PadPanel.NONE;
         removeCallbacks(repeat);
-        sheet.animate().translationX(sheet.getLayoutParams().width).setDuration(150).withEndAction(() -> { if (!open) setVisibility(GONE); }).start();
+        sheet.animate().translationX(LEFT ? -sheet.getLayoutParams().width : sheet.getLayoutParams().width).setDuration(150).withEndAction(() -> { if (!open) setVisibility(GONE); }).start();
     }
 
     /**
