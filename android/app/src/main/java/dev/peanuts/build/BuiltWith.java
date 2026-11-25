@@ -24,7 +24,7 @@ public final class BuiltWith {
     /** The oldest release whose library the upgrade takes */
     static final String FAST_FROM = "0.1.7";
     /** This release's test builds (0.1.8): the upgrade takes them, and they read as this app version */
-    static final String[] THIS_CYCLE = {"c9337a3f4e01", "68162be2976c"};
+    static final String[] THIS_CYCLE = {"c9337a3f4e01", "68162be2976c", "6874df3070a8", "8216564a1b8e", "9c8876fc00b4"};   // PEANUTS: and this fork's chain: the Duet distribution before 0.1.8 and its steps (vk_android_upgrade.py HOPS)
 
     /** What the sheet says: the kind, and the release (null: this app version) */
     public static final class Result {

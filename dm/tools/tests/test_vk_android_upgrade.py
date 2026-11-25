@@ -21,7 +21,7 @@ import vk_android_upgrade as U   # noqa: E402
 
 VK = delta.VK
 UPGRADE = TOOLS / 'vk_android_upgrade.py'
-OLD, MID, SAMP = 'c679ddfbc5db', 'c9337a3f4e01', '68162be2976c'
+OLD, MID, SAMP = '6874df3070a8', '8216564a1b8e', '9c8876fc00b4'   # PEANUTS: this fork's chain (upstream's c679ddfbc5db, c9337a3f4e01, 68162be2976c)
 OLD_ABI = '3d4e8bb1e1e8'
 NEW, NEW_ABI = U.committed('DMSH_VK_CHAIN'), U.committed('DMSH_VK_ABI')
 T2 = 'fp_t_cb720898_2000005A'      # handle type 2: sampler ID in uniform slot 7, byte 0 (test_vk_android_type2_sampler.py)
