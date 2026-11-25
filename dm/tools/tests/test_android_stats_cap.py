@@ -122,6 +122,7 @@ class StatsCapJvm(unittest.TestCase):
             d = Path(d); (d / 'stub').mkdir()
             (d / 'stub/BuildConfig.java').write_text(stub)
             srcs = [SRC / f'{n}.java' for n in ('Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs', 'FrameRateCaps')]
+            srcs += [SRC.parent.parent / 'peanuts/build/RuntimeShaderMap.java', SRC / 'EmbeddedInput.java']   # PEANUTS: ShaderLibs and DumpLayout's dependencies in this fork
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
