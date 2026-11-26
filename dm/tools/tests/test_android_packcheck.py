@@ -58,7 +58,7 @@ class Jvm(unittest.TestCase):
         cls.td = tempfile.TemporaryDirectory(prefix='packcheck_')
         cls.t = Path(cls.td.name).resolve()
         (cls.t / 'BuildConfig.java').write_text(test_nup.Launcher.STUB)
-        mods = ('Nup', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Verdict', 'GameList', 'Frontend')
+        mods = ('Nup', 'Nacp', 'Nsp', 'Zstd', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Profile', 'ShaderLibs', 'PickedPath', 'CopyPlan', 'Verdict', 'GameList', 'Frontend')
         sources = [SRC / f'{c}.java' for c in mods]
         sources += [SRC.parent.parent / 'peanuts/build/RuntimeShaderMap.java', TEST, cls.t / 'BuildConfig.java']
         r = subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Xlint:-deprecation', '-d', str(cls.t / 'classes'), *map(str, sources)],
