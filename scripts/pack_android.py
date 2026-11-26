@@ -598,7 +598,8 @@ def _run_in_process_once(script, args, env, log, progress, mode):   # PEANUTS: r
 # PEANUTS begin: the phone's rewrite on its fast cores (issue #120, peanuts/docs/INCREMENTAL-BUILD.md "The rewrite on the fast cores")
 REWRITE_RERUN = 75                 # the worker's exit when its tool asked to be run again: the variables are on its last line, after RERUN_LINE
 RERUN_LINE = 'pn-rewrite-rerun '   # (a tool's own exit 75, or such a line alone, is not a rerun)
-REWRITE_BOOT = ('import json, runpy, sys\n'
+from split_pool import LIFETIME_CHECK, lifetime_fds   # PEANUTS: an embedded (owned) Prepare's rewrite worker takes the lifetime lease, as the split's and Oodle's do
+REWRITE_BOOT = LIFETIME_CHECK + ('import json, runpy, sys\n'
                 'sys.argv = sys.argv[1:]; sys.path.insert(0, sys.argv[0].rsplit("/", 1)[0])\n'
                 'try: runpy.run_path(sys.argv[0], run_name="__main__")\n'
                 'except SystemExit as e:\n'
@@ -638,7 +639,7 @@ def _rewrite_worker_once(cmd, script, args, env, log, progress, mode):   # pn_re
         tee = ProgressTee(f, sys.stdout, *progress) if progress else f
         p = subprocess.Popen(cmd + ['-c', REWRITE_BOOT, str(script)] + [str(a) for a in args], env={**os.environ, **env},
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='backslashreplace',
-                             start_new_session=True)
+                             start_new_session=True, pass_fds=lifetime_fds(cmd))   # PEANUTS: without the lease nxpack_worker stops ("preparation lifetime unavailable: Bad file descriptor")
         # the pipe is read in a thread: a stop (an exception the packer raises in this thread, at its next bytecode) reached a read of it only with the
         # worker's next line, and in_forks' parent prints one only as each child is done (ACNH's spin phase on two workers: about 30 s), past the 20 s
         # after which PackService ends the process (found in review); a read that fails (the log's storage full) ends the worker here as before

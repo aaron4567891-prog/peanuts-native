@@ -188,6 +188,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         controls.openSettings = panel::open;
         combo = new PadPanel.Combo(Prefs.panelPad(this));   // Settings › Controller: in-game panel
         panel.padButtons(PadPanel.confirmBack(Prefs.padMap(this, id), Prefs.xboxButtons(this, id) == 2 ? 2 : 0));   // the game's own A and B, as the host maps them from this start
+        // PEANUTS: embedded in the frontend's task the system's Back (the edge swipe, the key) went past onBackPressed to the frontend's screen under the game, leaving
+        // the game running behind it (an Odin 2 with gesture navigation, 2026-11-25): a callback of this window's own takes Back first, as onBackPressed does standalone
+        if (BuildConfig.NX_EMBEDDED) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         panel.onOpen = this::releaseGameInput;
         // The layout editor needs the whole screen: the panel closes, and Paused (over the controls: its first tap would continue the game) hides while it is open;
         // the game stays paused
@@ -209,10 +212,23 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         handle.setContentDescription("Open the in-game panel");
         handle.setOnClickListener(v -> panel.open());   // TalkBack's double tap
         root.addView(handle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.END | Gravity.TOP));
+        // PEANUTS: the same handle on the left edge (a swipe in to the right): a handheld's own overlay can own the right edge (the AYN Odin 2's game assistant)
+        View leftHandle = new View(this);
+        float[] downL = {-1};
+        leftHandle.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) downL[0] = e.getRawX();
+            else if (a == MotionEvent.ACTION_MOVE && downL[0] >= 0 && e.getRawX() - downL[0] > 24 * dp) { downL[0] = -1; panel.open(); }
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) downL[0] = -1;
+            return true;
+        });
+        leftHandle.setContentDescription("Open the in-game panel");
+        leftHandle.setOnClickListener(v -> panel.open());
+        root.addView(leftHandle, root.indexOfChild(panel), new FrameLayout.LayoutParams(Math.round(20 * dp), Math.round(140 * dp), Gravity.START | Gravity.TOP));
         // Auto with a gamepad connected, or Off: the handle goes with the controls (Back or a gamepad's Home button opens the panel)
-        controls.onSwitch = v -> handle.setVisibility(v ? View.VISIBLE : View.GONE);
+        controls.onSwitch = v -> { handle.setVisibility(v ? View.VISIBLE : View.GONE); leftHandle.setVisibility(v ? View.VISIBLE : View.GONE); };
         controls.setMode(TouchControls.mode(this));
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handle.setTranslationY((b - t) * 0.3f - 70 * dp));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { handle.setTranslationY((b - t) * 0.3f - 70 * dp); leftHandle.setTranslationY((b - t) * 0.3f - 70 * dp); });
         // Paused (pause(): the in-game panel's Pause, or the screen coming back with pause-on-return on): the game is suspended until a tap, or A / Start on a gamepad.
         // Under the panel and its handle, so Stop stays reachable
         pausedView = new TextView(this);
@@ -230,9 +246,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         setContentView(root);
         dev.peanuts.TvPicture.fit(this);   // PEANUTS: on a TV or monitor, a picture of at most 1080 lines and the TV's game mode (#358)
         immersive();
-        if (!BuildConfig.NX_EMBEDDED && !dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
-            dev.peanuts.Companion.start(this, getIntent().getStringExtra("name"));   // PEANUTS: the companion on the second display
-            dev.peanuts.launch.RecentGames.touch(this, getIntent().getStringExtra("peanuts_list_id") != null ? getIntent().getStringExtra("peanuts_list_id") : id, getIntent().getStringExtra("name"));   // PEANUTS: last-3-played dynamic shortcuts (LAUNCHERS.md), by the title ID the list holds (an edition's start: MainActivity.start)
+        // PEANUTS: embedded, the frontend says whether the second screen is the game's (duet_second_screen: Duet's No Companion is not Off or App for it); without
+        // the extra the display is left alone, as before
+        boolean secondScreen = !BuildConfig.NX_EMBEDDED || getIntent().getBooleanExtra("duet_second_screen", false);
+        if (secondScreen && !dev.peanuts.build.ShaderCapture.active(this)) {   // PEANUTS: preparation is not a play session
+            dev.peanuts.Companion.start(this, getIntent().getStringExtra("name"));   // PEANUTS: the companion on the second display, else the game's stats page there; it starts the game hold too
+            if (!BuildConfig.NX_EMBEDDED) dev.peanuts.launch.RecentGames.touch(this, getIntent().getStringExtra("peanuts_list_id") != null ? getIntent().getStringExtra("peanuts_list_id") : id, getIntent().getStringExtra("name"));   // PEANUTS: last-3-played dynamic shortcuts (LAUNCHERS.md), by the title ID the list holds (an edition's start: MainActivity.start)
         } else if (BuildConfig.NX_EMBEDDED) dev.peanuts.GameHold.start(this, getIntent().getStringExtra("name"));   // PEANUTS: embedded, no companion: the game hold alone (the embedded manifest puts it in this process)
         TextInput.screen(this);
         CtrlScreen.screen(this);   // the controller applet's join screen shows on this screen (again, when the game was waiting on it as the screen was recreated)
@@ -713,7 +732,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (prof != null) env.addAll(prof.optionsEnv(optEnv -> Prefs.gameOption(this, id, optEnv)));
         // PEANUTS: DM_VK_TU_FLUSHALL (a game option): Turnip reads TU_DEBUG once, when the first Vulkan device of the process is made (the readiness check's), so the
         // option's TU_DEBUG=flushall goes into the environment here, with the option's line; an env.txt TU_DEBUG line comes later and wins (Batman: Arkham Knight's road decals)
-        if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");
+        if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");   // PEANUTS: flushall only: sysmem, nolrz and noubwc as well drew dark 16-px squares at a crossing on an Adreno 740 (Odin 2) that flushall alone does not (2026-11-26)
         Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
         env.add(CrtFilter.line(this, id));   // PEANUTS: the CRT filter (Settings › Display, Game settings, the in-game panel; CrtFilter)

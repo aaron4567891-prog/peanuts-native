@@ -75,6 +75,13 @@ public final class BuiltWith {
         return best.kind == Kind.OLD && unknown ? UNKNOWN : best;
     }
 
+    /** PEANUTS: whether a library of version chain is this app version's or one the in-place upgrade takes (CURRENT or FAST): an embedded Prepare keeps
+     *  such a library and upgrades it (EmbeddedGame.keptLibrary, PackService.upgradeKeptLibrary), and makes any other again */
+    public static boolean upgrades(String chain, String current) {
+        Kind k = of(chain, current).kind;
+        return k == Kind.CURRENT || k == Kind.FAST;
+    }
+
     /** The chip's or the line's words: "Built with 0.1.3", "Built with this app version"; null for UNKNOWN */
     public static String label(Result r) {
         return r == null || r.kind == Kind.UNKNOWN ? null : "Built with " + (r.release == null ? "this app version" : r.release);

@@ -57,9 +57,15 @@ class Wiring(unittest.TestCase):
         self.assertIn('Java_dev_peanuts_Bridge_graphBars', (REPO / 'dm' / 'peanuts' / 'peanuts_graph.c').read_text())
         self.assertIn('PILL_BARS = 6, PILL_FRAMES = 20;', (OV / 'Hud.java').read_text())
         self.assertIn('FPS_SIZE = 1f, UNIT_SIZE = 1f, SECONDARY_SIZE = 1f, GRAPH_SIZE = 1f;', (OV / 'Hud.java').read_text())
-        self.assertIn('new IconSpan(IconSpan.SEP, SEP)', (OV / 'Hud.java').read_text())
-        self.assertIn('view.setBackground(new PillBg());', (OV / 'Hud.java').read_text())
-        self.assertIn('RIM = 0x4DD9A066', (OV / 'PillBg.java').read_text())
+        self.assertIn('new IconSpan(IconSpan.SEP, PillBg.withAlpha(c.getColor(dev.nxnative.android.R.color.nx_pill_rim), SEP_A))', (OV / 'Hud.java').read_text())
+        self.assertIn('view.setBackground(new PillBg(view.getContext()));', (OV / 'Hud.java').read_text())
+        pb = (OV / 'PillBg.java').read_text()
+        for k in ('RIM_A = 0x4D, TOP_A = 0x4D;', 'GLOW_A = {0x29, 0x17, 0x0A};', 'FILL_A = 0xB8;', 'R.color.nx_pill_rim', 'R.color.nx_pill_sheen', 'R.color.nx_pill_fill_top', 'R.color.nx_pill_fill_body'):
+            self.assertIn(k, pb)
+        # the pill's own colours are resources an embedding app overrides (as nx_panel_*); standalone keeps the peanut palette
+        cx = (REPO / 'android' / 'app' / 'src' / 'main' / 'res' / 'values' / 'colors.xml').read_text()
+        for name, rgb in (('nx_pill_rim', 'D9A066'), ('nx_pill_sheen', 'FFD6A0'), ('nx_pill_fill_top', '402C18'), ('nx_pill_fill_body', '140D07')):
+            self.assertIn('<color name="%s">#%s</color>' % (name, rgb), cx)
 
     def test_graph_hook(self):
         n = (REPO / 'android' / 'app' / 'src' / 'main' / 'cpp' / 'nxlaunch.c').read_text()
@@ -111,7 +117,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('int[] pm = slot == 1 ? dev.peanuts.overlay.Hud.margins(view, h, this.inL, this.inT, this.inR) : null;   // PEANUTS', o)
         self.assertLess(o.index('Hud.margins(view'), o.index('int bw = w + inL + inR, bh = h + inT;'))
         self.assertIn('public static int[] margins(android.view.View view, int h, int l, int t, int r)', h)
-        for k in ('icon(d, IconSpan.TEMP, lv)', 'icon(d, IconSpan.BATTERY, lv)', 'icon(d, IconSpan.RAM, lv)', 'GREY = 0xFFA89A8A, ICON = 0xFFE6DCCF, SECONDARY = 0xFFD6CDC2, SEP = 0x73D9A066'):
+        for k in ('icon(d, IconSpan.TEMP, lv)', 'icon(d, IconSpan.BATTERY, lv)', 'icon(d, IconSpan.RAM, lv)', 'GREY = 0xFFA89A8A, ICON = 0xFFE6DCCF, SECONDARY = 0xFFD6CDC2, SEP_A = 0x73'):
             self.assertIn(k, h)
         span = (OV / 'HistogramSpan.java').read_text()
         self.assertIn('{0xFF4CAF50, 0xFFFFC107, 0xFFF44336}', span)   # the table keeps green bars on pace

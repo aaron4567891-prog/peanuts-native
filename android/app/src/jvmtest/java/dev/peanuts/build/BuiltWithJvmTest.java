@@ -22,6 +22,9 @@ public final class BuiltWithJvmTest {
         for (String[] o : old) check(BuiltWith.of(o[0], CUR).kind == BuiltWith.Kind.OLD && o[1].equals(BuiltWith.of(o[0], CUR).release), o[0] + " is " + o[1]);
         for (String c : new String[] {"327c6383b614", "66d1dd2cd5ff", "", null}) check(BuiltWith.of(c, CUR).kind == BuiltWith.Kind.UNKNOWN, c + ": unknown");
         check(BuiltWith.of("327c6383b614", "327c6383b614").kind == BuiltWith.Kind.CURRENT, "the build's own version wins over the table");
+        // PEANUTS: what an embedded Prepare keeps (EmbeddedGame.keptLibrary): this version's, or one the upgrade takes (the Duet distribution's 6874df3070a8 too)
+        check(BuiltWith.upgrades(CUR, CUR) && BuiltWith.upgrades("6874df3070a8", CUR) && BuiltWith.upgrades("c679ddfbc5db", CUR), "kept: current and upgradable");
+        for (String c : new String[] {"e084efc69b46", "327c6383b614", "", null}) check(!BuiltWith.upgrades(c, CUR), c + ": made again, not kept");
 
         // the words
         check("Built with 0.1.3".equals(BuiltWith.label(BuiltWith.of("4d3a924dcd04", CUR))), "old label");

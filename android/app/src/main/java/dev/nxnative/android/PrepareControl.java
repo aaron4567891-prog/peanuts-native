@@ -156,13 +156,48 @@ final class PrepareControl {
         }
     }
 
-    static <T> T locked(File file, Callable<T> action) throws IOException {
-        synchronized (LOCK) {
-            try (FileChannel channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                 FileLock ignored = channel.lock()) {
-                return action.call();
-            } catch (IOException e) { throw e; }
-            catch (Exception e) { throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage(), e); }
+    static <T> T locked(File file, Callable<T> action) throws IOException { return locked(file, -1, action); }
+
+    // PEANUTS begin: inspection gives up instead of waiting without end
+    /** This process's holder of the prepare lock (reentrant); LOCK stays the short lease monitor, so a long action no longer holds alive() and tryIdle() too */
+    private static final java.util.concurrent.locks.ReentrantLock PREPARE = new java.util.concurrent.locks.ReentrantLock();
+    /** How long an inspection (EmbeddedGame.queryLocked: the Native play page, the storage list) waits for the prepare lock before it says busy */
+    static final long QUERY_WAIT_MS = 15_000;
+    static final String BUSY = "Native preparation data is in use by another step (a preparation, a game start or a deletion). Try again in a moment.";
+
+    /**
+     * The prepare lock (this process's threads, then other processes' by the lock file) around action. waitMs &lt; 0: waits until it is free (every writer);
+     * else at most waitMs, then IOException(BUSY). The Native play page and Settings › Native Play storage waited without end behind another holder (an
+     * Odin 2 after a force-stop beside a stopped Batman: Arkham Knight job, 2026-11-25: over 2 minutes with nothing shown)
+     */
+    static <T> T locked(File file, long waitMs, Callable<T> action) throws IOException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(0, waitMs));
+        if (waitMs < 0) PREPARE.lock();
+        else {
+            try {
+                if (!PREPARE.tryLock(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS)) throw new IOException(BUSY);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new java.io.InterruptedIOException(BUSY);
+            }
+        }
+        try (FileChannel channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             FileLock ignored = waitMs < 0 ? channel.lock() : lockBy(channel, deadline)) {
+            return action.call();
+        } catch (IOException e) { throw e; }
+        catch (Exception e) { throw new IOException(e.getMessage() == null ? e.toString() : e.getMessage(), e); }
+        finally { PREPARE.unlock(); }
+    }
+
+    /** The file lock when another process frees it before deadline (System.nanoTime), else IOException(BUSY) */
+    private static FileLock lockBy(FileChannel channel, long deadline) throws IOException {
+        for (;;) {
+            FileLock lock = channel.tryLock();
+            if (lock != null) return lock;
+            if (System.nanoTime() - deadline >= 0) throw new IOException(BUSY);
+            try { Thread.sleep(100); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new java.io.InterruptedIOException(BUSY); }
         }
     }
+    // PEANUTS end
 }

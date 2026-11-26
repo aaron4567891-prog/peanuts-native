@@ -428,7 +428,8 @@ public final class Companion {
     public static void start(Activity game, String gameName) {
         if (listener != null) return;
         // A pack from before main.orig.bin gets the file now, on a thread of its own, before the host starts: the runtime waits for it (dev.peanuts.pack.PackUpgrade)
-        try { dev.peanuts.pack.PackUpgrade.atGameStart(game); } catch (RuntimeException e) { Log.w(TAG, "pack upgrade: " + e); }
+        if (!dev.nxnative.android.BuildConfig.NX_EMBEDDED)   // PEANUTS: an embedded frontend's packs are its own, prepared with main.orig.bin and never written by the game
+            try { dev.peanuts.pack.PackUpgrade.atGameStart(game); } catch (RuntimeException e) { Log.w(TAG, "pack upgrade: " + e); }
         stopped = false;
         startedAt = android.os.SystemClock.elapsedRealtime();
         preparedSeen = false;

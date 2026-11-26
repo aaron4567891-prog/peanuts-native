@@ -47,15 +47,29 @@ shader_key_skip	0x770+0x78
 subgroup_one_lane	752e5bf8b7496d94
 subgroup_one_lane	da62b52f4641ad83
 option	DM_VK_ONE_LANE	Road tiles fix	Runs the tile shaders one lane at a time so roads draw without grey squares. Restart the game to apply.	restart
-# Turnip: the squares above (S24 Ultra, Turnip Gen8 V39)
+# Turnip: the squares above (S24 Ultra, Turnip Gen8 V39; README.md, Android)
 recommend	driver.id=18	option.DM_VK_ONE_LANE=on
 # PEANUTS: dark stair-stepped 16-pixel blocks over the road markings on Turnip, changing as the view moves (S24 Ultra with Turnip Gen8 V39; Odin 2 with Turnip v27): the road
 # decals read the depth of the G-buffer pass's earlier draws, which Turnip had written only in some 16-pixel tiles at that point. TU_DEBUG=flushall draws them clean at the same
 # 30 fps (README, Android, 2026-11-25). Recommended on Turnip
-option	DM_VK_TU_FLUSHALL	Road markings fix	Flushes the GPU's caches after every draw so road decals draw without dark blocks. Turnip only. Restart the game to apply.	restart
+option	DM_VK_TU_FLUSHALL	Road markings fix	Flushes the GPU's caches after every draw, so road markings and decals draw without dark blocks. Turnip only. Restart the game to apply.	restart
+# PEANUTS: the option sets TU_DEBUG=flushall only. On an Adreno 740 (Odin 2) sysmem, nolrz and noubwc as well drew dark 16-pixel squares at a crossing that blink between
+# frames, which flushall alone does not (2026-11-26, README.md, Android)
 recommend	driver.id=18	option.DM_VK_TU_FLUSHALL=on
 # PEANUTS: road decals (markings, cracks) switching on and off for about half a second at a time with the camera still (S24 Ultra with Turnip Gen8 V39; Odin 2 with Turnip v27):
 # the game hides a decal while its samples-passed report reads 0, and on Turnip about 9 of 11 reports a frame read 0. With every report written 1 (DM_VK_OCCLUSION=0) they stay
 # drawn, at the same 30 fps (README, Android, 2026-11-25). Recommended on Turnip
 option	DM_VK_NO_OCCLUSION	Decal blinking fix	Counts every object as visible so road markings and decals stop blinking. Costs some GPU time. Restart the game to apply.	restart
+# Turnip: the blinking above (README.md, Android)
 recommend	driver.id=18	option.DM_VK_NO_OCCLUSION=on
+
+# ---- Frame rate ----
+# PEANUTS: the game's 30 is its window's present interval 2 (nvnWindowBuilderSetPresentInterval(…, 2) at main+0xb6ce70; it never sets another). The engine's own limit is
+# UGameEngine::GetMaxTickRate (vtable slot 0x158, main+0x1283dd4): with GSystemSettings.bUseVSync (main+0x5117244, on) it returns the float at GEngine+0x884, and the time
+# update (main+0x1932960) sleeps to it and steps the game by the measured elapsed time (MaxDeltaTime=0). The limit list is experimental (README, Frame rate)
+fps_limit_present	1
+# PEANUTS: GEngine (main+0x511a150) +0x884: the engine's limit written to the chosen one each frame (its 62 from MaxSmoothedFrameRate=62 otherwise, as #384 ran it at 60)
+fpslocker	feae83dc9e9fb34c77d0a62f1fa9ae9f	target_f32	0x511a150/0x884	1	0
+thermal_cap	1
+# PEANUTS: Game owned (the game's own 30) is the recommended cap on every phone: the GPU takes 22-25 ms a frame docked on an S24 Ultra and an Odin 2 (README.md, Android), so 60 is out of reach
+recommend	any	fps_cap=own

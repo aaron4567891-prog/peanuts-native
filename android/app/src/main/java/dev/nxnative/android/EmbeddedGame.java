@@ -150,7 +150,7 @@ public final class EmbeddedGame {
         maintenanceTitle(originalPath, titleId);
         if (Prefs.open(c, "embedded_prepare").getString("storage", null) == null)
             return compiledState(null, running(c));
-        return locked(c, () -> {
+        return queryLocked(c, () -> {   // PEANUTS: busy after a while, never a page that waits without end
             CompiledInventory data = compiledInventory(c, originalPath, titleId);
             return compiledState(data.files, data.busy);
         });
@@ -462,7 +462,9 @@ public final class EmbeddedGame {
                     + dev.peanuts.build.SpaceEstimate.words(internalFree) + " free).");
         // A prepared game's older library is kept by the shaders step (PackService DMSH_VK_DELTA_FROM): only the delta manifest's changed shaders are translated.
         int delta = p == null ? -1 : Pack.deltaShaders(target(context, titleId), titleId);
-        String time = keptLibrary(context, titleId, -1) != null ? "a few minutes: the game's code is rewritten and its prepared shaders are kept" :
+        File kept = keptLibrary(context, titleId, -1);
+        String time = kept != null ? "a few minutes: the game's code is rewritten and its prepared shaders are "
+                + (olderLibrary(kept) ? "updated for this app version" : "kept") :   // PEANUTS: an older version's are upgraded in place (PackService.upgradeKeptLibrary)
                 delta >= 0 ? ShaderLibs.jobMinutesText(delta) + " (" + String.format(java.util.Locale.ROOT, "%,d", delta)
                         + " changed shaders; the other " + String.format(java.util.Locale.ROOT, "%,d", p.shaderTotal - delta) + " are kept)" :
                 hogwarts ? "about 4 hours 10 minutes for a fresh compile on Odin 2; other devices vary" :
@@ -589,16 +591,30 @@ public final class EmbeddedGame {
         return PrepareControl.locked(new File(c.getFilesDir(), "native-peanuts-prepare.lock"), action);
     }
 
-    /** The library the published pack of this game version plays (this version's, or an older one with a compatible ABI and the profile's inputs); null when none. */
+    /** PEANUTS: the same lock for an inspection, which says busy (PrepareControl.BUSY) after PrepareControl.QUERY_WAIT_MS instead of waiting without end */
+    static <T> T queryLocked(Context c, Callable<T> action) throws IOException {
+        return PrepareControl.locked(new File(c.getFilesDir(), "native-peanuts-prepare.lock"), PrepareControl.QUERY_WAIT_MS, action);
+    }
+
+    /** The library the published pack of this game version plays (this version's, or an older one with a compatible ABI and the profile's inputs) that a Prepare
+     *  keeps; null when none. PEANUTS: an older version's only when the in-place upgrade takes it (BuiltWith.upgrades): the worker then upgrades it in the new
+     *  generation (PackService.upgradeKeptLibrary). Kept as it was, an older library played without the fixes since (Batman: Arkham Knight after 1.4.8 to 1.4.10 on an
+     *  Odin 2, 2026-11-25: v-6874df3070a8 kept, no v-0826c32ac311 made, the samplers of handle type 2 still wrong) */
     static File keptLibrary(Context c, String title, long version) {
         if (Pack.guestVulkan(title)) return null;
         try {
             File target = target(c, title);
             if (version >= 0 && json(new File(target, INDEX)).optLong("version", -1) != version) return null;   // version < 0: any (the estimate)
-            return Pack.launchLibrary(target, title).library;
+            File lib = Pack.launchLibrary(target, title).library;
+            return lib != null && dev.peanuts.build.BuiltWith.upgrades(lib.getParentFile().getName().substring(2), BuildConfig.NX_DMSH_VK_CHAIN) ? lib : null;
         } catch (IOException | RuntimeException e) {
             return null;
         }
+    }
+
+    /** PEANUTS: whether a kept library (keptLibrary) is an older version's, which the Prepare upgrades in place */
+    static boolean olderLibrary(File kept) {
+        return kept != null && !kept.getParentFile().getName().equals("v-" + BuildConfig.NX_DMSH_VK_CHAIN);
     }
 
     static JSONObject json(File file) throws IOException {
@@ -884,6 +900,8 @@ public final class EmbeddedGame {
             j.embeddedInfo(info);
             // An app update that only made the code stale: the published pack's library still plays (an older ABI-compatible version included), so the job
             // rewrites the code and keeps it instead of translating every shader again. A forced compilation makes this version's library.
+            // PEANUTS: an older version's library is kept only when the in-place upgrade takes it (keptLibrary); the worker upgrades it before the steps
+            // (PackService.upgradeKeptLibrary) and translates the shaders when the upgrade has no path after all
             File kept = force ? null : keptLibrary(c, title, version);
             if (kept != null) {
                 try { j.keepLibrary(kept.getParentFile().getName()); } catch (JSONException e) { throw new IOException(e); }
