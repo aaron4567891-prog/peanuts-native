@@ -181,7 +181,7 @@ final class SaveSync {
         try {
             int code = c.getResponseCode();
             if (code < 200 || code > 299) throw new IOException(method + " " + path + ": HTTP " + code);
-            try (InputStream in = c.getInputStream()) { return new String(in.readAllBytes(), StandardCharsets.UTF_8); }
+            try (InputStream in = c.getInputStream()) { return new String(dev.nxnative.android.Streams.readAll(in), StandardCharsets.UTF_8); }
         } finally {
             c.disconnect();
         }

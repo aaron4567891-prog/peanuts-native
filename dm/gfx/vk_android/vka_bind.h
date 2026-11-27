@@ -14,7 +14,7 @@ typedef struct { uint64_t addr, size; } vka_range;
 // What the draw path keeps of the NVN bindings, by NVN stage (the stage field of the bind records, as hle_nvn.c records them)
 typedef struct {
     vka_range ubo[VKA_NSTAGE][16], ssbo[VKA_NSTAGE][16];
-    uint64_t tex[VKA_NSTAGE][VKA_NTEX], samp[VKA_NSTAGE][128], img[VKA_NSTAGE][32];   // raw guest handles, including patched and deferred binds
+    uint64_t tex[VKA_NSTAGE][VKA_NTEX], samp[VKA_NSTAGE][128], img[VKA_NSTAGE][32];   // PEANUTS(upstream-candidate): raw guest handles, including patched and deferred binds
     uint8_t push[2][DMSH_PUSH_SIZE];   // NVN2 pushed constants: graphics, compute
     int tex_base, samp_base;           // the executing queue's selected pools
     uint32_t base_instance;            // the draw's base instance (c0 + DMSH_C0_BASE_INSTANCE)

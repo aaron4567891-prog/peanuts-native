@@ -86,7 +86,8 @@ static void update_limit(lsfg_pacer *p, double now, float base_rate, float targe
     // PEANUTS(upstream-candidate) begin: a probe that passed in a light scene keeps no promise for a heavier one (Duet Plus 1.2.2): generation that has held a game
     // whose speed follows its frames under its share of the rate without generation for DEFICIT_DURATION gives a frame back, and comes back only through a probe
     // (Fire Emblem: Three Houses on the AYN Thor, 3x, handheld: battle map 59-60 and Auto-Battle 57-60, was 46-47 and 48-53)
-    if (!p->decoupled && p->limit > 0 && p->unloaded_base_rate > 0 && base_rate < p->unloaded_base_rate * p->retention) {
+    // (a fixed multiplier only, p->retention above UNLOADED_BASE_RETENTION: a target rate keeps upstream's probes, t_android_fgpace's target 120 recovery)
+    if (!p->decoupled && p->retention > UNLOADED_BASE_RETENTION && p->limit > 0 && p->unloaded_base_rate > 0 && base_rate < p->unloaded_base_rate * p->retention) {
         if (!p->slowed_since) p->slowed_since = now;
         else if (now - p->slowed_since >= DEFICIT_DURATION) {
             p->limit--; p->slowed_since = 0; p->deficit_since = 0; p->output_credit = 0;
@@ -106,7 +107,8 @@ static void update_limit(lsfg_pacer *p, double now, float base_rate, float targe
     p->probe_until = now + PROBE_DURATION; p->deficit_since = 0; p->output_credit = 0;
 }
 
-lsfg_plan lsfg_pacer_plan(lsfg_pacer *p, size_t capacity, int multiplier, int target_rate, double now) {
+// PEANUTS(upstream-candidate): accept sample_interval override when display/FIFO backpressure throttles arrival
+lsfg_plan lsfg_pacer_plan_paced(lsfg_pacer *p, size_t capacity, int multiplier, int target_rate, double now, float sample_interval) {
     lsfg_plan none = {0, 0};
     if (multiplier < 2) multiplier = 2;
     if (multiplier > 4) multiplier = 4;
@@ -115,21 +117,28 @@ lsfg_plan lsfg_pacer_plan(lsfg_pacer *p, size_t capacity, int multiplier, int ta
     if (!ceiling) { lsfg_pacer_reset(p); return none; }
     size_t previous_generations = p->issued; p->issued = 0;
     if (!p->last_frame) { p->last_frame = now; return none; }
-    float interval = (float)(now - p->last_frame);
+    float raw_interval = (float)(now - p->last_frame);   // PEANUTS(upstream-candidate): wall-clock arrival vs paced sample_interval
     p->last_frame = now;
-    if (interval <= 0) { stabilize(p, now); return none; }
+    if (raw_interval <= 0) { stabilize(p, now); return none; }
     float target = (float)target_rate;
     // PEANUTS(upstream-candidate): a fixed multiplier with the display's refresh known is a ceiling, and the refresh the target: a 30 fps game still gets 3x on a
     // 120 Hz panel, a 60 fps one at most 2x, and none while generating slows the game (Duet Plus 1.2.1). Without a measured refresh the multiplier as before
     int fixed_adaptive = !target_rate && p->panel_hz > 0;   // PEANUTS(upstream-candidate)
     if (fixed_adaptive) target = p->panel_hz;   // PEANUTS(upstream-candidate)
     p->retention = fixed_adaptive ? FIXED_UNLOADED_BASE_RETENTION : UNLOADED_BASE_RETENTION;   // PEANUTS(upstream-candidate)
+    float min_interval = 0.0f;
     if (p->smoothed_interval > 0) {
         float burst = BURST_CADENCE_RATIO / p->smoothed_interval;
         if (target > 0 && target * BURST_TARGET_RATIO > burst) burst = target * BURST_TARGET_RATIO;
-        if (1.0f / interval > burst) { defer_evaluations(p, interval); p->output_credit = 0; return none; }
+        // PEANUTS(upstream-candidate): reject short drained-queue bursts (< 5 frames) while allowing sustained rate recoveries, clamped to the burst bound
+        if (1.0f / raw_interval > burst) {
+            if (++p->burst_streak < 5) { defer_evaluations(p, raw_interval); p->output_credit = 0; return none; }
+            min_interval = 1.0f / burst;
+        }
     }
-    if (interval > 1.0f / MINIMUM_BASE_RATE) { stabilize(p, now); return none; }
+    p->burst_streak = 0;
+    if (raw_interval > 1.0f / MINIMUM_BASE_RATE) { stabilize(p, now); return none; }
+    float interval = sample_interval > 0 ? sample_interval : (min_interval > raw_interval ? min_interval : raw_interval);
     p->smoothed_interval = p->smoothed_interval > 0 ? p->smoothed_interval + (interval - p->smoothed_interval) * INTERVAL_SMOOTHING : interval;
     // PEANUTS(upstream-candidate): learned only while generation is off (limit 0): a frame that generated nothing in the middle of a run (a burst, a skipped output)
     // still runs at the slowed rate, and learning from it walked this down to that rate, so the checks above stopped seeing the slowdown (Duet Plus 1.2.2,
@@ -159,4 +168,9 @@ lsfg_plan lsfg_pacer_plan(lsfg_pacer *p, size_t capacity, int multiplier, int ta
     else if (generations == allowed && p->output_credit >= 1.0f) p->output_credit = fmodf(p->output_credit, 1.0f);
     p->issued = generations;
     return (lsfg_plan){generations, 1};
+}
+
+// PEANUTS(upstream-candidate): preserve existing signature for callers without backpressure sensing
+lsfg_plan lsfg_pacer_plan(lsfg_pacer *p, size_t capacity, int multiplier, int target_rate, double now) {
+    return lsfg_pacer_plan_paced(p, capacity, multiplier, target_rate, now, 0.0f);
 }
