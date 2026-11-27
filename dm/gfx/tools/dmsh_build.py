@@ -683,7 +683,8 @@ def decode_ubo_tex(name):
     return (tb - 3, o0 * 4), (('id', o1) if ty == 3 else (sb - 3, o1 * 4) if ty else (tb - 3, o0 * 4))
 
 def ubo_tex_step(name):   # PEANUTS
-    """An array of handles read by record (CombinedSamplerRecords): the byte stride between handles, or 0 for the default layout."""
+    """An array of handles read by record (the vendored BindlessToArray's handle type 5, CombinedSamplerRecords: fp_t2d_cb3_50100038 = c[3], record 0's handle at word 0x38,
+    0x40 words a record): the bytes from one element's handle to the next, else 0 (8 bytes: one handle after another). Tomodachi Life: Living the Dream's ground textures"""
     m = re.match(r'[a-z]+_t\w*?_cb(\d+)_([0-9A-F]+)', name)
     h = int(m.group(2), 16) if m else 0
     return ((h >> 14) & 0x3fff) * 4 if h >> 28 == 5 else 0

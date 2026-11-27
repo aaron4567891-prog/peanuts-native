@@ -57,7 +57,7 @@ const char *cap_layout(void) {
     // sizes and pointer offsets as the walk knows them (the asserts above hold them to nvn_obj.h); bump this text with any change to the walk
     // PEANUTS: appending a pointer-free opcode leaves old layouts readable; old readers reject unknown opcodes in cap_rec_fields.
     return "format 1\nops 54\n"
-#ifdef __ANDROID__
+#ifdef __ANDROID__   // PEANUTS(upstream-candidate)
            "pool-local texture and sampler handles\n"   // older Vulkan captures baked host bases into the command stream
 #endif
            "tex_t 128 mem 88 pool 96 serial 120\npool_t 40\ndpool_t 24\nprog_t 112\nsync_t 16\nsamp_par 40\nview_t 16\n"

@@ -606,7 +606,7 @@ public final class EmbeddedGame {
             File target = target(c, title);
             if (version >= 0 && json(new File(target, INDEX)).optLong("version", -1) != version) return null;   // version < 0: any (the estimate)
             File lib = Pack.launchLibrary(target, title).library;
-            return lib != null && dev.peanuts.build.BuiltWith.upgrades(lib.getParentFile().getName().substring(2), BuildConfig.NX_DMSH_VK_CHAIN) ? lib : null;
+            return lib != null && dev.peanuts.build.BuiltWith.upgrades(lib.getParentFile().getName().substring(2), BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_CHAIN) ? lib : null;
         } catch (IOException | RuntimeException e) {
             return null;
         }

@@ -620,8 +620,8 @@ final class Profile {
             p.aspectUntested = c.length > 40 && c[40].equals("1");   // PEANUTS: aspect_plan_untested
             try { p.fpsTarget = c.length > 41 && !c[41].isEmpty() ? Math.max(0, Integer.parseInt(c[41])) : 0; } catch (NumberFormatException e) { p.fpsTarget = 0; }   // PEANUTS: fps_target
             p.fpsRates = c.length > 42 ? c[42] : "";   // PEANUTS: the rates the engine rows hold beyond 60, 30, 20 and 15
-            p.guestVulkanVersion = c.length > 43 ? c[43] : "";   // PEANUTS: this fork's columns after upstream's (guest_vulkan_version, thermal_cap)
-            p.thermalCap = c.length > 44 && c[44].equals("1");   // PEANUTS: thermal_cap
+            p.thermalCap = c.length > 43 && c[43].equals("1");   // PEANUTS: thermal_cap
+            p.guestVulkanVersion = c.length > 44 ? c[44] : "";   // PEANUTS: this fork's column after upstream's (guest_vulkan_version)
             out.add(p);
         }
         return Collections.unmodifiableList(out);

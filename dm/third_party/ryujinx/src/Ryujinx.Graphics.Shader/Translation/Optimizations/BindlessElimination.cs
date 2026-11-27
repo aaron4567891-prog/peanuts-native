@@ -83,21 +83,42 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             }
         }
 
-        // nxnative: a handle the game's compiler spilled to local memory (STL) and reloads (LDL) before the access. Ryujinx does not follow values through local memory,
-        // so such an access had no handle source and was removed: Hogwarts Legacy's Niagara GPU simulation (c8974ea070ce1208) lost 110 of its particle data image
+        // PEANUTS: a handle the game's compiler spilled to local memory (STL) and reloads (LDL) before the access. Ryujinx does not follow values through local memory,
+        // so such an access had no handle source and was removed: Hogwarts Legacy's Niagara GPU simulation (c8974ea070ce1208) lost 55 of its particle data image
         // accesses, its particles never aged or died, and a spell's effect stayed on screen as a bright disc. A load from a constant word of local memory takes the c[2]
         // word every store to that word writes, when they all write the same one (through phis; undefined leaves are paths where nothing was stored) and no store
         // to local memory has a computed address. Anything else keeps the old path
-        public static void ForwardLocalHandles(BasicBlock[] blocks, IGpuAccessor gpuAccessor)
+        // PEANUTS: only the shader's own local memory (l[], ResourceManager.LocalMemoryId) is followed: GlobalToStorage's gmem_vec and the other local memories have their
+        // own words at the same offsets. A call to one of the shader's own subroutines (CAL; ids below HelperFunctionManager.OwnFunctionCount) may write l[] where this
+        // function cannot see it, so such a function keeps the old path; the helpers later passes add (ids from OwnFunctionCount on) do not touch l[]
+        public static void ForwardLocalHandles(BasicBlock[] blocks, ResourceManager resourceManager, HelperFunctionManager hfm, IGpuAccessor gpuAccessor)
         {
+            int lmem = resourceManager.LocalMemoryId;
+
+            if (lmem < 0)
+            {
+                return;
+            }
+
             Dictionary<int, List<Operand>> stored = new();
 
             foreach (BasicBlock block in blocks)
             {
                 foreach (INode node in block.Operations)
                 {
-                    if (node is Operation op && op.Inst == Instruction.Store && op.StorageKind == StorageKind.LocalMemory)
+                    if (node is Operation call && call.Inst == Instruction.Call && call.SourcesCount > 0 && call.GetSource(0).Type == OperandType.Constant &&
+                        call.GetSource(0).Value < hfm.OwnFunctionCount)
                     {
+                        return;   // PEANUTS: a subroutine of the shader's own may store to l[]
+                    }
+
+                    if (node is Operation op && op.Inst == Instruction.Store && op.StorageKind == StorageKind.LocalMemory && IsLmem(op.GetSource(0), lmem))
+                    {
+                        if (op.SourcesCount != 3)
+                        {
+                            return;   // PEANUTS: not the (memory, offset, value) form this pass reads
+                        }
+
                         Operand offset = op.GetSource(1);
 
                         if (offset.Type != OperandType.Constant)
@@ -128,7 +149,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                 {
                     if (node is TextureOperation texOp && (texOp.Flags & TextureFlags.Bindless) != 0 && texOp.GetSource(0).AsgOp is Operation)
                     {
-                        Operand handle = LocalHandle(texOp.GetSource(0), stored, 0);
+                        Operand handle = LocalHandle(texOp.GetSource(0), stored, lmem, 0);
 
                         if (handle != null)
                         {
@@ -145,7 +166,9 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             }
         }
 
-        private static Operand LocalHandle(Operand operand, Dictionary<int, List<Operand>> stored, int depth)
+        private static bool IsLmem(Operand memory, int lmem) => memory.Type == OperandType.Constant && memory.Value == lmem;   // PEANUTS: l[] only
+
+        private static Operand LocalHandle(Operand operand, Dictionary<int, List<Operand>> stored, int lmem, int depth)
         {
             if (IsC2Word(operand))
             {
@@ -153,6 +176,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
             }
 
             if (depth > 4 || operand.AsgOp is not Operation op || op.Inst != Instruction.Load || op.StorageKind != StorageKind.LocalMemory ||
+                op.SourcesCount != 2 || !IsLmem(op.GetSource(0), lmem) ||   // PEANUTS: a load of l[] in the (memory, offset) form
                 op.GetSource(1).Type != OperandType.Constant || !stored.TryGetValue(op.GetSource(1).Value, out List<Operand> values))
             {
                 return null;
@@ -169,7 +193,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
                         continue;
                     }
 
-                    Operand word = LocalHandle(leaf, stored, depth + 1);
+                    Operand word = LocalHandle(leaf, stored, lmem, depth + 1);
 
                     if (word == null || (one != null && one.Value != word.Value))
                     {
