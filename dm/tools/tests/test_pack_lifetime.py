@@ -72,7 +72,7 @@ lease = open(Path(case, 'worker.lock'), 'a+b')
 fcntl.lockf(lease, fcntl.LOCK_EX, 1, 0)
 if lib.begin(os.fsencode(lease.name), fds): raise OSError(ctypes.get_errno(), 'lifetime begin')
 os.environ.update(NXPACK_LIFETIME=f'{fds[0]}:{fds[2]}', NXPACK_LIFETIME_REQUIRED='1', NXPACK_PYHOME=sys.prefix, CASE=case,
-                  DM_UE_HOST=shlex.quote(worker), DM_UE_HOST_LIB=library, DM_UE_MODULES='-', DM_GAME='040074A01BF12000')
+                  DM_UE_HOST=shlex.quote(worker), DM_UE_HOST_LIB=library, DM_UE_MODULES='-', DM_GAME='010015100B514000')   # PEANUTS: a Switch 1 profile (the Switch 2 ones are dropped)
 if kind == 'race':
     gate = 'import os, signal, sys; os.kill(os.getpid(), signal.SIGSTOP); os.execv(sys.argv[1], sys.argv[1:])'
     p = subprocess.Popen([sys.executable, '-c', gate, worker, '-c',
