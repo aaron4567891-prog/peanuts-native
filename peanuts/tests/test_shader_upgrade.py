@@ -193,7 +193,7 @@ class EmbeddedKept(unittest.TestCase):
     def test_only_an_upgradable_library_is_kept_and_the_estimate_says_so(self):
         g = read(self.GAME)
         kept = method(g, '    static File keptLibrary(Context c, String title, long version) {')
-        self.assertIn('dev.peanuts.build.BuiltWith.upgrades(lib.getParentFile().getName().substring(2), BuildConfig.NX_DMSH_VK_CHAIN) ? lib : null', kept)
+        self.assertIn('dev.peanuts.build.BuiltWith.upgrades(lib.getParentFile().getName().substring(2), BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_CHAIN) ? lib : null', kept)
         est = method(g, '    public static String estimate(Context context, String titleId, long inputBytes) throws IOException {')
         self.assertIn('(olderLibrary(kept) ? "updated for this app version" : "kept")', est)
         self.assertIn('File kept = force ? null : keptLibrary(c, title, version);', g)   # newJob: the same decision as the estimate
