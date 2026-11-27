@@ -249,7 +249,7 @@ public final class EmbeddedShaderCapture {
             env.addAll(GenericProfile.envLines(this, id)); // only the exact packaged profile, never a player override
             try (InputStream font = getAssets().open(GameFonts.ASSET)) {
                 File fonts = new File(attempt, "fonts");
-                GameFonts.place(fonts, GameFonts.STANDARD, font.readAllBytes());
+                GameFonts.place(fonts, GameFonts.STANDARD, Streams.readAll(font));
                 env.add(GameFonts.envLine(fonts));
             }
             ShaderCapture.environment(this, env);

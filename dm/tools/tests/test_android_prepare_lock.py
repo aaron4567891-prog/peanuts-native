@@ -43,7 +43,7 @@ class PrepareLockJvm(unittest.TestCase):
             d = Path(d)
             (d / 'stub').mkdir()
             (d / 'stub/BuildConfig.java').write_text(STUB)
-            srcs = [SRC / f'{n}.java' for n in ('PackZip', 'PrepareControl', 'CompiledFiles', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nacp', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs', 'SaveStore')]
+            srcs = [SRC / f'{n}.java' for n in ('PackZip', 'PrepareControl', 'CompiledFiles', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nacp', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs', 'SaveStore', 'Streams')]   # PEANUTS: Streams.java (Android 12: the stream helpers)
             srcs.append(REPO / 'android/app/src/main/java/dev/peanuts/build/RuntimeShaderMap.java')
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-d', str(d / 'classes'), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)

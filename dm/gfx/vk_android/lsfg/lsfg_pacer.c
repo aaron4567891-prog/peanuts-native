@@ -86,7 +86,8 @@ static void update_limit(lsfg_pacer *p, double now, float base_rate, float targe
     // PEANUTS(upstream-candidate) begin: a probe that passed in a light scene keeps no promise for a heavier one (Duet Plus 1.2.2): generation that has held a game
     // whose speed follows its frames under its share of the rate without generation for DEFICIT_DURATION gives a frame back, and comes back only through a probe
     // (Fire Emblem: Three Houses on the AYN Thor, 3x, handheld: battle map 59-60 and Auto-Battle 57-60, was 46-47 and 48-53)
-    if (!p->decoupled && p->limit > 0 && p->unloaded_base_rate > 0 && base_rate < p->unloaded_base_rate * p->retention) {
+    // (a fixed multiplier only, p->retention above UNLOADED_BASE_RETENTION: a target rate keeps upstream's probes, t_android_fgpace's target 120 recovery)
+    if (!p->decoupled && p->retention > UNLOADED_BASE_RETENTION && p->limit > 0 && p->unloaded_base_rate > 0 && base_rate < p->unloaded_base_rate * p->retention) {
         if (!p->slowed_since) p->slowed_since = now;
         else if (now - p->slowed_since >= DEFICIT_DURATION) {
             p->limit--; p->slowed_since = 0; p->deficit_since = 0; p->output_credit = 0;

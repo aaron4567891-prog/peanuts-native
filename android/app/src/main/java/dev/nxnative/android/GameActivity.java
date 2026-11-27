@@ -191,7 +191,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         panel.padButtons(PadPanel.confirmBack(Prefs.padMap(this, id), 0));   // the game's own A and B, as the host maps them from this start (PEANUTS: 0, Xbox button label swap removed)
         // PEANUTS: embedded in the frontend's task the system's Back (the edge swipe, the key) went past onBackPressed to the frontend's screen under the game, leaving
         // the game running behind it (an Odin 2 with gesture navigation, 2026-11-25): a callback of this window's own takes Back first, as onBackPressed does standalone
-        if (BuildConfig.NX_EMBEDDED) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+        if (BuildConfig.NX_EMBEDDED && android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         panel.onOpen = this::releaseGameInput;
         // The layout editor needs the whole screen: the panel closes, and Paused (over the controls: its first tap would continue the game) hides while it is open;
         // the game stays paused
@@ -2015,12 +2015,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Back (the phone's button or its edge swipe) opens and closes the in-game panel, which has Stop; while the controller applet's join screen shows, it cancels that */
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() {
-        if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; }
-        if (prewarmCover instanceof PrepareCover) return;   // the standalone cover has its own Close button
-        if (panel != null && !panel.isOpen() && CtrlScreen.back()) return;
-        if (panel != null) InGamePanel.back(this); else end();   // PEANUTS: the game menu, or one step back in the quick menu (InGamePanel)
-    }
+    @Override public void onBackPressed() { if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } /* PEANUTS: Back cancels preparation */ if (prewarmCover instanceof PrepareCover) return; /* PEANUTS: the standalone cover has its own Close; an embedded Prepare's cover leaves Back to the menus */ if (panel != null && !panel.isOpen() && CtrlScreen.back()) return; if (panel != null) InGamePanel.back(this); /* PEANUTS: the game menu, or one step back in the quick menu (InGamePanel) */ else end(); }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel), and whether a gamepad is connected (then the on-screen controls are hidden and cannot join)
     FrameLayout rootView() { return rootView; }
