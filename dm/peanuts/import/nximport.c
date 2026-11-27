@@ -681,8 +681,10 @@ int nximport_write_nup(const char *out_nup, const char **inputs, int n_inputs, c
             NxNca *pn = job_nca(j, t, t->program, t->program_sha); if (!pn) goto out;
             int ex = nx_nca_find_section(pn, NX_FS_PFS0), ro = nx_nca_find_section(pn, NX_FS_ROMFS);
             if (ro >= 0 && pn->sec[ro].crypt_type == 4) {
-                if (!base_prog || base_rom < 0) NX_FAIL("the update v%u patches the base game's RomFS: the base %s must be among the inputs", t->version, base_title_id);
-                if (nx_nca_set_base(pn, ro, base_prog, base_rom)) goto out;
+                if (!base_prog) NX_FAIL("the update v%u patches the base game's RomFS: the base %s must be among the inputs", t->version, base_title_id);
+                // PEANUTS: a base whose program NCA has no RomFS section (Batman: Arkham Knight's 7 MB base, only ExeFS and a logo) gives the patch no base: its
+                // relocations then all point into the update's own data, and one that points into the base fails its read (bktr_read: "has no base")
+                if (nx_nca_set_base(pn, ro, base_rom >= 0 ? base_prog : NULL, base_rom)) goto out;
             }
             NxNode *exefs = ex >= 0 ? nx_pfs0_tree(pn, ex) : NULL; if (ex >= 0 && !exefs) goto out;
             NxNode *romfs = ro >= 0 ? nx_romfs_tree(pn, ro) : NULL; if (ro >= 0 && !romfs) { nx_node_free(exefs); goto out; }
