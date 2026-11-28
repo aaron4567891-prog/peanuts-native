@@ -18,5 +18,6 @@ public final class CpuCoresJvmTest {
             System.out.println(b);
         }
         System.out.println("workers " + CpuCores.shaderWorkers(f, n));
+        System.out.println("fast " + CpuCores.fastCores(f, n));   // PEANUTS: the uncapped count (the shaders step's extra workers)
     }
 }

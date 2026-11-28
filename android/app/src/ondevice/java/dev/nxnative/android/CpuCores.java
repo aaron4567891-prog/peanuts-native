@@ -39,4 +39,19 @@ final class CpuCores {
         int n = Runtime.getRuntime().availableProcessors();
         return shaderWorkers(maxClocks(new File("/sys/devices/system/cpu"), n), n);
     }
+
+    /** PEANUTS: the big and mid cores as shaderWorkers counts them, without its cap of 4 (the shaders step's extra workers, BuildMemory.shaderWorkers): 5 on an AYN Thor */
+    static int fastCores(long[] maxKhz, int available) {
+        long high = 0;
+        for (long f : maxKhz) high = Math.max(high, f);
+        if (high == 0) return Math.max(1, available - 2);
+        int n = 0;
+        for (long f : maxKhz) if (f >= LITTLE * high) n++;
+        return Math.max(1, n);
+    }
+
+    static int fastCores() {
+        int n = Runtime.getRuntime().availableProcessors();
+        return fastCores(maxClocks(new File("/sys/devices/system/cpu"), n), n);
+    }
 }

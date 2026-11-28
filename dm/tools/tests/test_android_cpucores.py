@@ -37,6 +37,13 @@ class Workers(unittest.TestCase):
         self.assertEqual(self.workers(8, 1800000, 1800000, 1800000, 1800000, 2000000, 2000000, 2000000, 2900000), 1)   # (2.0 / 2.9 = 0.69: little too)
         self.assertEqual(self.workers(4, 1000000, 1000000, 1000000, 2000000), 1)
 
+    def test_fast_cores_uncapped(self):   # PEANUTS: CpuCores.fastCores, the shaders step's extra workers (BuildMemory.shaderWorkers)
+        fast = lambda cores, *khz: int(self.java('-', cores, *khz)['fast'])
+        self.assertEqual(fast(8, 2016000, 2016000, 2016000, 2803200, 2803200, 2803200, 2803200, 3187200), 5)   # AYN Thor: 3 little, 4 mid, 1 big
+        self.assertEqual(fast(8, 3532800, 3532800, 3532800, 3532800, 3532800, 3532800, 4473600, 4473600), 8)
+        self.assertEqual(fast(8, *[0] * 8), 6)   # unknown: cores less two
+        self.assertEqual(fast(2, 0, 0), 1)
+
     def test_without_clusters(self):
         self.assertEqual(self.workers(8, *[2000000] * 8), 4)   # one clock: every core, at most 4
         self.assertEqual(self.workers(8, *[0] * 8), 4)   # unknown: cores less two, at most 4

@@ -47,6 +47,23 @@ public final class BuildMemory {
         return new Plan(w, x, "memory " + totalMb + " MB, free " + availMb + " MB, " + k + " earlier kills: " + w + " workers, " + x + " translator calls");
     }
 
+    /** The most worker processes the shaders step runs (shaderWorkers) */
+    public static final int MAX_SHADER_WORKERS = 6;
+    /** What the shaders step's extra workers leave free, and what each of them is counted at (its tables and the translator: about 125 MB measured on an AYN Thor) */
+    static final long SHADER_FLOOR_MB = 4000, SHADER_WORKER_MB = 500;
+
+    /**
+     * The shaders step's worker processes: the plan's, or on a phone of 14 GB and more with room now, one per fast core (CpuCores.fastCores), at most 6. Each worker past
+     * the plan's is counted at 500 MB of what is free now with 4 GB kept free, and none is added after an earlier kill of the job's process, or when what is free is not
+     * known. Only this step: the split's workers also hold its scan, the rewrite has its own peak. Spyro Reignited Trilogy's shaders step on an AYN Thor (16 GB, 5 fast
+     * cores, 10.9 GB free) ran 4 workers with 2.4 of 8 cores idle; this gives it 5. The library is the same for any count
+     */
+    public static int shaderWorkers(Plan p, int fastCores, long totalMb, long availMb, int kills) {
+        if (kills > 0 || totalMb < 14000 || availMb <= 0) return p.workers;
+        long extra = Math.max(0, (availMb - SHADER_FLOOR_MB) / SHADER_WORKER_MB);
+        return (int) Math.max(p.workers, Math.min(Math.min(fastCores, MAX_SHADER_WORKERS), p.workers + extra));
+    }
+
     /** A kB figure of a /proc/meminfo line ("MemTotal:  7654321 kB") in MB, 0 when it is not there */
     public static long meminfoMb(String meminfo, String key) {
         for (String l : meminfo.split("\n")) {

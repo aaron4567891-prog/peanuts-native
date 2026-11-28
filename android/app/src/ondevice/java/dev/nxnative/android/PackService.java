@@ -440,10 +440,11 @@ public final class PackService extends Service {
     }
 
     /** PEANUTS: an env.txt value for a worker count, kept to the memory plan's counts */
-    private String capped(String key, String value, BuildMemory.Plan mem) {
+    private String capped(String key, String value, BuildMemory.Plan mem, int shaderWorkers) {
         if (key.equals("DMSH_VK_XLATE_J")) return BuildMemory.cap(value, mem.xlate);
         if (key.equals("PN_REWRITE_J")) return BuildMemory.cap(value, mem.workers);   // PEANUTS: the rewrite's forks, as the split's workers (found in review)
-        if (key.equals("J") || key.equals("DMSH_VK_WORKERS") || key.equals("DMSH_VK_PROCS")) return BuildMemory.cap(value, mem.workers);
+        if (key.equals("J")) return BuildMemory.cap(value, mem.workers);
+        if (key.equals("DMSH_VK_WORKERS") || key.equals("DMSH_VK_PROCS")) return BuildMemory.cap(value, shaderWorkers);   // PEANUTS: the shaders step's count (BuildMemory.shaderWorkers)
         return value;
     }
 
@@ -1070,9 +1071,10 @@ public final class PackService extends Service {
         File envRam = new File(od, "env.txt");
         if (envRam.isFile()) for (String l : Files.readAllLines(envRam.toPath(), StandardCharsets.UTF_8)) if (l.startsWith("BUILD_RAM_MB=")) { try { ramMb = Long.parseLong(l.substring(13).trim()); } catch (NumberFormatException e) { /* ignored */ } }
         final BuildMemory.Plan mem = BuildMemory.plan(ramMb, availMb, j.memLevel(), engine.simulated() ? 4 : CpuCores.shaderWorkers());
-        final int shaderWorkers = mem.workers;
+        // PEANUTS: the shaders step may run one worker per fast core past the plan's when memory has room (BuildMemory.shaderWorkers); the split and the rewrite keep the plan's
+        final int shaderWorkers = s.equals("shaders") && !engine.simulated() ? BuildMemory.shaderWorkers(mem, CpuCores.fastCores(), ramMb, availMb, j.memLevel()) : mem.workers;
         workers = Math.min(workers, Math.max(1, mem.workers * 2));
-        stepLog(j, s + ": " + mem.why);
+        stepLog(j, s + ": " + mem.why + (shaderWorkers != mem.workers ? "; shader workers " + shaderWorkers + " (one per fast core, memory has room)" : ""));
         if (j.memLevel() > 0 && (s.equals("split") || s.equals("shaders"))) j.stepNote(s, "slower this time, to use less memory");
         PackEngine.setenv("DM_GAME", j.titleId());
         PackEngine.setenv("DM_REWRITE_J", "1");
@@ -1147,7 +1149,7 @@ public final class PackService extends Service {
         File envFile = new File(od, "env.txt");
         if (envFile.isFile()) for (String l : Files.readAllLines(envFile.toPath(), StandardCharsets.UTF_8)) {
             int eq = l.indexOf('=');
-            if (eq > 0 && !l.startsWith("#")) { PackEngine.setenv(l.substring(0, eq).trim(), capped(l.substring(0, eq).trim(), l.substring(eq + 1).trim(), mem));  /* PEANUTS: an env.txt count never goes over the memory plan */ Files.write(log.toPath(), ("[env.txt] " + l.trim() + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); }
+            if (eq > 0 && !l.startsWith("#")) { PackEngine.setenv(l.substring(0, eq).trim(), capped(l.substring(0, eq).trim(), l.substring(eq + 1).trim(), mem, shaderWorkers));  /* PEANUTS: an env.txt count never goes over the memory plan */ Files.write(log.toPath(), ("[env.txt] " + l.trim() + "\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND); }
         }
         if (s.equals("shaders") && !checking) { j.shadersMissing(0, 0); j.shadersFailed(0, 0); }   // the step's own count (Tail), not an earlier run's // PEANUTS: shadersFailed; !checking
         Tail tail = new Tail(j, checking ? "check" : s, log);   // PEANUTS: the check's progress goes to a step of its own, not the done shaders step's
