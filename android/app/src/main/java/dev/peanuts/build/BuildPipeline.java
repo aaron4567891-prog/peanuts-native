@@ -216,6 +216,19 @@ public final class BuildPipeline {
         release(c);
     }
 
+    /**
+     * The title ID of the job the packer runs from upstream's progress card (its Retry or Go on), null when none runs. The library's cover of a game with no list entry yet
+     * follows it: Spyro Reignited Trilogy's first build, retried from the card after an app update, built while its cover said Build needed and opened the game's sheet
+     */
+    public static String runningJobTitle(Context c) {
+        try {
+            File jf = Upstream.jobRemembered(c);
+            if (jf == null || !jf.isFile()) return null;
+            Object j = Upstream.jobRead(jf);
+            return "running".equals(Upstream.jobState(j)) ? Upstream.jobTitle(j) : null;
+        } catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+
     /** Whether a built game's pack fits this app as it is, as its build would find (Build all that need it); off the main thread: it reads the pack and the game's code */
     public static boolean upToDate(Context c, File game, String titleId, File packDir) {
         return new Prepare(c).upToDate(packDir, game, titleId);

@@ -772,8 +772,23 @@ public final class Library {
      * Whether this row's game is being built now: upstream's Prepare shows its card for it, or the Peanuts build (running, or stopped until retried) is its,
      * or it waits in the build queue, or the queue stopped it (its card says why until it is built again or dismissed)
      */
+    private String cardTitle;   // the progress card's running job's title ID (cardShows), read again at most every 2 s
+    private long cardRead = -1;
+
+    /**
+     * Whether upstream's progress card shows this row's game: a listed game by its dump and pack (Ondevice.shows), a game with no list entry yet (a first build) by the title of
+     * the job the card runs: the card's Retry after an app update built Spyro Reignited Trilogy while its cover said Build needed
+     */
+    private boolean cardShows(Row r) {
+        if (r.game != null) return shows.test(r.game);
+        if (ondeviceCard == null) return false;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (cardRead < 0 || now - cardRead > 2000) { cardRead = now; cardTitle = BuildPipeline.runningJobTitle(a); }
+        return r.id().equalsIgnoreCase(cardTitle);
+    }
+
     private boolean isBuilding(Row r) {
-        if (r.game != null && shows.test(r.game)) return true;
+        if (cardShows(r)) return true;
         Build b = build;
         return b != null && r.id().equalsIgnoreCase(b.titleId) || queueItem(r.id()) != null;
     }
@@ -782,7 +797,7 @@ public final class Library {
 
     /** Where a building row goes in All: upstream's Prepare, the build, the queue in its order, then what stopped */
     private int buildRank(Row r) {
-        if (r.game != null && shows.test(r.game)) return 0;
+        if (cardShows(r)) return 0;
         Build b = build;
         if (b != null && r.id().equalsIgnoreCase(b.titleId)) return b.failed ? 100_000 : 1;
         BuildQueue.Item i = queueItem(r.id());
@@ -877,7 +892,7 @@ public final class Library {
 
     /** The game builds now or waits in the queue (a stopped one is not: Build all builds it again) */
     private boolean isQueuedOrRunning(Row r) {
-        if (r.game != null && shows.test(r.game)) return true;
+        if (cardShows(r)) return true;
         Build b = build;
         if (b != null && !b.failed && r.id().equalsIgnoreCase(b.titleId)) return true;
         return BuildPipeline.queued(r.id()) != null;
@@ -1250,7 +1265,7 @@ public final class Library {
         if (b != null) s.append('|').append(b.id).append(',').append(b.step).append(',').append(b.failed).append(',').append(b.code).append(',').append(b.error.hashCode());
         for (Row r : show) {
             s.append('\n').append(r.id()).append('\t').append(r.name()).append('\t').append(r.status()).append('\t').append(isBuilding(r) ? 1 : 0)
-                    .append(r.game != null && shows.test(r.game) ? 1 : 0).append(companionInstalled(r) ? 1 : 0)
+                    .append(cardShows(r) ? 1 : 0).append(companionInstalled(r) ? 1 : 0)
                     .append(r.title == null ? "-" : String.valueOf(r.title.versionState));
         }
         return s.toString();
@@ -1499,7 +1514,7 @@ public final class Library {
         boolean ownBuild = building && b != null && r.id().equalsIgnoreCase(b.titleId);   // the Peanuts build's game (else upstream's Prepare: no percent to show)
         boolean stopped = ownBuild && b.failed;
         // the build queue's other games (issue #348): waiting with its place, or stopped by the queue while it built on
-        BuildQueue.Item qi = building && !ownBuild && !(r.game != null && shows.test(r.game)) ? queueItem(r.id()) : null;
+        BuildQueue.Item qi = building && !ownBuild && !(cardShows(r)) ? queueItem(r.id()) : null;
         boolean queued = qi != null && qi.waiting(), queueStopped = qi != null && qi.stopped();
         String name = r.name();
         boolean companion = companionInstalled(r);
@@ -1749,7 +1764,7 @@ public final class Library {
         Integer at = gridPos.get(r.id());
         k.pos = at == null ? -1 : at; k.cols = gridCols;
         int st = r.status();
-        BuildQueue.Item qi = isBuilding(r) && !(r.game != null && shows.test(r.game)) ? queueItem(r.id()) : null;
+        BuildQueue.Item qi = isBuilding(r) && !(cardShows(r)) ? queueItem(r.id()) : null;
         if (qi != null && qi.waiting()) {   // waits in the build queue (issue #348): its place, and A removes it
             k.kind = BottomScreen.Card.K_BUILD; k.queued = true;
             k.state = queuedWords(qi);
