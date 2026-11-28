@@ -24,6 +24,20 @@ HEAD = 32   # the bytes of a RomFS file the survey's manifest keeps (scripts/bui
 def die(msg): sys.exit(f'[RED] {msg}')
 
 
+def head_file(w, head, size):
+    """Writes a file of `size` bytes holding only `head`, the rest a hole. On Windows the file is marked sparse (FSCTL_SET_SPARSE) and grown by a seek, as
+    a truncate there writes real zeros (the C runtime's _chsize): a heads folder of a 15 GB game took 15 GB of disk"""
+    w.write(head)
+    if os.name != 'nt' or size <= len(head): w.truncate(size); return
+    import ctypes, msvcrt
+    from ctypes import wintypes
+    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    k.DeviceIoControl.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    w.flush(); done = wintypes.DWORD()
+    if not k.DeviceIoControl(msvcrt.get_osfhandle(w.fileno()), 0x900C4, None, 0, None, 0, ctypes.byref(done), None): die(f'{w.name}: could not make it sparse (error {ctypes.get_last_error()})')
+    w.seek(size - 1); w.write(bytes(1))   # the last byte is 0, not the file's: the survey reads only the head
+
+
 def target(p):
     """The folder of package p in the dump layout"""
     kind = nup.KINDS.get(p.kind)
@@ -64,7 +78,7 @@ def main(argv=None):
                 for f in files:
                     node = n.find(f'{d}/{f}' if d else f, k)
                     with n.open(node) as r, open(dest / f, 'wb') as w:
-                        if a.heads and section == 'romfs' and not f.lower().endswith('.nro'): w.write(r.read(HEAD)); w.truncate(n.file_size(node))   # the survey copies the NROs whole
+                        if a.heads and section == 'romfs' and not f.lower().endswith('.nro'): head_file(w, r.read(HEAD), n.file_size(node))   # the survey copies the NROs whole
                         else: shutil.copyfileobj(r, w, 1 << 22)
                     count += 1; size += n.file_size(node)
         print(f'{p!r} -> {rel}')

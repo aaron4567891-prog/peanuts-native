@@ -160,7 +160,8 @@ class R:
         if n < 0: return self.raw(-2 * n).decode('utf-16-le')[:-1]
         return self.raw(n)[:-1].decode('utf-8', 'replace') if n else ''
 
-LEGACY = (4, 8)   # legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
+LEGACY = (4, 5, 6, 7, 8)   # legacy pak versions read (the per-file index); 11 has the encoded one. Versions 5 to 7 (PEANUTS: Spyro Reignited Trilogy, UE 4.20, version 7) keep version 4's index and
+#   FPakEntry (block offsets from the entry, from version 5) and its footer, version 7 with the 16-byte key GUID in front of it. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
 #   compression method as an index (from 1) into the footer's method names, and version 11's footer: key GUID, encrypted flag, magic 0xcc from the end, five 32-byte names after the SHA-1
 LEGACY_METHODS = {1: 'Zlib', 2: 'Gzip', 3: 'LZ5', 4: 'Custom'}   # compression flags of a legacy pak (3: DRAGON QUEST XI S's engine, see the header)
 
@@ -180,8 +181,8 @@ def pak_version(f):
 def footer(f):
     """(encrypted index, index offset, index size, compression method names by number from 1, version); ValueError when the index does not lie inside the file"""
     back, ver = magic_back(f)
-    if ver in (4, 11) and (ver == 4) != (back == 0x2c) or ver == 8 and back == 0x2c: raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')
-    if ver == 4:
+    if ver in (4, 5, 6, 7, 11) and (ver < 8) != (back == 0x2c) or ver == 8 and back == 0x2c: raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')
+    if ver < 8 and ver in LEGACY:   # PEANUTS(upstream-candidate): versions 5 to 7 as 4
         f.seek(-0x2d, 2); ft = f.read(0x2d); ioff, isz = struct.unpack_from('<QQ', ft, 9)
         enc, methods = ft[0], [LEGACY_METHODS.get(i, f'flags {i}') for i in range(1, 8)]
     elif ver not in (8, 11): raise ValueError(f'pak version {ver}, only {", ".join(map(str, LEGACY))} and 11 are read')
@@ -361,6 +362,54 @@ def decoded_archive(b, raws):
     out = io.BytesIO()
     write_decoded_archive(out, b, archive(b), raws)
     return out.getvalue()
+# PEANUTS end
+
+# PEANUTS begin: version 1 shader code archives (Unreal Engine 4.20, Spyro Reignited Trilogy: ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode, 287 MB / 37,000 shaders, and
+# ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode, 5.6 MB / 1,303, in pakchunk0-Switch.pak, a version 7 pak). Layout: u32 version 1, then a map of shader hash to entry: i32 count,
+# per shader {20-byte hash, u64 offset, u32 size, u32 raw size, u8 frequency} (37 bytes, packed); the code follows, offsets from its start. A shader whose size differs from its raw size
+# is one zlib stream; every one of them inflates to an LSLG record (shader_split.py ue_shaders), so no game decoder is needed. There are no shader maps or preload entries
+ARCHIVE_V1 = 1
+
+def archive_v1_decoded(b, what='shader code archive'):
+    """A version 1 archive as a version 2 one (archive) with every shader decoded: the shader hashes, no shader maps, no preloads, no indices; the entries in the file's order"""
+    import zlib
+    r = R(b, what=what)
+    if r.take('<I') != ARCHIVE_V1: raise ValueError(f'{what}: not a version 1 shader code archive')
+    n = r.take('<i')
+    if not 0 <= n <= len(b) // 37: raise ValueError(f'{what}: {n} entries do not fit in its {len(b):#x} bytes')
+    ents = []
+    for _ in range(n): h = r.raw(20); ents.append((h, *r.take('<QIIB')))
+    code, hashes, entries, out, off = r.o, bytearray(), bytearray(), [], 0
+    for i, (h, o, size, raw, fr) in enumerate(ents):
+        s = read_range_bytes(b, code + o, size, f'{what}: shader {i}')
+        if size != raw:
+            z = zlib.decompressobj()
+            try: s = z.decompress(s, raw)
+            except zlib.error as x: raise ValueError(f'{what}: shader {i} does not inflate ({x})') from None
+            if len(s) != raw or not z.eof: raise ValueError(f'{what}: shader {i} inflates to {len(s):#x} bytes, not {raw:#x}')
+        hashes += h; entries += struct.pack('<QIIB', off, raw, raw, fr); out.append(s); off += raw
+    head = struct.pack('<II', ARCHIVE_VERSION, 0) + struct.pack('<I', n) + bytes(hashes) + struct.pack('<I', 0) + struct.pack('<I', n) + bytes(entries) + struct.pack('<II', 0, 0)
+    return head + b''.join(out)
+
+def read_range_bytes(b, off, n, what):
+    if off < 0 or n < 0 or off + n > len(b): raise ValueError(f'{what}: {n:#x} bytes at {off:#x} do not lie inside its {len(b):#x}')
+    return b[off:off + n]
+
+def v1_archives(romfs, mains=()):
+    """The version 1 shader code archives in the RomFS's legacy paks (version 4 to 8): [(file name, the archive as version 2 with every shader decoded)], one per name, a patch pak's
+    (_P.pak) copy over the others'. A pak that cannot be read is left out here: ue_legacy_jobs says so in red"""
+    keys, got = Keys(mains), {}
+    for p in sorted(paks(romfs), key=lambda p: (p.endswith('_P.pak'), p)):
+        try:
+            with open(p, 'rb') as f: ver = pak_version(f)
+            if ver not in LEGACY: continue
+            pk = Pak(p, keys(p))
+        except (OSError, ValueError, struct.error): continue
+        for name in pk.files:
+            if not name.endswith('.ushaderbytecode'): continue
+            b = pk.read(name)
+            if len(b) >= 4 and struct.unpack_from('<I', b)[0] == ARCHIVE_V1: got[posixpath.basename(name)] = (p, name, b)
+    return [(nm, archive_v1_decoded(b, f'{p}: {name}')) for nm, (p, name, b) in sorted(got.items())]
 # PEANUTS end
 
 LZ4_RATIO = 255   # the most an LZ4 block expands: a match-length byte of 255 adds 255 output bytes for one input byte, every other part of a sequence less
