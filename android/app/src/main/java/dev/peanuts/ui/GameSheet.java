@@ -374,7 +374,13 @@ public final class GameSheet {
         switch (vs) {
             case RECOMMENDED: tint = R.color.bn_leaf; note = "Matches the app's list for this game."; break;
             case SUPPORTED_OTHER: tint = R.color.bn_banana; note = "Supported, but its first build is slower because it looks at every shader. The app's list for this game is for " + recommendedText() + "."; break;
-            default: tint = R.color.bn_danger; note = "Untested game version. Build anyway may make a game that does not work. Choose another… picks the recommended update."; break;   // UNSUPPORTED
+            default:   // UNSUPPORTED
+                tint = R.color.bn_danger;
+                String need = requiredUpdate();
+                note = need != null ? "Update " + need + " is required. The base game alone is untested: put the update beside the game (Choose another… picks it) and build. "
+                        + "Build anyway may make a game that does not work."
+                        : "Untested game version. Build anyway may make a game that does not work. Choose another… picks the recommended update.";
+                break;
         }
         TextView n = PUi.text(a, note, 13, tint, 600);
         n.setPadding(0, PUi.dp(a, 2), 0, 0);
@@ -400,6 +406,15 @@ public final class GameSheet {
             parts.add(d + (e.getKey() == title.recommendedVersion ? " (recommended)" : ""));
         }
         return parts.isEmpty() ? "nothing known" : String.join(", ", parts);
+    }
+
+    /**
+     * The update this game needs, in words ("1.0.1"), when the player has only the base game and every build the profile lists is an update (Mario & Luigi:
+     * Brothership lists 1.0.1 alone); null otherwise, a chosen update or a profile that lists the base game too
+     */
+    private String requiredUpdate() {
+        if (chosenUpdate != null || title.supportedBuilds.isEmpty() || title.supportedBuilds.containsKey(0L)) return null;
+        return recommendedText();
     }
 
     /** The recommended build's display version, else its version number */
@@ -558,7 +573,14 @@ public final class GameSheet {
      * own any more, so without this confirm the build would just stop and ask again from the failed card instead of going on
      */
     private void startBuild() {
-        if (chosenVersionState() == LibraryScanner.VersionState.UNSUPPORTED) {
+        if (chosenVersionState() == LibraryScanner.VersionState.UNSUPPORTED && requiredUpdate() != null) {
+            String need = requiredUpdate();
+            PUi.confirmDanger(a, "Update " + need + " required", "This game needs update " + need + ". This app version supports " + supportedShortText()
+                            + " only, and the base game alone is untested. Put the update beside the game and build again. Build anyway goes on without it, so the game "
+                            + "may not start, may crash or may draw parts wrongly, and its first build is slower because it looks at every shader. Your game files and "
+                            + "saves do not change.",
+                    "Build anyway", () -> doStartBuild(true));
+        } else if (chosenVersionState() == LibraryScanner.VersionState.UNSUPPORTED) {
             PUi.confirmDanger(a, "Build anyway?", "Version " + versionText(chosenUpdate != null ? chosenUpdate.version : title.base != null ? title.base.version : 0)
                             + " is untested. This app version supports " + supportedShortText() + ". The build goes on without that check, so the game may not start, "
                             + "may crash or may draw parts wrongly, and its first build is slower because it looks at every shader. Your game files and saves do not change.",
