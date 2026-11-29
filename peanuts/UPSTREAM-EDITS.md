@@ -2,6 +2,9 @@
 
 - Upstream candidate: an Android H.264 movie whose output order is its decode order (pic_order_cnt_type 2 or Baseline) is decoded by MediaCodec in low latency, and each packet waits for its picture, so the last picture reaches a player that sends no end of stream (`avc_sps_in_order`, `dm/host/plat/movie_avc_android.c`). Only for a profile with `avc_low_latency on` (Donkey Kong Country Returns HD), off for every other game until its movies are checked; the key is wired as `tex_pool_range` is (`dm/games/game.py`, `dm/peanuts/profile/`: `AVC_LOW_LATENCY` scalar, `avc_low_latency` u32 appended to the layout), with its `SWITCH_BINDING` entry in `dm/tools/docs_patches.py` and its row in `dm/games/README.md`.
 
+- Upstream candidate: descriptor pools. A small pool (NVN's 256 reserved descriptors plus a few of the game's) takes a host range for its own IDs only; its reserved IDs below 256 read as no descriptor on Android (macOS: TODO); 1,024 slots, per-table limits (textures `NVN_DPOOL_TEX_IDS`, 16 M; samplers 16,384) that hold for small pools only, pools over the same memory share a range, and the least recently used small pool gives its slot up when the table is full (large pools are never given up) (`dm/gfx/nvn/nvn_dpool.h`, `hle_nvn.c`, `vka_treg.h`, `dm/host/tests/t_nvn_dpool.c`; [rendering.md](../docs/reference/rendering.md#many-small-descriptor-pools-read-another-pools-textures)). ASTLIBRA Revision keeps hundreds of 272-entry pools live. With `tex_pool_range` set (#859), its per-pool limit applies on top of the host ID the pool table gives (`hle_nvn.c` `texpool_reg_id`); without it, registrations take that host ID unchanged. `dm/tools/tests/test_nvn_texpool_range.py`'s stub memory pool has the `mem` field `dpool_store` reads, and its reused range is a small pool's (base = range start - 256).
+
+- Upstream candidate: Vulkan cubemap view recovery for six-face textures registered with a single cube layer. Opt-in via DM_VK_CUBE_VIEW_FIX; verified in Bayonetta on Qualcomm System Driver and TurnipZ 0.3.0. Its rows: `docs/env_switches.tsv`, `docs/advanced_settings.tsv` (developer).
 - Upstream candidate: Vulkan direct texture and sampler bindings resolve against the executing queue’s descriptor pools. The CPU registry retains sparse texture IDs beyond one full pool without enlarging GPU tables. Trails through Daybreak II rotates three such pools.
 
 - Scarlet and Violet 4.0.0 and Kakarot 1.70 add game profiles and generated shader tables. The PC splitter accepts build-specific regular variation pairs, and the packer loads optional shader keys once per split. The host adds elapsed integer timing rows and offline Bluetooth replies.
@@ -163,7 +166,13 @@ not edited (see table above).
 | `dm/games/0100EB100AB42000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be, once it plays: Banana Native has no profile for FINAL FANTASY XII THE ZODIAC AGE (plays on the Android test app on Turnip; the system driver shows the texture issues known from other games) |
 | `dm/games/010088401495E000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for THE HOUSE OF THE DEAD: Remake |
 | `dm/games/01007A3024D10000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for THE HOUSE OF THE DEAD 2: Remake |
+| `dm/games/01006C7021024000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for MotoGP 25 |
+| `dm/games/01002A000CD48000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Resident Evil 6 |
+| `dm/games/0100276009872000/` (new, from nxnative's profile: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for ŌKAMI HD |
 | `dm/tools/patch_nso.py` (`check_before_copy` table-base `adrp`/`add`) + `dm/tools/tests/test_jump_copies.py` | marked (`PEANUTS(upstream-candidate)`); `dm/tools/rewriter_equiv/patch_nso.py.aa0f78aee5ab` (the file after #654) allow-listed in `peanuts/upstream-unmarked.txt` | **yes** — fallback-only jump-table recognition fix (Crash Bandicoot N. Sane Trilogy) |
+| `dm/gfx/tools/shader_split.py` (`iga_entries` v12) + `dm/tools/tests/test_split_iga.py` | marked (`PEANUTS(upstream-candidate)`) | **yes** — accept Alchemy `igArchive` version 12 (Crash Bandicoot N. Sane Trilogy), byte-compatible with version 13 |
+| `dm/host/hle_audio.c` (`h_au_Flush`) | marked (`PEANUTS(upstream-candidate)`) | **yes** — `FlushAudioOutBuffers` HLE hook releasing queued buffers only when stopped (SDK 8.2.0, Devil May Cry 3 Special Edition) |
+| `dm/host/hle_sdk16.c` (`h_diag_Put`, `diag_flush_repeats`, `diag_abort`) + `dm/host/dm.h`, `crash.c` (`on_crash`, a weak no-op default), `hle_lifecycle.c` (`dm_host_shutdown`), `dm/host/tests/t_diag_dedup.c`, `dm/host/tests/Makefile` | marked (`PEANUTS begin` / `PEANUTS end`, `PEANUTS`) | **yes** — identical consecutive `nn::diag` log lines collapse into a repeat count, flushed at the next other line, every 10 s, and before the log ends (an `nn::diag` abort, a crash with a trylock, the graceful exit, `exit()`) (#976); log only |
 
 ## Generic host runtime-profile sites
 
@@ -3559,6 +3568,25 @@ NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS draws its UI with OpenGL throug
 | `dm/host/hle.h` | 1 | `HLE_FORCE_BIG`'s comment: two stack slots carried over | `PEANUTS` |
 | `dm/host/tests/t_bigstack.c` | 4 | a ten-argument take-over through the switch and on the direct path; the call helpers use `PLAT_ASM_SYM` (ELF too) | `PEANUTS` |
 | `docs/reference/memory.md` | 1 | "Host calls on small guest stacks": the two stack slots | `PEANUTS` |
+| `dm/gfx/nvn/hle_nvn.c`, `dm/gfx/nvn/nvn_obj.h` | 7, 2 | GL interop entry points: `nvnTextureBuilderSetGLTextureName` / `GetGLTextureName` (the texture takes the GL texture's description, no storage; bound to its serial at `TextureInitialize`, released at `Finalize`), `nvnSyncInitializeFromFencedGLSync` (a sync fenced by a GL layer handle, `fenced` 3, waited for in `QueueWaitSync` and `SyncWait`), `nvnSyncCreateGLSync`; weak GL layer functions whose defaults refuse with a red line. Every game, inert unless called. Upstream candidate: yes | `PEANUTS begin` / `PEANUTS` |
+| `dm/gfx/vk_android/vka_gl.c` | new file | EGL and the called GL functions forwarded to the system's OpenGL ES (big host stack, host FPCR); the GL side of the interop: AHardwareBuffer-backed GL textures that take the game's texture name, EGL fences (GL to NVN), the layer's own GLsyncs waited for on the CPU (NVN to GL). Inert until a game calls `eglGetDisplay` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_glattr.h`, `dm/host/tests/t_android_glattr.c` | new files | what the GL layer changes in the game's EGL API and attribute lists, and its test | `PEANUTS` |
+| `dm/host/tests/Makefile` | 2 | `t_android_glattr` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_tex.c`, `vka.h` | 3, 3 | `img_create_gl`: the image of an NVN texture made from a GL texture is its AHardwareBuffer, imported (dedicated memory, GPU-owned, no clear or upload at its first use); `vka_img.gl_ahb`, `vka_dev.gl_ahb`, `vka_gl_ahb` | `PEANUTS` / `PEANUTS begin` |
+| `dm/gfx/vk_android/vka_dev.c` | 2 | `VK_ANDROID_external_memory_android_hardware_buffer` and `VK_EXT_queue_family_foreign` when the game imports EGL and the driver has them (one log line); room for 28 device extensions | `PEANUTS` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1, 1 | the entry "An NVN game whose UI draws with OpenGL through EGL (Android)", and its line in the generated index | `PEANUTS` / generated |
+
+Landing review fixes (same files, same markers): `fwd_of` keeps its own copy of each forwarded name (a game may build the names in a buffer it reuses) and refuses the ES functions with more than two stack-passed arguments, which the plain stub cannot carry (`fwd_wide`: `glTexSubImage3D`, `glCompressedTexSubImage3D`, `glCopyImageSubData` and their extension names, from the NDK's `gl32.h` / `gl2ext.h`), with a red line; the plain stubs set the host's FPCR around the call as the wrappers do (`vka_gl_fwd_entry`, `vka_gl_fwd_fp`: the driver can compile variants in instanced draws, dispatches and `glProgramBinary`); `eglMakeCurrent` destroys the previous configuration's 1x1 pbuffer and forgets pbuffers made before an `eglTerminate`; `eglDestroyContext` forgets the context's framebuffer attachments; `tex_desc` keeps an error the game had pending for the game's next `glGetError`; `nvn_gl_tex_release` returns at once until a GL texture was ever bound (other games never take the layer's lock in `TextureFinalize`). Known gap, written in `vka_tex.c` `img_create_gl` and the rendering entry: `VK_EXT_queue_family_foreign` is enabled but no ownership transfer from `VK_QUEUE_FAMILY_FOREIGN_EXT` is recorded.
+
+## Wrappers for the GL functions with more than two stack-passed arguments (2026-11-28)
+
+NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS asks `eglGetProcAddress` for `glTexSubImage3D` and `glCompressedTexSubImage3D` (AYN Thor log), which the plain forward refused (a null pointer: a null call if the game calls them). Android GL layer only; no change to `dm/host/hle_bigstack.c`.
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_gl.c` | 6 | `WIDESTUB` / `WIDE`: a stub on the caller's stack hands `dm_bigstack_enter`, as its first carried stack slot, the address of the caller's stack-passed arguments; the C wrapper takes x0-x7 and that address and reads the rest from the game's stack (AAPCS64 8-byte slots), on the big host stack with the host's FPCR. Wrapped: `glTexSubImage3D`, `glCompressedTexSubImage3D`, `glCopyImageSubData` and `glTexSubImage3DOES`, `glCompressedTexSubImage3DOES`, `glCopyImageSubDataEXT`, `glCopyImageSubDataOES` (`glCopyImageSubData*` maps a texture shared with NVN to the layer's own name, as `glBindTexture` does; a renderbuffer's name stays). `eglGetProcAddress` gives a wrapped name only when the system has it; the refusal table moves to `vka_glattr.h` | `PEANUTS` / `PEANUTS begin` |
+| `dm/gfx/vk_android/vka_glattr.h`, `dm/host/tests/t_android_glattr.c` | 1, 1 | `vkg_wide_wrapped` / `vkg_wide_refused` (still refused: `glCopyImageSubDataNV`, `glTexSubImage3DNV`, `glCompressedTexSubImage3DNV`, `glExtGetTexSubImageQCOM`, `glClearTexSubImageEXT`, `glGetPerfCounterInfoINTEL`), and checks of both lists | `PEANUTS begin` |
+| `docs/reference/rendering.md` | 1 | the entry "An NVN game whose UI draws with OpenGL through EGL (Android)": the plain-forward limit and the wrapped names | `PEANUTS` |
 
 ### Round 66, the spin wait search and the x18 scan decode each word once (2026-11-28)
 
@@ -3674,3 +3702,95 @@ Peanuts' own files, no marker: `dm/gfx/tools/ooz_split.py` (new), `dm/gfx/tools/
 names ooz), `dm/third_party/ooz/` (`build.sh`, `unoodle.cpp`, `README.md`), `dm/third_party/README.md`, `dm/tools/tests/test_ooz_split.py` (new: the worker's
 command, no wait on the ooz path, the markers, the fallback and its memory, the PC path, the phone's wiring), `peanuts/tests/test_unoodle.py` (the library form
 through the same tests, the source digest), `peanuts/docs/INCREMENTAL-BUILD.md`. Upstream candidate: no (upstream has no ooz).
+
+## Qualcomm driver before 512.800: auto-disable DM_VK_PUSH_DESC (2026-11-27)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c` | 1 | Gate `L->push` on `VKA_ENV("DM_VK_PUSH_DESC", !V.qcom_old)` for draw/compute pipeline layouts | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/vk_android/vka_auto.h` | 1 | Add `DM_VK_PUSH_DESC=0` auto rule when `qcom_old` is set | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/t_android_auto.c` | 3 | Check `DM_VK_PUSH_DESC` is `0` for `qcom_old` and unset for Turnip and Qualcomm 512.800+ | `PEANUTS(upstream-candidate)` |
+
+Qualcomm driver 512.762.41 (Adreno 750, OnePlus 13R) mis-handles `vkCmdPushDescriptorSetKHR` UBO updates inside an open render pass when `DM_VK_UB_DEFER=1` swaps UBO bindings to `vka_scratch` shadows, causing disappearing terrain/geometry and flickering in *Untitled Goose Game* (`010082400BCC6000`) and overworld whiteout in *Sea of Stars* (`01008C0016544000`, #888). Disabling `DM_VK_UB_DEFER` fixes it at ~3x render-pass cost (67-114 passes/frame), whereas disabling `L->push` via `DM_VK_PUSH_DESC=0` fixes rendering completely while keeping `DM_VK_UB_DEFER=1` (~18-24 passes/frame, locked 60 fps) and leaving internal B2T mirroring push descriptors active.
+
+Upstream candidate: yes, a general fix with no Peanuts dependency.
+
+### #907 as a profile key: push_desc_qcom_old (2026-11-28)
+
+The section above turned push descriptors off for draw and compute layouts on every Qualcomm driver before 512.800. A Thor A/B on the stock `512.676` driver
+(Adreno 740) then measured the cost for a game that does not need it: Breath of the Wild drew the same picture with about 45 % more replay CPU (24.4 against
+16.7 ms a frame). The owner chose a profile key: `push_desc_qcom_old off` (`DM_GAME_PUSH_DESC_QCOM_OLD_OFF`) in the two games the change fixes. The rule above
+and its `t_android_auto.c` checks are replaced by the rows below; a profile without the key gets the layouts it got before #907 on every driver.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c` | 1 | `layout_slow`: `DM_VK_PUSH_DESC` defaults to 0 only when `DM_GAME_PUSH_DESC_QCOM_OLD_OFF && V.qcom_old`, else 1; the env line still wins | `PEANUTS` |
+| `dm/gfx/vk_android/vka_auto.h` | 2 | `prof_push_desc_off` input; the `DM_VK_PUSH_DESC=0` rule needs it as well as `qcom_old` (the unconditional rule removed) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_dev.c` | 1 | `auto_log`: `.prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF` | `PEANUTS` |
+| `dm/host/tests/t_android_auto.c` | 6 | the unconditional checks back to dev's; the key on Turnip, Qualcomm 512.800+ and another driver adds no rule (counts unchanged), old Qualcomm only with the key, its line | `PEANUTS` |
+| `dm/games/game.py` | 2 | `push_desc_qcom_old` checked (`on` / `off`, default `on`), `#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF` | `PEANUTS` |
+| `dm/games/README.md` | 1 | the key's row | `<!-- PEANUTS -->` |
+| `dm/tools/docs_patches.py` | 1 | the key's binding entry (`game` → `host`) | `PEANUTS` |
+| `docs/reference/rendering.md` | 1 | the #907 entry: Fix per profile, "Why not for every game" (the measured CPU cost) | inside the `PEANUTS(upstream-candidate)` block |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | `DM_VK_PUSH_DESC`: default per profile | `[PEANUTS]` / Peanuts' row |
+| `android/README.md` | 1 | the per-driver defaults list: `DM_VK_PUSH_DESC=0` for profiles with the key | `<!-- PEANUTS: #907 -->` |
+| `dm/games/010082400BCC6000/*` | 3 | `push_desc_qcom_old off`; README and readiness.tsv: the profile turns push descriptors off on Qualcomm `< 512.800` (no longer "use Turnip until #907 lands") | Peanuts' own profile |
+| `dm/games/01008C0016544000/*` | 3 | `push_desc_qcom_old off` (`# PEANUTS:` comment); README: the table row and a Testing line (#907's report, not yet checked on a device by us); the `recommend` row stays | `PEANUTS` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Peanuts' own files: `dm/peanuts/profile/` (`PUSH_DESC_QCOM_OLD_OFF` scalar, `push_desc_qcom_old_off` u32 after `place_join_mb`: the runtime profile schema
+changes, so every title's profile.bin is regenerated with the APK; the struct size stays 12216 bytes, the new field takes alignment padding before
+`render_cfg`), `peanuts/tests/test_push_desc_qcom_old.py` (the values, every real profile's macro, the generic profile field, the `layout_slow` line cut from
+vka_pso.c against the pre-#907 expression over every driver state with the key unset, and the `vka_auto.h` rule agreeing with it). No rewrite key or shader
+input changes: `vka_pso.c` layouts do not feed `DMSH_VK_CHAIN`. Upstream candidate: the switch and the key, if upstream wants a per-game choice.
+
+## Draws that write no colour on Qualcomm's Vulkan driver (2026-11-27)
+
+Qualcomm's own driver gives a draw that writes no colour channel wrong pixel shader inputs; NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS draws its effects in 32x32 cells there. Found while taking over the draft igawa6/peanuts-native#637 (codetz7).
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c`, `vka_auto.h` | 3, 1 | `DM_VK_DEPTH_ONLY_BLEND` (`pstate_fill`): on Qualcomm's own driver before 512.800 (`V.qcom_old`) a pipeline that writes no colour channel writes its fixed-point targets that its pixel shader writes through blend ZERO, ONE, because the driver gives such a draw wrong pixel shader inputs (format features queried only for such a pipeline; only unsigned normalized and sRGB targets whose output is of the float class); `gpl_link` keys the fragment output library on the edited blend state (`P->cb`), not `k->att`; its `[auto]` rule | `PEANUTS` |
+| `dm/gfx/vk_android/vka_zonly.h`, `dm/host/tests/t_android_zonly.c` | new files | which colour targets that rule writes, and its test | `PEANUTS` |
+| `dm/host/tests/Makefile`, `dm/host/tests/t_android_auto.c` | 1, 6 | `t_android_zonly`; the `DM_VK_DEPTH_ONLY_BLEND` rule in the automatic defaults' test (on with Qualcomm before 512.800, off with 512.800 or later and Turnip; old Qualcomm counts 5 rules without `push_desc_qcom_old off` and 6 with it) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_DEPTH_ONLY_BLEND` in `g_restart` (read at pipeline creation) | `PEANUTS` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | the `DM_VK_DEPTH_ONLY_BLEND` rows | rows |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1, 1 | the entry "Effects in 32x32 cells on Qualcomm's driver: a draw that writes no colour gets wrong pixel shader inputs", and its line in the generated index | `PEANUTS` / generated |
+
+Taken from #850 without #845 (`DM_VK_DYN_PASS`, not landed: `ds_forget` and `DM_VK_DYN_FILTER=0` on Qualcomm before 512.800 cover it). The rule is on only before 512.800 (only 512.676 was measured). The prewarm list's keys (`vka_gkey`, `vka_pwlist.h`) are unchanged, so existing lists and seeds still match. Held for a Thor A/B before landing.
+
+## NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS, EU and US profiles for 1.70 (2026-11-28, #853)
+
+Two profiles of the game that the OpenGL UI and no-colour draw sections above were made for: the EU release (`01005A20190A6000`, tapionallanaire's #853) and the US release (`0100D2D0190A4000`). The US 1.70 `main` has the EU 1.70's build ID, so the US folder is the EU profile with its own title ID, as for the other releases with a profile of their own (13 Sentinels, Unicorn Overlord, NieR:Automata): `game.tsv` and the generated tables copied, no table shared by reference. Neither profile is on the release list.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01005A20190A6000/game.tsv`, `README.md` | new | the EU profile and its note (Odin 2, Turnip and Qualcomm's driver) | `PEANUTS` in the first lines |
+| `dm/games/0100D2D0190A4000/game.tsv`, `README.md` | new | the US profile and its note (AYN Thor, Turnip) | `PEANUTS` in the first lines |
+| `dm/games/01005A20190A6000/shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `shader_files.tsv`, and the same four in `dm/games/0100D2D0190A4000/` | new | the generated tables (the US ones copies of the EU ones) | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 2 | the two table rows | `<!-- PEANUTS: ... -->` in the row's last cell |
+| `docs/reference/rendering.md` | 3 | the Found on lines of the BGR5A1, no-colour draw and OpenGL UI entries link the EU profile | `<!-- PEANUTS -->` at the line's end |
+
+### The shader split reads NVN shaders inside PH3 archives (2026-11-28)
+
+The shader reader is not a shader-cache input (`dmsh_chain.py` `FILES`, `vk_android_build.py` `VK_FILES`), so no library version moves. It runs only on a file that starts with `PH3ARCV\0`, which no profile on `dev` reads.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 2 | `p3a_shaders` and its branch in `scan_file_in`: a PH3 archive (version 1200) is read by its member index, and only the members named `*.nvn` are decoded (stored, LZ4, zstd, or zstd with the archive's dictionary) and scanned for GLSLC outputs; the other members are not read. Every size and offset is checked against the file before it is read, and a named shader that fails is an unreadable file. Trails beyond the Horizon 1.0.6 went from 18 shaders (those in `main`) to 10,320. Test: `test_split_p3a.py`. Upstream candidate: yes | `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_split_p3a.py` | new | an LZ4 member with one GLSLC output is found under its member name; a truncated member makes the file unreadable | `PEANUTS` |
+
+## `fpslocker` row kind `vsync_index_u32` (2026-11-28)
+
+Kirby Star Allies paces itself by an index of whole vsyncs (`[main+0x54c5b0]+0`, a table at `main+0x3b5ac8` of 1 to 6 vsyncs a frame). Its FPSLocker Warehouse config
+for build `D55608916FA56C18` writes 60 / fps - 1 there, which no existing row kind expresses. The new kind `vsync_index_u32` writes that index for the whole divisors
+of 60 the host's caps reach (60, 30, 20, 15; no factors, parameters 0). The launcher's own check of the row kinds in `android/app/build.gradle` takes it too: without
+it no APK with a profile that uses the kind builds (`fpsLockerOf` throws). `fps_modes` is unchanged: the profile offers 20, 30 and 60. The profile that uses the kind
+comes in a pull request of its own.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/fpslocker_rows.h` | 4 | row kind `vsync_index_u32` (60 / fps - 1, whole vsync divisors only, no factors) | `PEANUTS` |
+| `android/app/build.gradle` | 1 | `fpsLockerOf` accepts the kind | `PEANUTS` |
+| `dm/games/README.md` | 1 | the kind in the `fpslocker` key's text | `PEANUTS` |
+| `dm/tools/tests/test_fpslocker_rows.py` | 1 | the kind's values and refused parameters | `PEANUTS` |
