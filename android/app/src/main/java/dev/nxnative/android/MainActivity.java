@@ -461,7 +461,7 @@ public final class MainActivity extends Activity {
         String basedOn = !BuildConfig.NX_PEANUTS_ID.isEmpty()   // PEANUTS: the fork credits Banana Native and its maker first (a Peanuts build, whatever its -PnxAppId)
                 ? "Peanuts Native is a fork of Banana Native by moceure (GPL-3.0), which is based on nxnative by seedds. Companions run on the Eden Duo runtime. LSFG from Eden (GPL-3.0)."
                 : "Based on nxnative by seedds. LSFG from Eden (GPL-3.0).";
-        TextView t = Ui.small(this, "Games in this app:" + ids + "\n\n" + basedOn + (BuildConfig.NX_LSFG ? "" : " Built without LSFG."));   // PEANUTS: basedOn above
+        TextView t = Ui.small(this, "Games in this app:" + ids + "\n\n" + basedOn + (BuildConfig.NX_LSFG ? "" : " Built without LSFG.") + (BuildConfig.NX_GAME_SET.isEmpty() ? "" : " Built with every profile (-PnxGameSet=" + BuildConfig.NX_GAME_SET + ")."));   // PEANUTS: basedOn above; NX_GAME_SET (build.gradle)
         t.setTextIsSelectable(true);
         Ui.add(about, t, 10);
         refreshSettings();

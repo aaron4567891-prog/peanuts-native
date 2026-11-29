@@ -59,5 +59,13 @@ class GameSet(unittest.TestCase):
         self.assertEqual(self.run_set(REPO / 'dm/games', 'all'), 'OK ' + ','.join(want))
 
 
+class SaysSo(unittest.TestCase):
+    def test_an_apk_built_with_it_says_so(self):
+        """As an APK built with -PnxLsfg=false says "Built without LSFG.", one built with -PnxGameSet says so in "Games in this app" (BuildConfig.NX_GAME_SET)"""
+        self.assertIn("buildConfigField 'String', 'NX_GAME_SET', \"\\\"$nxGameSet\\\"\"", GRADLE.read_text(encoding='utf-8'))
+        main = (REPO / 'android/app/src/main/java/dev/nxnative/android/MainActivity.java').read_text(encoding='utf-8')
+        self.assertIn('(BuildConfig.NX_GAME_SET.isEmpty() ? "" : " Built with every profile (-PnxGameSet=" + BuildConfig.NX_GAME_SET + ").")', main)
+
+
 if __name__ == '__main__':
     unittest.main()
