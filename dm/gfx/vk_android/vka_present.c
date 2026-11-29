@@ -739,6 +739,9 @@ static void window_take(void) {   // g_pmu held
     g_win_ack = gen; pthread_cond_broadcast(&g_pcv);
 }
 
+#ifndef DM_GAME_FG_GRID   // PEANUTS: a hand-written test profile; the profile's fg_grid (game.py), off unless a game.tsv turns it on
+#define DM_GAME_FG_GRID 0
+#endif
 // ---------- The present queue ----------
 typedef struct { tex_t t; double period; int crop[4], has_crop; uint64_t ticket, fence; vka_img *src; double hold; int fg; } pq_item;   // src, hold: a generated frame (vka_framegen.c); fg: hold is frame generation's (a generated frame, or the game frame after them)
 static pq_item g_pq[PQ];
@@ -1007,10 +1010,11 @@ static int present_one(const pq_item *it) {
         // as in vka_fg_frame: a game on the host's 120 Hz tick held to 60 fps declares 8.3 ms, went out untimed and landed 1 and 3 refreshes apart. The lines below
         // remain for frame generation, for periods that are no whole number of refreshes, and until the grid is measured
         uint64_t grid = 0;
-        // PEANUTS: DM_VK_FG_GRID (live, default 1): with frame generation the generated frames and the game frame after them take the same grid, one hold apart. On
+        // PEANUTS: game.tsv fg_grid (DM_VK_FG_GRID, live, overrides the profile both ways): with frame generation the generated frames and the game frame after them take the same grid, one hold apart. On
         // the chain of last-desired-plus-hold below, a game frame a little late started the chain again from "now", off the grid, and 4-7 % of game frames on a 60 Hz
         // panel were on screen for 1 and 3 refreshes instead of 2 (DRAGON QUEST VII Reimagined, 30 fps x2 on an AYN Thor: a visible flicker in motion)
-        int fg_grid = g_fg_on && VKA_ENV("DM_VK_FG_GRID", 1);
+        // Off unless the game's profile turns it on (Mario & Luigi: Brothership), so every other game's frame generation is paced as before
+        int fg_grid = g_fg_on && VKA_ENV("DM_VK_FG_GRID", (int)DM_GAME_FG_GRID);
         if ((g_fg_on ? fg_grid && (it->ticket || it->src) : it->ticket != 0) && g_panel.period && VKA_ENV("DM_VK_PRESENT_GRID", 1)) {
             int nxhost_fps_limit_get(void) __attribute__((weak));
             int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0, late = 0; uint64_t per = period;
