@@ -39,6 +39,7 @@ SCALAR = {
     'SHADER_KEY_SKIP_LEN': ('shader_key_skip_len', 'int'), 'RENDER_COND': ('render_cond', 'int'), 'TEX_DIRTY_UPLOAD': ('tex_dirty_upload', 'int'),
     'TEX_DYN_SLOTS': ('tex_dyn_slots', 'int'), 'TEX_SOFT': ('tex_soft', 'int'), 'GPU_TS_SEGMENT': ('gpu_ts_segment', 'int'),
     'DRAW_BARRIERS_GAME': ('draw_barriers_game', 'int'), 'VCONV_RANGE': ('vconv_range', 'int'), 'AV1_DAV1D': ('av1_dav1d', 'int'),
+    'UNORM_TIE_RTNE': ('unorm_tie_rtne', 'int'),   # PEANUTS: vka_shader.c unorm_tie_rtne (game.tsv unorm_tie_rtne)
     'ROMFS_SUBST': ('romfs_subst', 'str'), 'NWINDOW_FN': ('nwindow_fn', 'int'), 'NSUBGROUP_ONE_LANE': ('nsubgroup_one_lane', 'int'),
     'NMESH_VEGETATION_CUT': ('nmesh_vegetation_cut', 'int'), 'NMESH_PREPASS_CUT': ('nmesh_prepass_cut', 'int'), 'NFPS_STEPS': ('nfps_steps', 'int'),
     'NDRS_CTL': ('ndrs_ctl', 'int'), 'NRES_LEVELS': ('nres_levels', 'int'),
@@ -80,6 +81,7 @@ LAYOUT = [
     ('render_default_out', 'char[16]'), ('render_quality', 'u32[4]'),
     ('nrender_cfg', 'u32'), ('render_cfg', 'row[4]:char[48]+u64+u32x4+u32[8][4]+u32x5'),
     ('nrt_pool', 'u32'), ('rt_pool', 'row[4]:char[48]+char[16]+u64+u32x3+u32[4]x3+u32'),
+    ('unorm_tie_rtne', 'u32'),   # PEANUTS
 ]
 
 
@@ -454,6 +456,7 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(nrt)
     zrt = row_rt_pool('', '', 0, 0, 0, 0, [], [], [], 0)
     b, a = pack_rows([row_rt_pool(*r) for r in rt], CAPS['rt_pool'], zrt); p.sub(b, a)
+    p.u32(as_int(val('UNORM_TIE_RTNE')))   # PEANUTS
 
     out, _ = p.finish()
     return out
