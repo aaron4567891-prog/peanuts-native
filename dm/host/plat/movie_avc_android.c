@@ -32,6 +32,7 @@ void mavc_drop(mavc *a) {
     a->nq = 0;
     if (a->c && (a->pending || a->eos_sent)) AMediaCodec_flush(a->c);   // the decoder's own pictures belong to the old position too; csd given at configure is sent again by MediaCodec
     a->pending = a->eos_sent = a->eos_done = 0;
+    a->wait_misses = 0;   // PEANUTS(upstream-candidate): slow pictures before a seek or loop (a movie's start) do not switch the wait off for the rest of the decoder's life
 }
 void mavc_free(mavc *a) { if (!a) return; mavc_drop(a); close_codec(a); free(a->au); free(a); }
 int mavc_queued(const mavc *a) { return a->nq; }
