@@ -31,6 +31,17 @@ app_pool	0xCD500000
 # the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
 sys_resource	0x0
 
+# ---- After the rewrite ----
+# PEANUTS: nninitStartup sets a heap of the total memory less the used memory less 1 MB (SetHeapSize 0xc9400000 with the default 64 MB reported), and the
+# PEANUTS: rewritten modules take 94 MB (main 77.8 MB, sdk 14.3 MB on Android): heap and modules were past the pool and Rsdx's memory system asserted
+# PEANUTS: (hhRsdxMemorySystemMemory.cpp line 155). 96 MB reported leaves the heap and modules inside it
+mem_used	0x6000000
+
+# ---- Graphics ----
+# PEANUTS: the G-buffer shaders write their flags byte as the constant (n + 0.5) / 255 (66.5 / 255 into the albedo target's alpha): the Switch rounds that to the even code (66),
+# PEANUTS: Adreno up (67, bit 0 set), and the lighting pass then skipped the sky's fill light (everything out of the sun black). Rounded as the Switch does (vka_shader.c unorm_tie_rtne)
+unorm_tie_rtne	on
+
 # ---- Shader split ----
 shader_groups	/raw/=raw
 shader_note	Sonic Frontiers shaders (provisional profile)
