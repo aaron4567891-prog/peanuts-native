@@ -27,6 +27,7 @@ static void fbl_pass_begin(void);   // PEANUTS: feedback loops (below, beside DY
 #include <time.h>
 #include <string.h>
 
+uint64_t vka_frame(void);   // PEANUTS: the frame being recorded (vka_present.c), for the diagnostics below
 static VkCommandBuffer g_cb; static unsigned g_slot; static int g_prof, g_dyn_filter = 1, g_pass_keep = 1, g_vb_filter = 1;   // g_prof: this draw is timed (vka_draw)
 static int g_prof_all, g_prof_every;   // DM_VK_PROF: every draw timed; the pace line's sample (DM_VK_PACE_PROF): one draw in g_prof_every
 static int g_vin_skip = 1;             // DM_VK_VIN_SKIP (vin_build_kept)
@@ -474,6 +475,16 @@ void vka_rp_end(void) {
     ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
     vka_tf_flush(g_cb);  // PEANUTS: what the pass's draws captured by transform feedback: copied into the game's buffers (vka_tf.c)
     R.on = 0; vka_tex_feedback(NULL, NULL, 0);
+    // PEANUTS: DM_VK_IMG_DUMP_AFTER=<serial>:<n> (live, diagnostic, with DM_VK_IMG_DUMP and a ctl `screenshot`): the image dump is recorded at the end of the n-th pass of the frame
+    // that draws into the texture of that serial instead of at the present, to see an intermediate target (a G-buffer before later passes reuse it); its files are written at the screenshot
+    { static vka_envs da; unsigned long long ser = 0; int nth = 1;
+      if (vka_env_str_c(&da, "DM_VK_IMG_DUMP_AFTER") && sscanf(da.v, "%llu:%d", &ser, &nth) >= 1 && ser && R.has_rt) {
+          int vka_ctl_shot_pending(void); uint64_t vka_frame(void); static uint64_t fr; static int cnt;
+          int hit = 0; for (int i = 0; i < R.rt.n && i < 8; i++) hit |= R.rt.color[i] && R.rt.color[i]->serial == ser;
+          if (hit) { if (fr != vka_frame()) { fr = vka_frame(); cnt = 0; }
+              if (++cnt == nth && vka_ctl_shot_pending()) { char sp[64];
+                  if (vka_env_str("DM_VK_IMG_DUMP", sp, sizeof sp)) { void vka_tex_dump_record(VkCommandBuffer, const char *); vka_tex_dump_record(g_cb, sp);
+                      VLOG("ctl: img dump recorded after pass %d of frame %llu into serial %llu (DM_VK_IMG_DUMP_AFTER)", nth, (unsigned long long)fr, ser); } } } } }
     if (vka_nan_on()) vka_nan_pass(g_cb, R.cim, R.clv, R.cl0, R.nci);
 }
 static void rt_peek(const char *what, int i, const tex_t *t, const vka_img *im, uint32_t lv, uint32_t l0, uint32_t nl);   // DM_VK_TEX_PEEK
@@ -942,6 +953,7 @@ static int cpu_read(uint64_t addr, void *out, size_t n) {   // guest bytes as th
     if (ok && UB.n) ub_apply(addr, out, n);
     return ok;
 }
+int vka_cpu_peek(uint64_t addr, void *out, size_t n) { return cpu_read(addr, out, n); }   // PEANUTS: DM_VK_ADDR_WATCH (vka_exec.c)
 // PEANUTS begin(upstream-candidate): a uniform word read when the draw's bindings are resolved (vka_walk: a storage buffer's address or a texture handle the shader takes
 // from its uniform buffer) is the word as the GPU will see it at the draw: guest RAM with the copies, fills and inline updates recorded before it that the GPU has not done
 // (vka_tex_gw_read), then the open pass's deferred updates. cpu_read overlays only the latter, so an update made before a pass break (the 150-draw part split, a target
@@ -1650,6 +1662,8 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
             switch (r[i].what) {
             case VKA_R_BUF: ok = storage ? ssbo_desc(r[i].addr, r[i].size, bi) : ubo_desc(r[i].addr, r[i].size, bi);
                 if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) vka_tex_gw_opaque(r[i].addr, bi->range);   // the shader may store into it
+                if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) { int vka_addr_watch_hit(uint64_t, uint64_t); if (vka_addr_watch_hit(r[i].addr, r[i].size))   // PEANUTS: DM_VK_ADDR_WATCH
+                    VLOG("addr watch: frame %llu shader %016llx stage %d binding %u: writable storage buffer %#llx (%#llx bytes)", (unsigned long long)vka_frame(), (unsigned long long)sh->key, st, r[i].binding, (unsigned long long)r[i].addr, (unsigned long long)r[i].size); }
                 if (ok && storage) sb_peek_note(sh->key, st, &r[i]);
                 if (ok && !storage) ub_peek_note(sh->key, st, &r[i]);
                 if (ok) sb_watch_use(sh->key, st, &r[i], storage, bi);
@@ -2892,6 +2906,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         k.cfmt[i] = R.cf[i];
         if (!R.cf[i]) continue;
         uint32_t m = d->chmask.mask >> (4 * i) & 0xf;
+        { static vka_envs fm; unsigned long long fk = 0; unsigned fv = 0;   // PEANUTS: DM_VK_CHMASK_FORCE=<fragment key>:<hex mask> (diagnostic, live): that shader's colour write masks replaced, to test a pass the game masks
+          if (fs && vka_env_str_c(&fm, "DM_VK_CHMASK_FORCE") && sscanf(fm.v, "%llx:%x", &fk, &fv) == 2 && fk == fs->key) m = fv & 0xf; }
         int written = fs && (fs->e->fout_mask >> i & 1);
         int out_cls = !fs ? 0 : variant == DMSH_VK_MOD_UINT || (variant == DMSH_VK_MOD_UINT_MIXED && (fs->e->uint_mask >> i & 1)) ? DMSH_VK_TYPE_UINT : (int)(fs->e->fout_types >> (2 * i) & 3);
         int att_cls = R.ckind[i] == 1 ? DMSH_VK_TYPE_UINT : R.ckind[i] == 2 ? DMSH_VK_TYPE_SINT : DMSH_VK_TYPE_FLOAT;

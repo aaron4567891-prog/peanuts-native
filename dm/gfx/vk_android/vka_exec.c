@@ -803,7 +803,17 @@ void vka_pso_pause(int on);
 void mtl_drain(void) { vka_pso_pause(1); vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); }
 
 // ---------- Buffers ----------
+// PEANUTS: DM_VK_ADDR_WATCH=<hex guest address> (diagnostic, live): the GPU copies, fills and inline updates whose destination covers that address are logged (the first 64), to find
+// who fills a buffer the GPU reads as zeros (vka_draw.c logs the writable storage bindings over it)
+uint64_t vka_frame(void);
+int vka_addr_watch_hit(uint64_t dst, uint64_t n) {
+    static vka_envs e; unsigned long long w = 0;
+    if (!vka_env_str_c(&e, "DM_VK_ADDR_WATCH") || sscanf(e.v, "%llx", &w) != 1 || !w) return 0;
+    static _Atomic int k; return w >= dst && w < dst + n && atomic_fetch_add(&k, 1) < 64;
+}
 static void buf_copy(uint64_t src, uint64_t dst, uint64_t n) {
+    if (vka_addr_watch_hit(dst, n)) { uint32_t w4[4] = {0}; int vka_cpu_peek(uint64_t, void *, size_t); int ok = vka_cpu_peek(src, w4, sizeof w4);
+        VLOG("addr watch: frame %llu buffer copy %#llx -> %#llx (%llu bytes); source words 0-3 %s%08x %08x %08x %08x", (unsigned long long)vka_frame(), (unsigned long long)src, (unsigned long long)dst, (unsigned long long)n, ok ? "" : "(not readable) ", w4[0], w4[1], w4[2], w4[3]); }
     vka_tex_gw_copy(src, dst, n);
     while (n) {
         VkBuffer sb, db; VkDeviceSize so, dof;
@@ -814,6 +824,7 @@ static void buf_copy(uint64_t src, uint64_t dst, uint64_t n) {
     }
 }
 static void buf_fill(uint64_t dst, uint64_t n, uint32_t value) {
+    if (vka_addr_watch_hit(dst, n)) VLOG("addr watch: frame %llu buffer fill %#llx (%llu bytes) with %#x", (unsigned long long)vka_frame(), (unsigned long long)dst, (unsigned long long)n, value);   // PEANUTS: DM_VK_ADDR_WATCH
     vka_tex_gw_fill(dst, n, value);
     if ((dst | n) & 3) { VRED_ONCE("buffer fill at %#llx of %llu bytes is not 4-byte aligned", (unsigned long long)dst, (unsigned long long)n); return; }
     while (n) {
@@ -823,6 +834,7 @@ static void buf_fill(uint64_t dst, uint64_t n, uint32_t value) {
     }
 }
 static void buf_update(const void *data, uint64_t dst, uint64_t n) {   // inline data, in GPU order: through scratch memory
+    if (vka_addr_watch_hit(dst, n)) VLOG("addr watch: frame %llu inline update %#llx (%llu bytes)", (unsigned long long)vka_frame(), (unsigned long long)dst, (unsigned long long)n);   // PEANUTS: DM_VK_ADDR_WATCH
     vka_tex_gw_update(dst, n, data);
     vka_span s; if (!n || !vka_scratch(n, 16, &s)) return;
     memcpy(s.ptr, data, n);

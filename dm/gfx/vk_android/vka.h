@@ -75,6 +75,13 @@ static inline double vka_env_c(vka_envc *c, const char *key, double def) {
 }
 #define VKA_ENVF(key, def) ({ static vka_envc c_; vka_env_c(&c_, key, def); })
 #define VKA_ENV(key, def) ((int)VKA_ENVF(key, def))
+// PEANUTS: a string switch read at a hot call site (per draw or copy): read again only after a live change (vka_env_gen), not on every call; 0 when unset
+typedef struct { uint32_t gen; int set; char v[64]; } vka_envs;
+static inline int vka_env_str_c(vka_envs *c, const char *key) {
+    uint32_t g = atomic_load_explicit(&vka_env_gen, memory_order_relaxed);
+    if (c->gen != g) { char b[64]; int vka_env_str(const char *, char *, size_t); c->set = vka_env_str(key, b, sizeof b); if (c->set) memcpy(c->v, b, sizeof b); c->gen = g; }
+    return c->set;
+}
 int vka_env_str(const char *key, char *out, size_t n);   // a string switch as live control sees it (1 = set); not cached: for switches read rarely
 void vka_floor_span(uint64_t frame, uint64_t ns);   // vka_exec.c: a submission of frame ended ns after the frame began (the adaptive floor)
 void vka_floor_stats(char *b, size_t n);
