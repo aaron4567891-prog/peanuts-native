@@ -110,6 +110,7 @@ typedef struct {
     uint32_t mem_fileback;   // game.tsv mem_fileback on (vka_mem.c fb_kinds)
     uint32_t pool_giveback_async;   // game.tsv pool_giveback async (vka_mem.c giveback_async)
     uint32_t fg_grid;   // PEANUTS: game.tsv fg_grid on (vka_present.c present_one)
+    uint32_t fg_compositor_rotate;   // PEANUTS: game.tsv fg_compositor_rotate on (vka_present.c rot_wanted)
 // END GENERATED: struct-fields
 } dm_game_profile_t;
 
