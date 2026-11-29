@@ -60,6 +60,7 @@ SCALAR = {
     'AUDIO_CLOCK_OWN': ('audio_clock_own', 'int'),   # PEANUTS: peanuts.c peanuts_tick, the audio follower (game.tsv audio_clock own)
     'DEPTH_MODE': ('depth_mode', 'int'),   # PEANUTS: vka_pso.c pcl_open (game.tsv depth_mode: 0 not set, 1 gl, 2 zero)
     'FG_GRID': ('fg_grid', 'int'),   # PEANUTS: vka_present.c present_one (game.tsv fg_grid)
+    'FG_COMPOSITOR_ROTATE': ('fg_compositor_rotate', 'int'),   # PEANUTS: vka_present.c rot_wanted (game.tsv fg_compositor_rotate)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {}   # none today: the NVN API version (once device_api) follows the game's SDK for every game (hle_nvn.c nvn_api)
@@ -103,6 +104,7 @@ LAYOUT = [
     ('audio_clock_own', 'u32'),   # PEANUTS
     ('depth_mode', 'u32'),   # PEANUTS
     ('fg_grid', 'u32'),   # PEANUTS
+    ('fg_compositor_rotate', 'u32'),   # PEANUTS
 ]
 
 
@@ -424,6 +426,7 @@ FIELD_NOTES = {
     'audio_clock_own': 'PEANUTS: game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)',
     'depth_mode': 'PEANUTS: game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch\'s shader parts)',
     'fg_grid': 'PEANUTS: game.tsv fg_grid on (vka_present.c present_one)',
+    'fg_compositor_rotate': 'PEANUTS: game.tsv fg_compositor_rotate on (vka_present.c rot_wanted)',
 }
 # Scalar macros whose call sites want an int (the field itself keeps its LAYOUT width): the #define casts, and the dump files print it as %d.
 INT_CAST = {'MOVIE_NV12_COLORSPACE', 'IKB_APPEAR_DELAY', 'DEPTH_MODE'}

@@ -122,7 +122,14 @@ static int rot_rotates(VkSurfaceTransformFlagBitsKHR t) { return t == VK_SURFACE
 static int rot_quarter(VkSurfaceTransformFlagBitsKHR t) { return t == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR || t == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR; }
 static int stretch_wanted(void) { return VKA_ENV("DM_VK_STRETCH", 0) != 0; }   // Game settings › Display: Stretch to screen
 static int picture_size(void) { return vka_fit_size(VKA_ENV("DM_VK_PICTURE_SIZE", 100)); }   // the in-game panel's Picture size, % of the fitted (or stretched) size
-static int rot_wanted(void) { return VKA_ENV("DM_VK_PRETRANSFORM", 1) != 0; }   // live: a change makes a new swapchain (present_one)
+#ifndef DM_GAME_FG_COMPOSITOR_ROTATE   // PEANUTS: a hand-written test profile; the profile's fg_compositor_rotate (game.py), off unless a game.tsv turns it on
+#define DM_GAME_FG_COMPOSITOR_ROTATE 0
+#endif
+static int g_fg_on;   // (below)
+// Live: a change makes a new swapchain (present_one). PEANUTS: game.tsv fg_compositor_rotate: unset, no pre-rotation while frame generation is on (Mario & Luigi: Brothership
+// at 30 fps x2 on an AYN Thor: drawn pre-rotated, a black bar flashed along the picture's left edge, the panel's first scanned rows, with a new image every refresh;
+// the frames themselves had none). DM_VK_PRETRANSFORM=0 / 1 overrides it both ways
+static int rot_wanted(void) { int e = VKA_ENV("DM_VK_PRETRANSFORM", -1); return e >= 0 ? e != 0 : !(g_fg_on && DM_GAME_FG_COMPOSITOR_ROTATE); }
 // rk's functions, loaded once for the rotated copy and the FSR passes: 1 = loaded
 static int rk_load(void) {
     static int ok = -1;
@@ -765,7 +772,9 @@ static void swap_destroy(int surface_too) {
     g_swap = VK_NULL_HANDLE;
     if (surface_too && g_surf) { vk.vkDestroySurfaceKHR(V.inst, g_surf, NULL); g_surf = VK_NULL_HANDLE; }
 }
+static int g_swap_rw = -1;   // PEANUTS: rot_wanted() when the swapchain was made (present_one makes a new one when it changes)
 static int swap_create(void) {
+    g_swap_rw = rot_wanted();
     VkSurfaceCapabilitiesKHR caps; VkResult r = vk.vkGetPhysicalDeviceSurfaceCapabilitiesKHR(V.pd, g_surf, &caps);
     if (r) { VRED("surface capabilities %d", r); return 0; }
     uint32_t nf = 0; vk.vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, NULL);
@@ -780,7 +789,7 @@ static int swap_create(void) {
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     // Pre-rotation: the surface's own rotation, when the swapchain can take it and the rotated copy is ready
     if (rot_rotates(caps.currentTransform) && (caps.supportedTransforms & caps.currentTransform) && (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
-        && rot_wanted() && rot_ready(pick.format)) pre = caps.currentTransform;
+        && g_swap_rw && rot_ready(pick.format)) pre = caps.currentTransform;
     // The extent: the window's own size (the picture as the user sees it), turned for a quarter-turn preTransform. currentExtent is in the panel's orientation on phones but
     // already in the window's on the emulator (gfxstream), so the window's size decides, and currentExtent is only the fallback
     int ww = ANativeWindow_getWidth(g_win), wh = ANativeWindow_getHeight(g_win);
@@ -935,7 +944,9 @@ static VkFormat present_fmt(const pq_item *it, const vka_img *im) {
 }
 static int present_one(const pq_item *it) {
     if (!g_surf || vka_hung()) return 0;
-    { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
+    // PEANUTS: against the swapchain's own state, not the last present's: the swapchain is made when the window comes (window_take), before frame generation's first frame
+    // sets g_fg_on, so a change from the last present's value never saw fg_compositor_rotate's
+    { int w = rot_wanted(); if (g_swap && g_swap_rw >= 0 && w != g_swap_rw) { VLOG("pre-rotation %s (DM_VK_PRETRANSFORM, fg_compositor_rotate): new swapchain", w ? "on" : "off"); g_recreate = 1; } }
     if (!g_swap || g_recreate) { if (g_swap) { swap_destroy(0); } if (!swap_create()) return 0; }
     vka_img *im = it->src ? vka_tex_ref(it->src) : vka_tex_acquire(it->t.serial);
     if (!im && !it->src && it->pin) im = vka_tex_ref(it->pin);   // PEANUTS(upstream-candidate): it->pin (DM_VK_PRESENT_BY_STORAGE) only when the serial has no image here either
