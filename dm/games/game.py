@@ -200,6 +200,10 @@ def header(g):
     if evw not in ('on', 'off'): sys.exit(f'{g.id}: event_wait must be on or off: {evw}')
     oqs = g.get('occlusion_split_pass', 'off')
     if oqs not in ('on', 'off'): sys.exit(f'{g.id}: occlusion_split_pass must be on or off: {oqs}')
+    fgg = g.get('fg_grid', 'off')   # PEANUTS: Android: frame generation's presents on the panel's refresh grid (vka_present.c present_one; DM_VK_FG_GRID overrides): on / off
+    if fgg not in ('on', 'off'): sys.exit(f'{g.id}: fg_grid must be on or off: {fgg}')   # PEANUTS
+    fgc = g.get('fg_compositor_rotate', 'off')   # PEANUTS: Android: with frame generation the compositor turns the picture to the panel, not the present's rotated copy (vka_present.c rot_wanted; DM_VK_PRETRANSFORM overrides): on / off
+    if fgc not in ('on', 'off'): sys.exit(f'{g.id}: fg_compositor_rotate must be on or off: {fgc}')   # PEANUTS
     utr = g.get('unorm_tie_rtne', 'off')   # PEANUTS: Android: halfway constants of pixel shader outputs rounded down to even as the Switch writes 8-bit UNORM (vka_shader.c unorm_tie_rtne)
     if utr not in ('on', 'off'): sys.exit(f'{g.id}: unorm_tie_rtne must be on or off: {utr}')   # PEANUTS
     av1 = g.get('av1_decoder', 'hardware')   # Android: AV1 movies on the phone's hardware decoder (MediaCodec, the default) or dav1d frame-parallel (hle_movie_av1.c mav1_send)
@@ -454,6 +458,8 @@ def header(g):
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',
          f'#define DM_GAME_UNORM_TIE_RTNE {int(utr == "on")}',   # PEANUTS
+         f'#define DM_GAME_FG_GRID {int(fgg == "on")}',   # PEANUTS
+         f'#define DM_GAME_FG_COMPOSITOR_ROTATE {int(fgc == "on")}',   # PEANUTS
          f'#define DM_GAME_LOW_RAM_PLACE_PART_MB {int(lpp)}', f'#define DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB {int(lic)}', f'#define DM_GAME_LOW_RAM_APP_POOL_MB {int(lap)}',
          f'#define DM_GAME_PLACE_JOIN_MB {int(pjm)}',   # PEANUTS: place_join_mb (0 = the host's 256)
          f'#define DM_GAME_ROMFS_SUBST {q(rsub)}',

@@ -82,6 +82,7 @@ typedef struct {
     uint32_t nrender_cfg; dm_pf_render_cfg_t render_cfg[DM_PROFILE_RENDER_CFG_CAP];
     uint32_t nrt_pool; dm_pf_rt_pool_t rt_pool[DM_PROFILE_RT_POOL_CAP];
     uint32_t unorm_tie_rtne;   // PEANUTS: game.tsv unorm_tie_rtne (vka_shader.c)
+    uint32_t fg_grid, fg_compositor_rotate;   // PEANUTS: game.tsv fg_grid, fg_compositor_rotate (vka_present.c)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the
