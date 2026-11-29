@@ -283,7 +283,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - cut `+0xc5ab8c`: queue pop: ldr x8, [x19] → dmb ishld (after the tail load; w8 = head)
   - cut `+0xc5ab94`: queue pop: ldr w9, [x19, #0x1c] (the head again) → and x9, x8, #0xffff
   - cut `+0xc5ab98`: queue pop: and x9, x9, #0xffff → ldr x8, [x19] (the ring; then ldr x8, [x8, x9, lsl #3]: the item)
-  - host [hle_uemalloc.c:40](../../dm/host/hle_uemalloc.c#L40): Unreal's allocator on a host malloc zone
+  - host [hle_uemalloc.c:47](../../dm/host/hle_uemalloc.c#L47): Unreal's allocator on a host malloc zone
 
 ### DARK SOULS: REMASTERED
 
@@ -977,7 +977,6 @@ Profile keys (`game.tsv`) whose value changes what the host does, set away from 
 | `fps_modes 20,30,60` | [STAR OCEAN THE SECOND STORY R](../../dm/games/010065301A2E0000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
 | `fps_modes 30,40,45,60` | [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../dm/games/0100B8E016F76000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
 | `fps_modes 30,60,120` | [Xenoblade Chronicles X: Definitive Edition](../../dm/games/0100453019AA8000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
-| `fps_target 30` | [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md) | `game`, at goal | a choice per game |
 | `game_env DOTNET_GCRegionRange=60000000` | [Absolum](../../dm/games/0100A83022A22000/README.md) | `game`, at goal | measured for the game's regions |
 | `present_snap on` | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | `game` → `host`, gap | a setting the game was tested with: a default for every game after `regress.py check` on the games |
 | `pso_mtl4 on` | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | `game` → `host`, gap | a setting the game was tested with on an iPhone: a default for every game after `regress.py check` on the games |
@@ -988,6 +987,7 @@ Profile keys (`game.tsv`) whose value changes what the host does, set away from 
 | `vconv_range on` | [Hyrule Warriors: Age of Calamity](../../dm/games/01002B00111A2000/README.md) | `game` → `host`, gap | the same vertices as the whole range, for less work; DM_NVN_VCONV_CHECK checks it: a default for every game after `regress.py check` on the games |
 | `fps_hold off` | [Hyrule Warriors: Age of Calamity](../../dm/games/01002B00111A2000/README.md), [Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md) | `game`, at goal | the game's pacing |
 | `fps_modes 60` | [Animal Crossing: New Horizons](../../dm/games/01006F8002326000/README.md), [DRAGON BALL: Sparking! ZERO](../../dm/games/010035F022078000/README.md) | `game`, at goal | restrict the launcher to rates reviewed for this game |
+| `fps_target 30` | [Borderlands 3 Ultimate Edition](../../dm/games/01009970122E4000/README.md), [EA SPORTS FC 27](../../dm/games/0100C49025D3E000/README.md) | `game`, at goal | a choice per game |
 | `mem_map_limit off` | [Castlevania: Belmont's Curse](../../dm/games/0100BA4026E94000/README.md), [Cult of the Lamb](../../dm/games/01002E7016C46000/README.md) | `game` → `host`, gap | Horizon's limit, on for every game; `off` only for a profile whose pool is too small (Switch 1 games, not supported) |
 | `perf_mode boost` | [Big Brain Academy: Brain vs. Brain](../../dm/games/0100620012D6E000/README.md), [Rhythm Heaven Groove](../../dm/games/0100D9F01D474000/README.md) | `game`, at goal | a combination a Switch 1 never reports: a choice per game |
 | `place_join_mb 512` | [NieR:Automata The End of YoRHa Edition (010056B015FE8000)](../../dm/games/010056B015FE8000/README.md), [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../dm/games/0100B8E016F76000/README.md) | `game` → `host`, gap | a join holds the joined bytes twice for a moment, so the default stays 256 MiB; a larger default for every game once the transient is measured on the phones of 8 GB or less |
