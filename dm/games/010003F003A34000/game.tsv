@@ -20,6 +20,11 @@ op_mode	handheld
 # ---- Versions ----
 build	v131072	1.0.2	main=c208db6a4ef4361f28b8402be0f7cd9a	subsdk0=7440b3aa6a8857b516f254b19b9ff184	subsdk1=89d8d937ddece47a93cccf87525a059c	sdk=1101700d4118f1fd1458391c671f81d5
 package	v131072
+
+# PEANUTS: 60 fps uses the exact-build overworld timing gates. Keep 30 as the default.
+fps_limit	30
+fps_modes	30,60
+fps_ceiling_only	1
 shader_versions	v131072
 
 # ---- Files ----

@@ -95,8 +95,10 @@ final class Profile {
         return (started == -2) != (selected == -2) || !fpsPlan120.isEmpty() && (started == 120) != (selected == 120);
     }
     // PEANUTS: native timing modes need an engine target as well as a presentation limit.
+    boolean fpsCeilingOnly;   // PEANUTS: the profile's timing gates respond to its presentation limit
+
     boolean usesFpsModeTarget() {
-        return !fpsPlan120.isEmpty() || (!fpsModes.isEmpty() && fpsLocker.isEmpty() && fpsLockerPlan.isEmpty());
+        return !fpsCeilingOnly && (!fpsPlan120.isEmpty() || (!fpsModes.isEmpty() && fpsLocker.isEmpty() && fpsLockerPlan.isEmpty()));
     }
     int fpsModeTarget(int selected) { return fpsMode(selected) == 120 ? 0 : fpsMode(selected) == 30 ? 30 : 60; }
     List<String> fpsModeEnv(int selected) {
@@ -620,6 +622,7 @@ final class Profile {
             try { p.fpsTarget = c.length > 41 && !c[41].isEmpty() ? Math.max(0, Integer.parseInt(c[41])) : -1; } catch (NumberFormatException e) { p.fpsTarget = -1; }   // PEANUTS: fps_target (-1: none; 0: an explicit 0, Game owned)
             p.fpsRates = c.length > 42 ? c[42] : "";   // PEANUTS: the rates the engine rows hold beyond 60, 30, 20 and 15
             p.thermalCap = c.length > 43 && c[43].equals("1");   // PEANUTS: thermal_cap
+            p.fpsCeilingOnly = c.length > 44 && c[44].equals("1");   // PEANUTS: fps_ceiling_only (the profile's timing gates follow its presentation limit)
             out.add(p);
         }
         return Collections.unmodifiableList(out);

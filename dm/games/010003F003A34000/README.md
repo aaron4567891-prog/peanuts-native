@@ -65,3 +65,7 @@ From the survey, before any rewrite:
 - Catching: handheld, the game aims with the console's motion; the host gives player 1's six-axis sensor the phone's gyroscope (or a pad's own). Whether aiming and throwing work that way is not checked.
 - A second player: the game assigns single Joy-Cons on No1 and No2, which the host does not report (it has no Joy-Con styles). Not checked.
 - The prewarm list (`pso_manifest.tsv`) is empty until recorded.
+
+## Experimental overworld 60 fps
+
+The optional 60 fps limit on Android update 1.0.2 uses the base implementation's scene-aware timing gates. The overworld uses half movement steps and corrected turning. Menus, battles and capture retain 30 fps by default. All observation instructions match the base implementation after mapping them to main build `c208db6a4ef4361f28b8402be0f7cd9a`. Device frame pacing and game speed at 60 fps remain unverified. Older packs need to be prepared again to include the gates.
