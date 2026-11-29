@@ -46,3 +46,10 @@ mem_used	0x7400000
 # ---- Shader split (shader_split.py; the shader objects in root_000.pkz) ----
 shader_groups	/autoshadereff.dat/=eff /shadereff=eff /shader=core
 shader_note	Bayonetta 3 shaders
+
+# ---- Host switches (main.c host_env_apply; a player's env.txt, Extra environment or Advanced switches row wins) ----
+# The cutscenes move 1/30 s per drawn frame while their voices, music and ambience are three Wwise streams that play in real time, so a
+# frame rate under 30.000 puts the voices ahead of the lips (AYN Thor: 0.47 s at 87 s into the Chapter 1 bar scene on its 59.54 Hz panel, 1.92 s at
+# 117.84 Hz). Pacing to the panel's measured refresh and the present grid each hold a 33.333 ms frame to whole refreshes (29.75 fps on 59.51 Hz);
+# with both off the desired present times follow 33.333 ms and the scene runs at 30.0 fps, in sync (the player's check through Chapter 1, 2026-11-29)
+host_env	DM_VK_PACE_PANEL=0 DM_VK_PRESENT_GRID=0
