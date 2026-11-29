@@ -77,13 +77,14 @@ void vka_dstate_reset(vka_dstate *d) {   // NVN's defaults (nvn_mtl.m state_rese
 static _Atomic uint64_t g_stamp;
 uint64_t vka_stamp(void) { return atomic_fetch_add_explicit(&g_stamp, 1, memory_order_relaxed) + 1; }
 int nvn_dpool_base(const void *pool, int tex);   // hle_nvn.c: where a descriptor pool's IDs start in the host table
+int nvn_dpool_base_first(const void *pool, int tex, int *first);   // PEANUTS(upstream-candidate): hle_nvn.c: the base and the first ID with host entries (256 for a small pool), under one lock
 int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
     if (!d->inited) vka_dstate_reset(d);
     if (op != OP_BIND_UBO && op != OP_BIND_UBO_SMALL) { d->bind_gen++; }
     switch (op) {
-    case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: { int tex = op == OP_SET_TEX_POOL, b = nvn_dpool_base(((const p_set_pool *)a)->pool, tex);
+    case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: { int tex = op == OP_SET_TEX_POOL, lo = 0, b = nvn_dpool_base_first(((const p_set_pool *)a)->pool, tex, &lo);   // PEANUTS(upstream-candidate): with its first ID
         if (b != (tex ? d->b.tex_base : d->b.samp_base) && VKA_ENV("DM_VK_SAMP_LOG", 0)) { static _Atomic int n_; if (atomic_fetch_add(&n_, 1) < 40) VLOG("%s pool bound at replay: base %d (was %d)", tex ? "texture" : "sampler", b, tex ? d->b.tex_base : d->b.samp_base); }   // PEANUTS: DM_VK_SAMP_LOG: the first 40 changes of the bound pools
-        if (tex) d->b.tex_base = b; else d->b.samp_base = b; break; }
+        if (tex) d->b.tex_base = b, d->b.tex_first = lo; else d->b.samp_base = b, d->b.samp_first = lo; break; }   // PEANUTS(upstream-candidate)
     case OP_BIND_PROGRAM: { const p_bind_program *b = a;
         if (b->stages & 0x20) d->cprog = b->prog;
         for (int st = 0; st < VKA_NSTAGE; st++) if (st != 5 && (b->stages >> st & 1)) d->bst[st] = b->prog;   // NVN binds per stage (nvn_mtl.m bind_stages); 6 / 7: NVN2's task and mesh
@@ -562,8 +563,8 @@ static inline void rs_sc(const p_scissor *sc, int rsc, int64_t *x0, int64_t *y0,
 }
 // PEANUTS end
 // Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged
-static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d) {
-    if (R.on) { if (!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1; vka_rp_end(); }   // a new SET_RT of other targets ends the pass at its first draw (exec does not)   // a new SET_RT of other targets ends the pass at its first draw (exec does not)
+static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, int same_targets) {   // PEANUTS(upstream-candidate): share the draw's target comparison
+    if (R.on) { if (!g_pass_keep || (same_targets && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1; vka_rp_end(); }   // PEANUTS(upstream-candidate): different targets end the pass at their first draw
     if (PC.n && !rt_same(rt, has_rt, &PC.rt, 1)) pc_flush();                             // clears of other targets: done before
     // PEANUTS begin: the targets at one scale before the pass is laid out over them (DM_RES_SCALE)
     int rs = vka_rs_on() ? vka_rp_rs(rt, has_rt) : 0;
@@ -1491,7 +1492,13 @@ static int tbuf_img_ask(int tid, uint8_t dim) {
     int fits = (dim & DMSH_VK_DIM_MASK) != 1 || (elems + 16383) / 16384 <= V.props.limits.maxImageDimension2D;
     uint64_t bytes = (uint64_t)elems * f.bpb; VkBuffer b; VkDeviceSize o = 0;
     int placed = vka_addr_run(addr, bytes, &b, &o) >= bytes;
-    return vka_tbuf_img_choice(sw, shape, want == have, fits, vka_tex_gw_tbuf_pending(addr, bytes), placed, placed && !(o % f.bpb));
+    int gw = vka_tex_gw_tbuf_pending(addr, bytes), ch = vka_tbuf_img_choice(sw, shape, want == have, fits, gw, placed, placed && !(o % f.bpb));
+    if (gw) {   // PEANUTS: the first time for each of 16 storage addresses, logged (texture IDs over the same storage come and go every frame)
+        static uint64_t seen[16]; static int ns; int k = 0; while (k < ns && seen[k] != addr) k++;
+        if (k == ns && ns < 16) { seen[ns++] = addr; VLOG("tbuf gw: texture ID %d (%#llx, %llu bytes) read as an image while GPU stores into it are not done: %s", tid, (unsigned long long)addr,
+                                                          (unsigned long long)bytes, ch ? "through a copy the GPU makes" : "through the CPU's bytes all the same (the copy cannot be made or read)"); }
+    }
+    return ch;
 }
 static int tbuf_img_gpu(int tid, uint8_t dim) {
     int k = vktb_memo_find(&g_tig, tid, dim);
@@ -1627,7 +1634,13 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
             int storage = r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             switch (r[i].what) {
             case VKA_R_BUF: ok = storage ? ssbo_desc(r[i].addr, r[i].size, bi) : ubo_desc(r[i].addr, r[i].size, bi);
-                if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) vka_tex_gw_opaque(r[i].addr, bi->range);   // the shader may store into it
+                if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) {   // the shader may store into it
+                    // PEANUTS: a storage buffer bound with a size of its own is a real range: with the profile's sb_gw on, its stores are kept as a storage texel buffer's,
+                    // so a buffer texture over it is not read through the CPU's bytes while the work that stores into it is not done (vka_tbuf.h vka_tbuf_sb_tb). Off
+                    // by default: nearly every storage buffer bind has a size, so for every game it would keep the pending-write list busy (the g_gw_tb == 0 fast path
+                    // of vka_tex_gw_tbuf_pending) and move buffer textures off the CPU's copy. DM_VK_SB_GW=0 / 1 overrides the profile both ways
+                    if (vka_tbuf_sb_tb(r[i].size, VKA_ENV("DM_VK_SB_GW", DM_GAME_SB_GW))) vka_tex_gw_tbuf(r[i].addr, bi->range); else vka_tex_gw_opaque(r[i].addr, bi->range);
+                }
                 if (ok && storage) sb_peek_note(sh->key, st, &r[i]);
                 if (ok && !storage) ub_peek_note(sh->key, st, &r[i]);
                 if (ok) sb_watch_use(sh->key, st, &r[i], storage, bi);
@@ -1947,6 +1960,55 @@ static int make_images(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], in
     }
     return any;
 }
+
+// PEANUTS begin: BC alias writes copied before the draw or dispatch that reads them (PR #824)
+// Make sampled images before storage images so a pending BC alias copy is ordered ahead of
+// any write this draw or dispatch is about to issue.
+static int make_sampled_images(vka_shader *const sh[VKA_NSTAGE], int dry) {
+    int any = 0;
+    for (int st = 0; st < VKA_NSTAGE; st++) {
+        if (!sh[st]) continue;
+        const vka_res *r = g_wk.r[st];
+        for (int i = 0; i < g_wk.n[st]; i++) {
+            if ((r[i].what != VKA_R_TEX && r[i].what != VKA_R_IMG) || !r[i].tid
+                || (r[i].desc != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && r[i].desc != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)
+                || (vka_tex_id_is_buffer(r[i].tid) && tbuf_img_gpu(r[i].tid, r[i].dim))) continue;
+            if (!vka_tex_id_pending_rec(r[i].tid, r[i].dim)) continue;
+            any = 1;
+            if (dry) return 1;
+            vka_tex_id_view(r[i].tid, g_cb, r[i].dim, 0, NULL);
+        }
+    }
+    return any;
+}
+static int g_bc_sampled_ids[VKA_NSTAGE * VKA_DESC_MAX];
+static int bc_sync_sampled_ids(vka_shader *const sh[VKA_NSTAGE], int *ids) {
+    int n = 0;
+    for (int st = 0; st < VKA_NSTAGE; st++) {
+        if (!sh[st]) continue;
+        const vka_res *r = g_wk.r[st];
+        for (int i = 0; i < g_wk.n[st]; i++)
+            if ((r[i].what == VKA_R_TEX || r[i].what == VKA_R_IMG) && r[i].tid
+                && (r[i].desc == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || r[i].desc == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE)
+                && n < VKA_NSTAGE * VKA_DESC_MAX) ids[n++] = r[i].tid;
+    }
+    return n;
+}
+// The open pass goes on for this draw: rp_begin's test for keeping it (same targets, area fits). rp_area_fits without targets counts no miss (g_miss_n):
+// rp_begin counts the draw's miss once, as before
+static int rp_keeps(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d) {
+    return R.on && (!g_pass_keep || (rt_same(rt, has_rt, &R.rt, R.has_rt) && rp_area_fits(sc, has_sc, d, NULL, 0)));
+}
+// Pending BC alias copies this draw or dispatch reads, made before it. While the pass stays open for the draw, its own colour targets stay queued until it ends
+// (bc_sync_kept_locked): sampling one of them through its compressed view does not end the pass. Any other match ends it and is copied (with the targets, as the pass is then over).
+static void bc_sync_reads(vka_shader *const sh[VKA_NSTAGE], int keep_pass, const char *where) {
+    if (!vka_tex_bc_sync_any_pending()) return;
+    int n = bc_sync_sampled_ids(sh, g_bc_sampled_ids);
+    if (!vka_tex_bc_sync_reads_pending(g_bc_sampled_ids, n, R.cim, keep_pass && R.on ? R.nci : 0)) return;
+    if (R.on) vka_rp_end();   // finish writes to an alias before copying it for this compressed read
+    vka_tex_bc_sync_flush_reads(g_cb, g_bc_sampled_ids, n, NULL, 0, where);
+}
+// PEANUTS end
 
 // The draw writes memory: a storage buffer or image it writes, raw global stores (their write log), a geometry shader's claimed writes (from the walk, walk_all)
 static int draw_writes(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
@@ -2814,12 +2876,30 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // Choosing its class after make_images can bind a stale CPU image instead of the compute pass's GPU-written rows.
     tex_masks(sh, k.tex_u, k.tex_s);
     vktb_memo_reset(&g_tig);   // PEANUTS: this draw's answers (tbuf_img_gpu)
-    if (make_images(d, sh, 1)) { vka_rp_end(); make_images(d, sh, 0); }
+    // PEANUTS begin: BC alias writes a sampled texture needs are copied before the draw (PR #824)
+    int images_pending = make_images(d, sh, 1);
+    if (images_pending || vka_tex_bc_sync_any_pending()) {
+        if (images_pending && make_sampled_images(sh, 1)) {   // (none without images_pending: make_images' test covers these bindings)
+            if (R.on) vka_rp_end();   // sampled images that need first-use work are prepared outside the pass
+            make_sampled_images(sh, 0);
+        }
+        bc_sync_reads(sh, !images_pending && rp_keeps(rt, has_rt, sc, has_sc, d), "draw sampled texture");   // (images_pending: the pass ends below anyway, so its targets are copied too)
+    }
+    if (images_pending) { vka_rp_end(); make_images(d, sh, 0); }
+    // PEANUTS end
     if (vka_rs_on()) rs_fetch_fix(sh, d);   // PEANUTS: DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
     if (R.on && R.bar_pending && bar_hazard(sh, d)) { g_bar_late++; vka_rp_end(); }   // the game barrier taken inside the pass is needed here: the pass ends (its full barrier) first
     if (R.on && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) vka_rp_end();   // PEANUTS: bounded draw ranges
-    if (R.on && (R.df || R.sf) && rt_same(rt, has_rt, &R.rt, R.has_rt)) {   // SetRenderTargets of the same targets between a depth write and sampling depth (or sampling depth then writing it)
-        int ds = (R.rt_cont || !R.dread) ? depth_sampled(sh, d) : 0;
+    // PEANUTS(upstream-candidate) begin: reuse the attachment comparison and depth scan if the pass stays open
+    int same_targets = R.on && rt_same(rt, has_rt, &R.rt, R.has_rt);
+    uint64_t depth_checked_pass = UINT64_MAX;
+    if (same_targets && (R.df || R.sf)) {
+        int ds = 0;
+        if (R.rt_cont || !R.dread) {
+            ds = depth_sampled(sh, d);
+            depth_checked_pass = vka_n_rp;
+        }
+        // PEANUTS(upstream-candidate) end
         int hd_ = R.df != VK_FORMAT_UNDEFINED, hs_ = R.sf != VK_FORMAT_UNDEFINED;
         int dw_ = !d->rast_discard && ((hd_ && d->ds.dt && d->ds.dw) || (hs_ && d->ds.st && (d->st_wmask[0] || d->st_wmask[1])));
         if ((ds && R.rt_cont) || (dw_ && R.dread)) vka_rp_end();
@@ -2838,8 +2918,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         int on = R.on; vka_rp_end(); (void)on;
         vka_nan_inputs(g_cb, ims, bs, ts, m, tstats);
     }
-    if (!rp_begin(rt, has_rt, sc, has_sc, d)) { g_skipped++; return; }
-    if ((R.df || R.sf) && !R.dread && depth_sampled(sh, d)) R.dread = 1;
+    if (!rp_begin(rt, has_rt, sc, has_sc, d, same_targets)) { g_skipped++; return; }   // PEANUTS(upstream-candidate): reuse the target comparison
+    if ((R.df || R.sf) && !R.dread && depth_checked_pass != vka_n_rp && depth_sampled(sh, d)) R.dread = 1;   // PEANUTS(upstream-candidate): a new pass needs its own scan
     if (!R.swrite && draw_writes(sh, d)) R.swrite = 1;   // (a game barrier in this pass from now on ends it: vka_rp_game_barrier)
     d->b.samples = R.samples;
     k.ncolor = (uint8_t)R.ncolor; k.samples = (uint8_t)R.samples; k.dfmt = R.df; k.sfmt = R.sf;   // PEANUTS: buffer-texture classes resolved before make_images (k and tex_masks moved above)
@@ -3599,6 +3679,10 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp) {
     }
     c0_at c0 = {0};
     walk_all(d, sh);
+    if (vka_tex_bc_sync_any_pending() || make_sampled_images(sh, 1)) {   // PEANUTS: sampled images and their BC alias writes before the dispatch's writes (PR #824)
+        make_sampled_images(sh, 0);
+        bc_sync_reads(sh, 0, "dispatch sampled texture");   // (no pass is open: vka_rp_end above)
+    }
     if (vka_rs_on()) rs_fetch_fix(sh, d);   // PEANUTS: DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
     if (g_do_nk || g_do_all) dobj_note(sh[5]->key, g_wk.r[5], g_wk.n[5]);   // DM_VK_DISP_OBJ (g_do_nk -1: not read yet)
     p = img_retype(sh[5], &lay, p);
