@@ -37,6 +37,10 @@ def built_rows():
     rows += ROW.findall(between(folders, 'static void rows(Activity a, LinearLayout card) {', '\n    }\n'))
     kinds = (APP / 'main/java/dev/peanuts/folders/FolderKinds.java').read_text(encoding='utf-8')
     rows += re.findall(r'new FolderKind\("\w+", "([^"]+)"', kinds)
+    # PEANUTS: Settings › Online (OnlineSettings.add, called from LibrarySettings.add): online play on Nextendo Network and its account
+    if 'OnlineSettings.add(a, content)' in lib:
+        online = (APP / 'main/java/dev/peanuts/online/OnlineSettings.java').read_text(encoding='utf-8')
+        rows += re.findall(r'new PUi\.Setting\(a, "[^"]*", "([^"]+)"', between(online, 'public static void add(Activity a, LinearLayout content)', '\n    }\n'))
     return rows
 
 

@@ -81,6 +81,7 @@ public final class SettingsSections {
                     new Group("Feel", r("Haptics", "controller"), r("Motion", "play")),
                     new Group("In-game panel", r("Mods tab", "mods")),
                     new Group("Updates", r("Check for updates", "download")),
+                    new Group("Online", r("Online play", "link"), r("Nextendo account", "user"), r("Player name", "labels"), r("Country", "language")),   // PEANUTS: dev.peanuts.online.OnlineSettings
                     new Group("Extras", r("Smooth Experience", "peanut"), r("Start screen", "play"), r("Preparing graphics notice", "hourglass"),
                             r("Graphics driver notice", "driver"))),
             new Section("help", "Help", "info", "Checks for this device, the log, and answers to common questions.",
@@ -95,7 +96,7 @@ public final class SettingsSections {
             {"library", "Game, update and DLC folders, builds, space and play time"}, {"console", "Keys, firmware and the clock"},
             {"graphics", "GPU driver, picture and speed"}, {"controls", "Buttons, touch controls and the controller"},
             {"screens", "Both screens, a TV, rotation, keeping the screen on"}, {"users", "Users and Miis"},
-            {"app", "Haptics, motion, the in-game panel, updates and Smooth Experience"},
+            {"app", "Haptics, motion, the in-game panel, updates, online play and Smooth Experience"},
             {"help", "Readiness check, self-test, log and answers"}, {"developer", "Advanced, tester settings, adb and Developer view"},
             {"about", "The app, its games, credits, licenses and Peanuts cracked"}};
 
