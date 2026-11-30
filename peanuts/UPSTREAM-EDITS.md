@@ -3492,3 +3492,23 @@ view (Settings › Developer) shows the testers' toasts and the in-game menu's t
 | `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 | the ignored adb command's toast with Developer view only | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 4 | the two "DM_CTL is off" notes, the cap line and the frame generation state (`DevView.panel`, `DevView.frameGen`) | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/Lsfg.java` | 2 | "Not in this build" and the mode line through `DevView.panel` | `// PEANUTS:` / `/* PEANUTS */` |
+
+## Hogwarts Legacy Hogsmeade performance: `tbuf_copy`, GPU-write filter, batched handle tables, and subregion BC alias sync (2026-11-30)
+
+Eliminates multi-second freezes and locks 60 fps walking through Hogsmeade in Hogwarts Legacy (`0100F7E00C70E000`) on Android Vulkan (`vka_*`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka.h` | 1 | declarations for `vka_tex_id_premake_rec`, `vka_tex_id_tbuf_rec`, `vka_tex_gw_has`, `vka_tex_gw_overlay`, `vka_img_written_rect*`, `vka_img_color_written_nobc*`, `vka_tex_bc_sync_queue_rect`/`full` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tex.c` | 10 | lock-free `g_gwseq_atom`/`g_ngw_atom` mirrors and 64 KiB chunk bloom filter (`gw_filt`) with wide-range overflow fallback; per-submission premake memo (`vka_tex_id_premake_rec`); recording-thread texel-buffer memo (`vka_tex_id_tbuf_rec`); dirty-rect BC alias sync (`bc_rect` / `bc_ent`, up to 8 rects with full fallback) | `// PEANUTS:` / `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_bind.c` | 1 | batched 64-handle UBO reads in `vka_tabpool_ids()` with per-element `ubo_word` fallback | `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_draw.c` | 10 | `rd_cb` uses `vka_tex_gw_has` + `vka_tex_gw_overlay`; open-addressed `g_tbc[1024]` and `g_tbv[2048]`; `tbuf_view` honors `tbuf_copy` (`DM_GAME_TBUF_COPY_OFF`) and `vka_tex_id_tbuf_rec`; `make_images` uses `vka_tex_id_premake_rec`; render-pass dirty write box (`R.bc_full`/`R.bc_x0..y1`) for BC alias sync | `// PEANUTS:` / `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_exec.c` | 1 | `copy_t2t` queues destination subrect via `vka_img_written_rect` | `// PEANUTS:` |
+| `dm/games/game.py` | 2 | `tbuf_copy` (`on`/`off`, default `on`) -> `DM_GAME_TBUF_COPY_OFF` | `# PEANUTS` |
+| `dm/games/0100F7E00C70E000/game.tsv` | 1 | `tbuf_copy off` | `# PEANUTS:` |
+| `dm/games/0100F7E00C70E000/README.md` | 1 | Hogsmeade performance fix and ROG Phone 9 FE measurements | `<!-- PEANUTS -->` |
+| `dm/games/README.md` | 1 | `tbuf_copy` key description | `<!-- PEANUTS -->` |
+| `dm/tools/docs_patches.py` | 1 | `tbuf_copy` entry in `SWITCH_BINDING` | `# PEANUTS` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv`, `docs/agents/game-patches.md` | 4 | `DM_VK_TBUF_COPY` default notes and generated profile key docs | `[PEANUTS]` / generated |
+
+Peanuts-owned, no marker needed: `dm/peanuts/profile/profile_rt.h`, `game_profile_generic.h`, `gen_runtime_profile.py`, `test/dump_const.c`, `test/dump_runtime.c`. Upstream candidate: yes (all four Vulkan replay optimizations are general; `tbuf_copy` is opt-in per profile).
