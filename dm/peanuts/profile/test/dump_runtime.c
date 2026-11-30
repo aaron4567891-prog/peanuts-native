@@ -26,6 +26,7 @@ int main(int argc, char **argv) {
     printf("args=%s\n", p->args);
     printf("env=%s\n", p->env);
     printf("fastboot_env=%s\n", p->fastboot_env);
+    printf("host_env=%s\n", p->host_env);
     printf("devtools=%s\n", p->devtools);
     printf("mem_map_limit=%d\n", (int)p->mem_map_limit);
     printf("stdalloc_cap=%llu\n", (unsigned long long)p->stdalloc_cap);

@@ -54,7 +54,7 @@ typedef struct {
     char id[32], name[128], romfs_marker[192];
     uint64_t program_id;
     uint64_t mem_reserve, mem_alias, mem_stack, app_pool, mem_used, sys_resource, stdalloc_cap;
-    char args[256], env[256], fastboot_env[256], devtools[256], romfs_subst[512];
+    char args[256], env[256], fastboot_env[256], host_env[256], devtools[256], romfs_subst[512];   // PEANUTS: host_env (main.c host_env_apply)
     uint32_t mem_map_limit;
     uint32_t present_display, core_preempt, alloc_big_align;
     uint32_t fps_target, fps_hold, fps_limit;
