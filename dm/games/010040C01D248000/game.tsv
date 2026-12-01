@@ -1,0 +1,35 @@
+# PEANUTS: The Legend of Heroes: Trails through Daybreak, Switch update 1.0.1 (v65536), SDK 15.3.2, NVN.
+title_id	010040C01D248000
+program_id	010040C01D248000
+name	The Legend of Heroes: Trails through Daybreak
+ipa	Trails-through-Daybreak.ipa
+app_category	public.app-category.role-playing-games
+
+build	v65536	1.0.1	main=43d0d0d68a22e37074dcfc5621d1d8f8	subsdk1=368f01d5cb42f06cd125dc739d036719	sdk=8618895246b420329b77746b960a66ab
+package	v65536
+shader_versions	v65536
+
+# main DT_NEEDED imports nnSdk.nss (sdk) and multimedia.nss (subsdk1); subsdk0 is a duplicate nnSdkJp copy not imported by main; the host supplies rtld.
+modules	main subsdk1 sdk
+romfs_marker	asset/asset_config.json
+zip_store	.mp4:.nxopus:.nvn
+
+# nninitStartup (main+0x361ca0): floor2MiB((total - used) - 0x48e00000).
+# main+0x365674 reserves 10 * budget (~11.38 GiB) in the alias region via AllocateAddressRegion (main+0x364760).
+# Keep 2.5 GiB for heap/main and 16 GiB alias address space (virtual reservation, not physical commit).
+mem_reserve	0x4b0000000
+mem_alias	0x400000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# 16 MiB of system resources declared in main.npdm.
+sys_resource	0x1000000
+
+shader_groups	/asset/=asset /system_nx/=systemnx
+shader_note	Trails through Daybreak 1.0.1 NVN shaders
+
+# PEANUTS: reviewed FPSLocker Warehouse 1.0.1 (43D0D0D68A22E370) target FPS pointer write [main+0x548b80]+0x34.
+# Default 30 fps (game's own rate), 60 fps selectable; Game owned applies no override.
+fps_limit	30
+fps_limit_min	30
+fps_modes	30,60
+fpslocker	43d0d0d68a22e37074dcfc5621d1d8f8	target_i32	0x548b80/0x34	1	0

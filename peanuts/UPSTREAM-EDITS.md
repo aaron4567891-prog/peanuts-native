@@ -5563,3 +5563,17 @@ again on the return after a permanent loss).
 Peanuts' own files, no marker: `android/app/src/main/java/dev/peanuts/PeanutsPrefs.java` (`mixAudio`), `ui/LibrarySettings.java` (the row),
 `ui/SettingsSections.java` (its place under Extras, the App section's line), `ui/SettingsHelp.java` (its explanation), `jvmtest/.../SettingsSectionsJvmTest.java`,
 `peanuts/scripts/icons.py` and `android/app/src/peanuts/res/drawable/pi_audio.xml` (its icon), `peanuts/tests/test_smooth_experience.py` (Extras' rows).
+
+## The Legend of Heroes: Trails through Daybreak 1.0.1 Android profile and 60 fps unlock (2026-12-02)
+
+Adds the Android profile for The Legend of Heroes: Trails through Daybreak (`010040C01D248000`, update 1.0.1 `v65536`, SDK 15.3.2, NVN), including Fast Prepare `shader_files.tsv` (12,123 `.nvn` files, 4,209 shaders) and reviewed FPSLocker Warehouse 1.0.1 (`43D0D0D68A22E370`) `fpslocker` `target_i32` 60 fps support (`0x548b80/0x34`, default 30, 60 selectable).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010040C01D248000/game.tsv` (new) | whole file | 1.0.1 (`v65536`) profile, `main subsdk1 sdk` modules, 16 GiB virtual alias, `fpslocker` 60 fps row | `# PEANUTS:` |
+| `dm/games/010040C01D248000/README.md` (new) | whole file | profile note, shader/memory/frame-rate verification | `<!-- PEANUTS: -->` |
+| `dm/games/010040C01D248000/shader_*.tsv`, `pso_pairs.tsv` (new) | whole files | generated shader tables and Fast Prepare file list | allow-listed (`peanuts/upstream-unmarked.txt`) |
+| `dm/games/README.md` | 1 | new profile row | `<!-- PEANUTS -->` |
+| `docs/agents/game-patches.md` | generated | frame-rate index entry (`dm/tools/docs_patches.py`) | generated page |
+
+Upstream candidate: no (new game profile).
