@@ -1,5 +1,5 @@
 # PEANUTS: Spyro Reignited Trilogy (Switch update 1.01, v65536, over the base game 1.0, v0), SDK 6.4.0, Unreal Engine 4.20 (version 7 paks, version 1 shader code archives).
-# PEANUTS: Provisional profile: the survey's values and the split's tables. On an AYN Thor (Turnip) it boots and plays its logo and title screen movies; gameplay is not tested (README.md). The update's RomFS is a patch (BKTR) over the base's,
+# PEANUTS: Provisional profile: the survey's values and the split's tables. On an AYN Thor (Turnip) it boots, plays its logo and title screen movies and plays past the title screen; frame rate and memory are not measured (README.md). The update's RomFS is a patch (BKTR) over the base's,
 # PEANUTS: so the game is imported from both NSPs (peanuts/docs/NEW-GAME.md step 1); the base game alone is not registered.
 
 # ---- Identity ----
