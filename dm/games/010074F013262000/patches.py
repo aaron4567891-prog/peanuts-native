@@ -6,7 +6,7 @@ import sys
 def _rewrite_target():
     # patch_nso.py loads this file, so its --target is in argv. An Android pack keeps the
     # original instructions: the compact region crashes boot there (a Wwise asset never
-    # finishes loading). Android has the address space; the launch sets DM_ALIAS_SIZE.
+    # finishes loading). Android has the address space; game.tsv's alias region holds it.
     args = sys.argv
     if '--target' in args:
         i = args.index('--target')
@@ -44,5 +44,5 @@ CUTS = {
 BINDING = [
     {'what': 'malloc region 60 GB → 4 GB and its first arena', 'now': 'build', 'goal': 'game', 'purpose': 'address space',
      # PEANUTS: the Android sentence
-     'why': "Monolith's own allocator; its constants span two functions (a multi-function rule). The cause, an iPhone's address space, is a platform limit. An Android rewrite leaves the instructions: the compact region crashed boot there, and DM_ALIAS_SIZE=0x1008000000 holds the original 60 GB reservation"},
+     'why': "Monolith's own allocator; its constants span two functions (a multi-function rule). The cause, an iPhone's address space, is a platform limit. An Android rewrite leaves the instructions: the compact region crashed boot there, and game.tsv's 64.125 GB alias region holds the original 60 GB reservation"},
 ]

@@ -16,12 +16,17 @@ for Mac and iOS. The unsigned IPA is built and its archive checks pass.
 On Android the compact layout crashes during boot, at a Wwise asset that never
 reaches the loaded state (`main+0x10141ac`, just after `audio #0 Start`). An
 Android pack therefore keeps the original six instructions. The profile's
-4.375 GB alias cannot hold the original 60 GB reservation, so the launch sets
-`DM_ALIAS_SIZE=0x1008000000` (64.125 GB). On an AYN Thor (Adreno 740, Turnip)
+former 4.375 GB alias could not hold the original 60 GB reservation, so
+`game.tsv` has a 64.125 GB alias region (`mem_alias 0x1008000000`, in a
+`mem_reserve 0x1030000000` block). On an AYN Thor (Adreno 740, Turnip)
 that layout gets past the crash and holds 30 fps at the title. On the phone's
 own Adreno driver (Qualcomm, driver `0x802a4035`, before 512.800) the same
 test app also gets past the crash and holds 30 fps, about 355 draws a frame
-(2026-11-30).
+(2026-11-30). On an AYN Odin 2 (Adreno 740, Turnip 27.0.0-R2, 2.2.1 EU,
+`DM_LANG=en-GB`) the same layout ran 35 minutes (63,925 frames) from New Game
+through the first battle and Everblight Plain at 30.08 fps (p50 33.33 ms, p99
+50.00 ms), with a peak RSS of 3.69 GiB (#1279 review, 2026-12-01). An iOS pack
+still applies the cuts but now reserves the same larger block; that is untested.
 <!-- PEANUTS end -->
 
 iOS runtime testing, DLC gameplay and later-game allocation peaks remain open.
