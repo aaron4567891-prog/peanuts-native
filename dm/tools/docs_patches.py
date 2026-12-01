@@ -158,6 +158,8 @@ SWITCH_BINDING = [
      'why': "c2.qti.avc.decoder keeps the last pictures of such a stream until end of stream, which this game never sends: low latency for every game once it is checked on the other games' movies"}),
     ('movie_nv12_colorspace', '', {'what': 'per-game nv12-colorspace override for movie decoders (1..5)', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',   # PEANUTS
      'why': "for games whose movie shader expects a fixed nv12-colorspace (e.g. 2 for Devil May Cry 3 SE) even when the H.264 stream has no VUI"}),
+    ('movie_eos_last_time', 'on', {'what': "a video end-of-stream output without a picture keeps the last picture's time", 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
+     'why': "the game sends its end-of-stream packets with time 0 and starts the next movie's clock from the difference: the last picture's time for every game once it is checked on the other games' movies"}),
     ('av1_decoder', '', {'what': 'frame-parallel dav1d for AV1 movies', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "the default decoder drops frames of this game's movies on the phone; frame-parallel dav1d for every game once it is checked on the other games' movies"}),
     ('vconv_range', '', {'what': 'CPU vertex conversion over the vertices a draw reads', 'now': 'game', 'goal': 'host', 'purpose': 'power',
