@@ -18,8 +18,10 @@ reaches the loaded state (`main+0x10141ac`, just after `audio #0 Start`). An
 Android pack therefore keeps the original six instructions. The profile's
 4.375 GB alias cannot hold the original 60 GB reservation, so the launch sets
 `DM_ALIAS_SIZE=0x1008000000` (64.125 GB). On an AYN Thor (Adreno 740, Turnip)
-that layout gets past the crash and holds 30 fps at the title. The system
-driver was not tried with this layout.
+that layout gets past the crash and holds 30 fps at the title. On the phone's
+own Adreno driver (Qualcomm, driver `0x802a4035`, before 512.800) the same
+test app also gets past the crash and holds 30 fps, about 355 draws a frame
+(2026-11-30).
 <!-- PEANUTS end -->
 
 iOS runtime testing, DLC gameplay and later-game allocation peaks remain open.
