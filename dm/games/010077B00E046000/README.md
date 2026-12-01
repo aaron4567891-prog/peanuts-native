@@ -5,12 +5,12 @@ Switch update 1.01 (`v65536`) over the base game 1.0 (`v0`), SDK 6.4.0. Toys for
 
 ## Status
 
-Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots, plays its logo movies and plays the title screen's movie. Gameplay has not been tested yet: no level was entered, so there are no frame times, game speed or memory figures, and the profile offers no frame rate caps (the game's own pacing).
+Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots, plays its logo movies and the title screen's movie, and plays past the title screen into gameplay. Frame times, game speed and the memory peak were not measured, so the profile offers no frame rate caps (the game's own pacing).
 
 ## Tested on
 
 - AYN Thor: Qualcomm QCS8550 (Adreno 740), 14.9 GiB of reported RAM, Android 13.
-- Turnip: PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`). Boot to the title screen's movie.
+- Turnip: PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`). Boot, the title screen and gameplay.
 - Qualcomm's own driver: not tested.
 
 ## Builds
@@ -49,8 +49,8 @@ The survey's Unreal preset (64 GB alias region). `main` imports `AllocateAddress
 
 ## Open
 
-- Gameplay: entering a level, frame times and game speed at each cap the profile could offer, the memory peak.
-- The pipeline keys of a fresh-cache run per driver for the prewarm seed (one Turnip keys file from the boot to the title screen is attached to the pull request).
+- Frame times and game speed at each cap the profile could offer, and the memory peak.
+- The pipeline keys of a fresh-cache run per driver for the prewarm seed (one Turnip keys file from a boot to the title screen is attached to the pull request).
 - Qualcomm's own driver.
 - The targeted split time beside the full split's.
 - The base game alone (`v0`).
