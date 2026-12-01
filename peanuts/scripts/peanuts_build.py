@@ -261,6 +261,7 @@ PC_DECODE = {
     '0100AD80208A8000': True,    # PEANUTS: Demon Slayer 2 (inline Unreal IoStore shaders, Oodle)
     '0100606026F12000': True,    # FINAL FANTASY RESONANCE (Unreal IoStore, Oodle Mermaid)
     '0100F7E00C70E000': True,    # PEANUTS: Hogwarts Legacy 1.0.5 (Unreal pak, Oodle Kraken): a PC build's split had all 65,047 of the profile's keys, its tables the profile's byte for byte (2026-11-22)
+    '010069C01AB82000': True,    # PEANUTS: SHIN MEGAMI TENSEI V: Vengeance 1.0.3 (inline Unreal cooked packages in paks, Oodle): a PC build's targeted split had all 19,746 of the profile's keys and no other, its tables the profile's byte for byte (2026-11-30)
     '01005270232F2000': True,    # OCTOPATH TRAVELER 0 (Unreal pak, Oodle Mermaid): its streams and keys were checked, a build from its game files was not run
     '01003E601E324000': False,   # DRAGON QUEST III HD-2D Remake (Unreal pak, LZ4)
 }
@@ -507,6 +508,14 @@ def fallback_pack(folder, app, extra):
     return (folder.resolve().parent / f'{app}-work' / 'android-pack').resolve()
 
 
+def shader_cache(folder, app, extra):
+    """The shader cache folder pack_android.py uses: --shader-cache DIR or --shader-cache=DIR, else the default beside the game"""
+    for i, a in enumerate(extra):
+        if a == '--shader-cache' and i + 1 < len(extra): return Path(extra[i + 1])
+        if a.startswith('--shader-cache='): return Path(a[len('--shader-cache='):])
+    return folder.resolve().parent / f'{app or folder.stem}-work' / 'android-shaders' / 'lib'
+
+
 def pack(target, extra, dry):
     cmd = [sys.executable, str(PACK_SCRIPT), str(target), *extra]
     print(('[dry run] ' if dry else '') + '+ ' + shown(cmd), flush=True)
@@ -524,6 +533,35 @@ def pack(target, extra, dry):
     rc = p.wait()
     if rc: die(f'pack_android.py failed (exit code {rc})')
     return done
+
+
+PAIR_KEY = re.compile('[0-9a-fA-F]{16}')
+
+
+def pairs_bytes(game_dir):
+    """The game's programs for the preparing step, as the app makes them (dev.peanuts.build.ProfilePairs, build.gradle's rule before it): the rows of
+    shader_pairs.tsv then pso_pairs.tsv (lines end at \\n, \\r or \\r\\n), a line starting with '#' or without two 16-digit keys skipped, each pair once as
+    written, each row the two keys as 16 bytes. The host stamps how far it prepared a driver's cache with their hash, so they are exactly the app's"""
+    seen, out = set(), bytearray()
+    for t in ('shader_pairs.tsv', 'pso_pairs.tsv'):
+        f = Path(game_dir) / t
+        if not f.is_file(): continue
+        lines = re.split(r'\r\n|\r|\n', f.read_bytes().decode('utf-8'))
+        if lines and lines[-1] == '': lines.pop()
+        for line in lines:
+            if line.startswith('#'): continue
+            c = re.split(r'[ \t\n\x0b\f\r]+', line.strip(''.join(map(chr, range(33)))), 2)
+            if len(c) >= 2 and PAIR_KEY.fullmatch(c[0]) and PAIR_KEY.fullmatch(c[1]) and c[0] + c[1] not in seen:
+                seen.add(c[0] + c[1])
+                out += bytes.fromhex(c[0] + c[1])
+    return bytes(out)
+
+
+def keep_pairs(pack_dir, app):
+    """<pack>/kit/pairs.bin, as a build on the phone keeps it (Kits.keep): an app that downloads its build kits plays the pack without one"""
+    d = Path(pack_dir) / 'kit'
+    d.mkdir(exist_ok=True)
+    (d / 'pairs.bin').write_bytes(pairs_bytes(REPO / 'dm' / 'games' / app))
 
 
 BIG_CLUSTER = 256 * 1024   # an allocation unit at least this large makes the shader cache's one file per shader cost far more than its bytes
@@ -617,8 +655,7 @@ def main():
     for k, v in pc.items():
         ENV[k] = v
         say(f'  {k}={v}')
-    cache = Path(pack_extra[pack_extra.index('--shader-cache') + 1]) if '--shader-cache' in pack_extra[:-1] else \
-        target.resolve().parent / f'{app or target.stem}-work' / 'android-shaders' / 'lib'
+    cache = shader_cache(target, app, pack_extra)
     if warn := cluster_warning(cache): say(warn)
     t = time.monotonic()
     done = pack(target, pack_extra, args.dry_run)
@@ -628,6 +665,7 @@ def main():
     else:
         pack_dir = Path(done) if done else fallback_pack(target, app, pack_extra)
         if pack_dir is None or not pack_dir.is_dir(): die(f'the pack folder was not found (pack_android.py printed no done: line; expected {pack_dir})')
+        keep_pairs(pack_dir, app)
 
     device = None
     if args.push:

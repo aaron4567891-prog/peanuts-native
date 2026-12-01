@@ -18,8 +18,8 @@ final class AboutData {
             {"seedds", "nxnative", "https://github.com/seedds"},
     };
 
-    /** The contributors of the README's list, davdxpx first, then in the README's order */
-    static final String[] CONTRIBUTED = {"davdxpx", "intermission88", "elliott-groves", "tapionallanaire", "dnyan007", "skyhong2002", "ssv0225", "999sian", "ts-miller", "shamonj03", "fireworksordie", "nomnomab", "danielcamilo1", "g0giberry", "gerdguerrero", "thehobbit85", "zelkibuilds", "Tauburn42", "Alliance-Sky", "buinghia98", "bryan-era24", "marojiro", "codetz7", "ArchOwlen"};
+    /** The contributors of peanuts/docs/CONTRIBUTORS.md, davdxpx first, then in its order */
+    static final String[] CONTRIBUTED = {"davdxpx", "intermission88", "elliott-groves", "tapionallanaire", "dnyan007", "skyhong2002", "ssv0225", "999sian", "ts-miller", "shamonj03", "fireworksordie", "nomnomab", "danielcamilo1", "g0giberry", "gerdguerrero", "thehobbit85", "zelkibuilds", "Tauburn42", "Alliance-Sky", "buinghia98", "bryan-era24", "marojiro", "codetz7", "aldotms89", "Sed-El", "ridhanwara", "darth0n3", "Filip722", "ddagent", "ArchOwlen", "rossmessing", "raptaml", "ydorb-design", "aaron4567891-prog", "delusional-png", "joonhyuk", "zeedif"};   // PEANUTS: peanuts/docs/CONTRIBUTORS.md, davdxpx first
 
     /** Built on: name, what it is, its license, its page */
     static final String[][] BUILT_ON = {
@@ -40,6 +40,7 @@ final class AboutData {
             {"nx2android", "Some fixes, adapted", "MIT", "https://github.com/shirai91/nx2android"},
             {"vee", "The Miis' colours and face layout", "MIT", "https://github.com/j0lol/vee"},
             {"bcdec", "Unpacks the Mii parts' textures", "MIT", "https://github.com/iOrange/bcdec"},
+            {"AmiiboAPI", "Every amiibo's name, use and picture", "MIT", "https://github.com/N3evin/AmiiboAPI"},
             {"ACNH 60 FPS + SpeedFix", "tmouh's 60 fps for Animal Crossing", "CC BY-NC 4.0", "https://github.com/tmouh/acnh-60fps"},
     };
 }

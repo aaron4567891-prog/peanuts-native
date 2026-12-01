@@ -80,6 +80,7 @@ typedef struct {
     uint32_t nro_size;         // an NRO's file size (header +0x18), the bytes the hash covers
     uint8_t *pristine; size_t pristine_len;   // an NRO's initialized data as rewritten; reload restores this and zeroes its bss
     unsigned loads;            // how many times the game loaded it
+    int hook;                  // PEANUTS: the exlaunch-style hook module of a hook run (loader.c hook_pack): the only module svcSetProcessMemoryPermission may change
 } module_t;
 
 extern module_t *g_mod;         // allocated once from the NSO list and NRO manifest; module addresses stay stable
@@ -107,6 +108,14 @@ int dm_sdk_nvn2_item(unsigned item, int *out);   // a constant NVN2's own nvnDev
 int dm_game_imports(const char *prefix);   // main or an NRO imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
 module_t *module_of(const void *p);
+// PEANUTS: a run with an exlaunch-style hook module (loader.c hook_pack): the module arena is shared memory, so svcMapProcessMemory can make a writable view of code; a stand-in rtld
+// stands before main; svcQueryMemory answers whole free spans (hle_svc.c). 0 in every other run, which maps and answers as before
+extern int g_hook_pack;
+extern uint8_t *g_rtld;   // the stand-in rtld's three pages before main (code, read-only, data; RTLD_PAGE bytes each), or NULL
+#define RTLD_PAGE 0x4000
+// The hook guard: what a writable view changed in main's text [off, off + n), against the rewriter's tables; writes back the hooks it refuses and returns their words (hle_hooks.c)
+int dm_hook_guard(const module_t *m, uint64_t off, uint8_t *view, const uint8_t *before, size_t n);
+void svc_hook_views_check(void);   // the guard over the views of main still mapped (hle_svc.c), after each module's init
 // Gate dispatch: rewritten svc / timer reads come in through the common entry, ret_addr = the return point of that gate block, regs points to the saved x0..x30
 uint64_t gate_dispatch(uint64_t ret_addr, uint64_t *regs);
 // Observation gates (rewriter OBS tables in the profiles' patches.py, applied by patch_nso.py; numbering matches): read-only callbacks, called on a gate hit once attached
@@ -219,4 +228,5 @@ void dm_gfx_suspend(int on);
 void dm_gfx_enter(void); void dm_gfx_leave(void);   // hle_nvn.c: the gate dm_gfx_suspend closes, for graphics layers other than NVN (dm/gfx/vk)
 void dm_gfx_shot_at(long k, const char *path);
 void dm_shot_written(const char *path, int ok);   // The graphics side finished writing a screenshot to disk (diag.c: DM_TICK_HOLD=E:SHOT unfreezes on this)
+void diag_flush_repeats(int try_only);   // PEANUTS: #976, prints the game log's pending "(last message repeated N times)" (hle_sdk16.c; crash.c holds a weak no-op for builds without it); try_only: skip if its lock is held
 void dm_host_shutdown(const char *why);   // Graceful exit (crash.c): stop background threads and audio, drain graphics, then _exit(0); used by SIGTERM and the iOS App termination callback   // graphics side: screenshot of the k-th frame after the current presented frame (nvn_mtl.m)

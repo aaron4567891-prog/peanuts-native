@@ -11,19 +11,6 @@ static inline int guest_title_selected(const char *selected, const char *title) 
     return selected && *selected && !strcmp(selected, title);
 }
 
-// The VI layer's pixels are in console orientation, not pre-rotated into Android panel coordinates.
-static inline VkSurfaceTransformFlagBitsKHR guest_vi_transform(const VkSurfaceCapabilitiesKHR *host) {
-    return (host->supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : host->currentTransform;
-}
-
-// Android 13 libvulkan reports SUBOPTIMAL after a successful queue if preTransform
-// differs from the window's transform hint. Recreating an identical VI swapchain
-// cannot remove this deliberate mismatch. Any changed capability still reaches SDL.
-static inline VkResult guest_compositor_present(VkResult result, const VkSurfaceCapabilitiesKHR *before, const VkSurfaceCapabilitiesKHR *now) {
-    return result == VK_SUBOPTIMAL_KHR && guest_vi_transform(before) != before->currentTransform &&
-        !memcmp(before, now, sizeof *before) ? VK_SUCCESS : result;
-}
-
 static inline const char *android_extension_name(const char *name) {
     return !strcmp(name, VK_NN_VI_SURFACE_EXTENSION_NAME) ? GUEST_ANDROID_SURFACE : name;
 }

@@ -111,6 +111,34 @@ VkShaderModule vka_shader_cs_module(vka_shader *s) {
 const char *vka_shader_lib_path(void) { return g_lib_path; }
 unsigned vka_shader_lib_differs(void) { return g_lib_state > 0 ? g_lib.differs : 0; }
 
+// PEANUTS begin: the shaders files mods bring (android/SHADERS.md "Shaders a mod brings"). DM_VK_SHLIB_MODS names libraries of the shaders a mod's files hold that the
+// game's library lacks (dm/peanuts/mods/mod_shaders.py; the launcher passes those of the mods a start takes files from, first mod first, separated by ':'). They are
+// opened when the game's library is, checked as it is (versions or ABI, game), and taken only when the replay reads them as it reads the game's (the same translator
+// answers and ABI differences); a key the game's library lacks is looked up in them in their order (lib_find)
+#define VKA_MOD_LIBS 8
+static vka_shlib g_mlib[VKA_MOD_LIBS]; static unsigned g_nmlib;
+static void mod_libs_load(void) {
+    const char *env = getenv("DM_VK_SHLIB_MODS"); char *list = env && *env ? strdup(env) : NULL, *save = NULL;
+    for (char *p = list ? strtok_r(list, ":", &save) : NULL; p; p = strtok_r(NULL, ":", &save)) {
+        char err[256] = ""; vka_shlib *L = &g_mlib[g_nmlib];
+        if (g_nmlib == VKA_MOD_LIBS) { VRED("mod shader library %s left out: only %d are read", p, VKA_MOD_LIBS); continue; }
+        if (!vka_shlib_open(L, p, DMSH_CHAIN, DMSH_VK_CHAIN, DM_GAME_ID, DMSH_VK_ABI, err, sizeof err)) { VRED("mod shader library %s refused: %s; the mod's own shaders are not drawn", p, err); continue; }
+        if (L->differs != g_lib.differs || L->h->subgroup_size != g_lib.h->subgroup_size || L->h->ssbo_align != g_lib.h->ssbo_align) {
+            VRED("mod shader library %s refused: made for other translator answers or another ABI than the game's library (subgroups %u / %u, storage buffers %u / %u); the mod's own "
+                 "shaders are not drawn", p, L->h->subgroup_size, g_lib.h->subgroup_size, L->h->ssbo_align, g_lib.h->ssbo_align);
+            vka_shlib_close(L); continue;
+        }
+        VLOG("mod shader library %s: %u shaders, %.1f MB, searched after the game's", p, L->h->entry_count, L->size / 1e6); g_nmlib++;
+    }
+    free(list);
+}
+static const dmsh_vk_entry *lib_find(uint64_t key, const vka_shlib **L) {
+    const dmsh_vk_entry *e = vka_shlib_find(&g_lib, key); *L = &g_lib;
+    for (unsigned i = 0; !e && i < g_nmlib; i++) if ((e = vka_shlib_find(&g_mlib[i], key))) *L = &g_mlib[i];
+    return e;
+}
+// PEANUTS end
+
 static int lib_load(void) {
     if (g_lib_state) return g_lib_state > 0;
     g_lib_state = -1;
@@ -165,6 +193,7 @@ static int lib_load(void) {
     VLOG("shader library %s: %u shaders, %u modules, %.1f MB (chain %s, Vulkan chain %s, inputs %s; %u-lane subgroups, storage buffers at %u)", path, g_lib.h->entry_count, g_lib.h->mod_count,
          g_lib.size / 1e6, DMSH_CHAIN, DMSH_VK_CHAIN, inputs, sg, sa ? sa : 1);
     g_lib_state = 1;
+    mod_libs_load();   // PEANUTS: the mods' own shaders (above)
     const char *ck = getenv("DM_VK_SHLIB_CHECK");
     if (ck && atoi(ck)) vka_shlib_check_all(&g_lib);
     return 1;
@@ -778,7 +807,7 @@ struct vka_imgmod { struct vka_imgmod *next; uint64_t u, s, f, h4, h2; VkShaderM
 VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask) {
 #define SAME(v) ((v)->u == umask && (v)->s == smask && (v)->f == fmask && (v)->h4 == h4mask && (v)->h2 == h2mask)
     pthread_mutex_lock(&g_mu);
-    for (struct vka_imgmod *v = s->img; v; v = v->next) if (SAME(v)) { VkShaderModule m = v->mod; pthread_mutex_unlock(&g_mu); return m; }
+    for (struct vka_imgmod *v = s->img; v; v = v->next) if (SAME(v)) { VkShaderModule m = v->mod; pthread_mutex_unlock(&g_mu); return m; }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     pthread_mutex_unlock(&g_mu);
     VkShaderModule mod = VK_NULL_HANDLE; char err[256] = "";
     int var = cs_variant(s);
@@ -790,7 +819,7 @@ VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t sma
         free(w); w = f; nb = fn * 4;
     }
     size_t on = 0; uint32_t *o = w && (umask | smask) ? vka_spv_img_retype(w, nb / 4, 0, umask, smask, &on, err, sizeof err) : NULL;
-    if (w && !(umask | smask)) { o = w; on = nb / 4; w = NULL; }
+    if (w && !(umask | smask)) { o = w; on = nb / 4; w = NULL; }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
     free(w); free(o);
@@ -798,17 +827,17 @@ VkShaderModule vka_shader_img_module(vka_shader *s, uint64_t umask, uint64_t sma
         if (mod) VLOG("compute shader %016llx: images and textures at bindings %#llx (uint) / %#llx (int) retyped for the integer textures bound there, %#llx (float; raw RGBA16F %#llx, RG16F %#llx) for the float ones (their bits read and written as on the Switch)",
                       (unsigned long long)s->key, (unsigned long long)umask, (unsigned long long)smask, (unsigned long long)fmask, (unsigned long long)h4mask, (unsigned long long)h2mask);
         else VRED("compute shader %016llx: images and textures at bindings %#llx (uint) / %#llx (int) / %#llx (float) not retyped for the textures bound there: %s; the base module, which reads them through views of the declared class",
-                  (unsigned long long)s->key, (unsigned long long)umask, (unsigned long long)smask, (unsigned long long)fmask, err); } }
+                  (unsigned long long)s->key, (unsigned long long)umask, (unsigned long long)smask, (unsigned long long)fmask, err); } }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     pthread_mutex_lock(&g_mu);
-    for (struct vka_imgmod *x = s->img; x; x = x->next) if (SAME(x)) {
+    for (struct vka_imgmod *x = s->img; x; x = x->next) if (SAME(x)) {   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
         VkShaderModule had = x->mod; pthread_mutex_unlock(&g_mu);
         if (mod && mod != had) vk.vkDestroyShaderModule(V.dev, mod, NULL);
         return had; }
     struct vka_imgmod *v = malloc(sizeof *v);
-    if (v) { *v = (struct vka_imgmod){s->img, umask, smask, fmask, h4mask, h2mask, mod}; s->img = v; }
+    if (v) { *v = (struct vka_imgmod){s->img, umask, smask, fmask, h4mask, h2mask, mod}; s->img = v; }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     pthread_mutex_unlock(&g_mu);
     return mod;
-#undef SAME
+#undef SAME   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
 }
 // A graphics stage's module with its float textures and images at the bindings of tex_u / tex_s (of its binding range) retyped as uint / int (vka_spv_img_retype), for
 // integer texture views bound there (an R16G16_UINT, R32_UINT or RGBA8_UINT view: the hardware hands the shader their integer bits, and a float view of the same size,
@@ -875,6 +904,8 @@ static void rs_scan(vka_shader *s, const vka_shlib *L, const dmsh_vk_entry *e, c
              stage_name(e->stage), (unsigned long long)s->key);
 }
 // PEANUTS end
+static _Atomic uint64_t g_idecl;   // PEANUTS: the shaders that declare an image's format (vka_shader_make's log at 1, 2, 4, 8, ...; ctl stats: vka_shader_imgdecl_count)
+unsigned vka_shader_imgdecl_count(void) { return (unsigned)atomic_load(&g_idecl); }   // PEANUTS: the exact total, for the ctl stats line (vka_ctl.c)
 vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
     pthread_mutex_lock(&g_mu);
     shent *h = sh_find(key, L);
@@ -894,6 +925,17 @@ vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
         if (m && V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) {}   // drawn through compute: its converted modules are made at its first draw (vka_memu.c)
         else if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, DMSH_VK_MOD_BASE); // PEANUTS (PR #164)
         if (m && !why && vka_rs_on() && s->mods[DMSH_VK_MOD_BASE]) rs_scan(s, L, e, m);   // PEANUTS: DM_RES_SCALE: its use of the translator's scale code (above)
+        // PEANUTS: the formats its shader images declare (vka_imgdecl.h), when it has any. Not on Qualcomm's driver (512.676, Adreno 740): an R32_UINT / R32G32_UINT view
+        // puts that format in the image's format list, the driver then makes the image without UBWC, and Kirby Star Allies' G-buffer, drawn uncompressed, came out in five
+        // vertical strips (DM_VK_UBWC=0 gives the same strips with no such view); the declared format's views stay off there (docs/reference/rendering.md)
+        if (m && !why && VKA_ENV("DM_VK_IMG_DECL", V.driver_id != VK_DRIVER_ID_QUALCOMM_PROPRIETARY)) {
+            int img = 0; for (uint32_t k = 0; k < e->bind_count; k++) img |= s->b[k].desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+            size_t nb = 0; char e3[96]; uint32_t *w = img ? vka_shlib_spirv(L, m, &nb, e3, sizeof e3) : NULL;
+            if (w) { int nd = vkid_spv_scan(w, nb / 4, &s->idecl); free(w);
+                     if (nd) { uint64_t k = atomic_fetch_add(&g_idecl, 1) + 1;   // PEANUTS: which games it changes: the count at 1, 2, 4, 8, ...
+                               if (k == 1 || !(k & (k - 1))) VLOG("shader images in their declared format: %llu shaders declare one (this one %016llx, %d image%s; DM_VK_IMG_DECL=0 off)",
+                                                                  (unsigned long long)k, (unsigned long long)key, nd, nd == 1 ? "" : "s"); } }
+        }
         if (!why && e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_CLAIM", 1)) {   // memory writes: made once per primitive (vka_spv_gs_claim)
             char e2[256] = ""; s->gs_fx = gs_words(s, NULL, NULL, e2, sizeof e2);
             if (s->gs_fx < 0) VRED("geometry shader %016llx: memory writes not put under a claim (%s): drawn as it is, its writes repeated by the device's runs of each primitive", (unsigned long long)key, e2);
@@ -924,7 +966,8 @@ int vka_shader_variant_key(uint64_t key) {
 vka_shader *vka_shader_by_key(uint64_t key) {
     pthread_mutex_lock(&g_mu); int ok = lib_load(); pthread_mutex_unlock(&g_mu);
     if (ok && V.memu && !vka_shlib_find(&g_lib, key)) { vka_shader *d = vka_memu_by_key(key); if (d) return d; }   // a task / mesh shader's compute or vertex form (the prewarm list's)
-    return ok ? vka_shader_make(&g_lib, key) : NULL;
+    const vka_shlib *L = &g_lib; if (ok) lib_find(key, &L);   // PEANUTS: or a mod's library (lib_find)
+    return ok ? vka_shader_make(L, key) : NULL;   // PEANUTS: L
 }
 // PEANUTS: the keys of the library's entries of one stage (DMSH_VK_STAGE_*), at most max of them in out, in key order: how many the library has (more than max: only
 // max written), -1 = no library. For the compute warm-up (vka_pso.c cw_main)
@@ -934,7 +977,7 @@ int vka_shader_lib_stage_keys(int stage, uint64_t *out, int max) {
     pthread_mutex_unlock(&g_mu);
     return ok ? n : -1;
 }
-int vka_shader_lib_has(uint64_t key) { pthread_mutex_lock(&g_mu); int ok = lib_load(); pthread_mutex_unlock(&g_mu); return ok && vka_shlib_find(&g_lib, key) != NULL; }
+int vka_shader_lib_has(uint64_t key) { pthread_mutex_lock(&g_mu); int ok = lib_load(); pthread_mutex_unlock(&g_mu); const vka_shlib *L; return ok && lib_find(key, &L) != NULL; }   // PEANUTS: lib_find
 int vka_shader_memu_key(uint64_t key) {
     pthread_mutex_lock(&g_mu); int ok = lib_load(); pthread_mutex_unlock(&g_mu);
     if (!ok || vka_shlib_find(&g_lib, key)) return 0;
@@ -1027,11 +1070,11 @@ int vka_shaders_by_keys(const uint8_t md[6][8], unsigned n, vka_shader *sh[VKA_N
     if (!ok) return 0;
     for (unsigned i = 0; i < n && i < 6; i++) {
         uint64_t key = vka_shlib_key(md[i]);
-        const dmsh_vk_entry *en = vka_shlib_find(&g_lib, key);
+        const vka_shlib *L; const dmsh_vk_entry *en = lib_find(key, &L);   // PEANUTS: or a mod's library
         if (!en) return 0;
         int st = vka_nvn_stage(en->stage);
         if (st < 0 || sh[st]) return 0;
-        if (!(sh[st] = vka_shader_make(&g_lib, key))) return 0;
+        if (!(sh[st] = vka_shader_make(L, key))) return 0;   // PEANUTS: L
     }
     return 1;
 }
@@ -1053,7 +1096,7 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
         uint8_t md[8];
         if (!prog_key(p, i, md)) continue;
         uint64_t key = vka_shlib_key(md);
-        const dmsh_vk_entry *en = vka_shlib_find(&g_lib, key);
+        const vka_shlib *L; const dmsh_vk_entry *en = lib_find(key, &L);   // PEANUTS: or a mod's library (lib_find)
         if (!en) {
             out->bad |= VKA_BAD_MISSING;
             static _Atomic int n;
@@ -1081,7 +1124,7 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
         int st = vka_nvn_stage(en->stage);
         if (st < 0) { out->bad |= VKA_BAD_MISSING; continue; }   // (vka_shlib_open refuses a stage past DMSH_VK_STAGE_MS)
         if (out->sh[st]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("program serial %llu has two %s shaders (%016llx, %016llx): the second is used", (unsigned long long)p->serial, stage_name(en->stage), (unsigned long long)out->sh[st]->key, (unsigned long long)key); }
-        out->sh[st] = vka_shader_make(&g_lib, key);
+        out->sh[st] = vka_shader_make(L, key);   // PEANUTS: L
         if (!out->sh[st]) out->bad |= 1u << st;
     }
     vka_prog_put(p->serial, out);

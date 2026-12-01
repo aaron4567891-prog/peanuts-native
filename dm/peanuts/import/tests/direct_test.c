@@ -164,9 +164,14 @@ int main(int argc, char **argv) {
           "nsp-direct.tsv has expected format, title_id, version, base, update, and aoc rows");
     free(man);
 
-    // Re-extracting base-only (v0) cleans stale updates/ and writes base/exefs/
+    // Re-extracting base-only (v0) cleans stale updates/ and writes base/exefs/; the new version is staged first, and a staging folder a crash left goes
+    snprintf(p, sizeof p, "%s/.staging", out1);
+    nx_mkdir(p, 0755);
+    snprintf(p, sizeof p, "%s/.staging/left", out1);
+    FILE *lf = fopen(p, "wb"); if (lf) fclose(lf);
     const char *in_base[1] = { plain.base };
     CHECK(!nximport_extract_exefs(out1, in_base, 1, tid, NULL, NULL), "re-extract base-only succeeds (%s)", nximport_last_error());
+    CHECK(!file_exists(p), "the staging folder is gone after the extract");
     snprintf(p, sizeof p, "%s/updates/131072/exefs/main", out1);
     CHECK(!file_exists(p), "stale updates/ cleaned when switching back to base");
     snprintf(p, sizeof p, "%s/base/exefs/main", out1);
@@ -215,12 +220,17 @@ int main(int argc, char **argv) {
     // 3. Refusal cases
     {
         char out_bad[600]; snprintf(out_bad, sizeof out_bad, "%s/direct_bad", dir);
-        // NSZ refused
+        // NSZ refused (both .nsz and renamed to .nsp)
         FxNca n; memset(&n, 0, sizeof n); n.sec[0].present = 1; n.sec[0].fs_type = NX_FS_ROMFS; n.sec[0].crypt = 3; fx_put(&n.sec[0].body, NULL, 0x400);
         char nsz[600]; snprintf(nsz, sizeof nsz, "%s/packed.nsz", dir);
         fx_title(&k, nsz, TID, TID, 0, 0, &n, 0, 1, 0);
         const char *in_nsz[1] = { nsz };
         CHECK(nximport_extract_exefs(out_bad, in_nsz, 1, tid, NULL, NULL) != 0 && strstr(nximport_last_error(), "NSZ"), "NSZ refused (%s)", nximport_last_error());
+        char nsz_as_nsp[600]; snprintf(nsz_as_nsp, sizeof nsz_as_nsp, "%s/renamed_nsz.nsp", dir);
+        fx_title(&k, nsz_as_nsp, TID, TID, 0, 0, &n, 0, 1, 0);
+        const char *in_nsz_nsp[2] = { plain.base, nsz_as_nsp };
+        CHECK(nximport_extract_exefs(out_bad, in_nsz_nsp, 2, tid, NULL, NULL) != 0 && strstr(nximport_last_error(), ".ncz"),
+              "renamed-NSZ .nsp refused with .ncz (%s)", nximport_last_error());
         // Personalized DLC refused
         const char *in_pers[2] = { plain.base, dlc_pers.path };
         CHECK(nximport_extract_exefs(out_bad, in_pers, 2, tid, NULL, NULL) != 0 && strstr(nximport_last_error(), "personalized"), "personalized ticket refused (%s)", nximport_last_error());

@@ -47,6 +47,13 @@ mem_used	0x7400000
 shader_groups	/autoshadereff.dat/=eff /shadereff=eff /shader=core
 shader_note	Bayonetta 3 shaders
 
+# ---- Frame rate ----
+# PEANUTS: experimental display-paced caps (#846, codetz7). Starts at 30 fps, the cap two chapters were played at on Android (POCO Pad X1, see README.md
+# "Android"); 60 is offered but untested on Android, and whether the game keeps its normal speed at each cap is not measured.
+fps_limit_present	1
+fps_limit	30
+fps_modes	30,60
+
 # ---- Host switches (main.c host_env_apply; a player's env.txt, Extra environment or Advanced switches row wins) ----
 # The cutscenes move 1/30 s per drawn frame while their voices, music and ambience are three Wwise streams that play in real time, so a
 # frame rate under 30.000 puts the voices ahead of the lips (AYN Thor: 0.47 s at 87 s into the Chapter 1 bar scene on its 59.54 Hz panel, 1.92 s at

@@ -1,9 +1,14 @@
 # PEANUTS: the Android loader advertises and consumes Android WSI, never Switch VI.
+import hashlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+import pack_android   # noqa: E402
 
 
 class GuestVulkan(unittest.TestCase):
@@ -36,10 +41,10 @@ int main(void) {
     assert(guest_set_buffer_crop(win, &r) == 0);  // outside this swapchain
     window.version = 8;
     assert(guest_set_buffer_crop(win, &r) < 0);  // no call through a truncated producer
-    assert(guest_title_selected("010090C022978003", "010090C022978003"));
-    assert(!guest_title_selected("010090C022978003", "010090C022978000"));
     assert(guest_title_selected("010090C022978001", "010090C022978001"));
     assert(!guest_title_selected("010090C022978001", "010090C022978003"));
+    assert(guest_title_selected("010090C022978003", "010090C022978003"));
+    assert(!guest_title_selected("010090C022978003", "010090C022978000"));
     assert(!guest_title_selected("1", "010090C022978003"));
     assert(!guest_title_selected(NULL, "010090C022978003"));
     guest_window_state w = {0};
@@ -53,25 +58,6 @@ int main(void) {
     guest_window_invalidate(&w); w.available = 1;  // Android supplies another window
     assert(!guest_window_enter(&w, old_surface) && !guest_window_enter(&w, old_swap));
     assert(guest_window_enter(&w, w.epoch));  // a newly bound guest surface/swapchain works
-    // SDL copies the VI current transform into preTransform, but its pixels are not pre-rotated.
-    VkSurfaceCapabilitiesKHR panel = {.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR,
-        .supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR};
-    assert(guest_vi_transform(&panel) == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
-    panel.currentExtent = (VkExtent2D){1920, 1080};
-    VkSurfaceCapabilitiesKHR now = panel;
-    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUCCESS);
-    assert(guest_compositor_present(VK_ERROR_OUT_OF_DATE_KHR, &panel, &now) == VK_ERROR_OUT_OF_DATE_KHR);
-    assert(guest_compositor_present(VK_ERROR_SURFACE_LOST_KHR, &panel, &now) == VK_ERROR_SURFACE_LOST_KHR);
-    now.currentTransform = VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
-    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUBOPTIMAL_KHR);
-    now = panel; now.currentExtent = (VkExtent2D){1280, 720};
-    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUBOPTIMAL_KHR);
-    now = panel; now.minImageCount++;
-    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &panel, &now) == VK_SUBOPTIMAL_KHR);
-    now = panel; now.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
-    assert(guest_compositor_present(VK_SUBOPTIMAL_KHR, &now, &now) == VK_SUBOPTIMAL_KHR);
-    panel.supportedTransforms = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
-    assert(guest_vi_transform(&panel) == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR);  // never advertise unsupported identity
     VkExtensionProperties props[] = {{"VK_KHR_surface", 25}, {"VK_KHR_android_surface", 6}};
     guest_extension_names(props, 2);
     assert(!strcmp(props[0].extensionName, "VK_KHR_surface") && props[0].specVersion == 25);
@@ -87,6 +73,51 @@ int main(void) {
             subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(root / 'dm/gfx/vk_android'),
                             '-I', str(root / 'dm/third_party/vulkan-headers/include'), str(src), '-o', str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
+
+    def test_packer_bank(self):
+        # pack_android.verified_guest_bank: a profile without guest_spirv keeps the NVN path; a wrong build, range or digest stops the pack.
+        class G:
+            def __init__(self, rows): self.rows = rows
+            def values(self, key): return self.rows if key == 'guest_spirv' else []
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / 'main.patched.bin').write_bytes(b'head' + b'bank' + b'tail')
+            want = hashlib.sha256(b'bank').hexdigest()
+            self.assertFalse(pack_android.verified_guest_bank(G([]), out, 'aa'))
+            self.assertTrue(pack_android.verified_guest_bank(G([['aa', '4', '4', want]]), out, 'aa'))
+            for rows, main in (([['aa', '4', '4', want]], 'bb'), ([['aa', '5', '4', want]], 'aa'), ([['aa', '8', '8', want]], 'aa'),
+                               ([['aa', 'x', '4', want]], 'aa'), ([['aa', '4', '4', want]] * 2, 'aa'), ([['aa', '4', '0', want]], 'aa')):
+                with self.assertRaises(pack_android.Error):
+                    pack_android.verified_guest_bank(G(rows), out, main)
+
+    def test_packer_guest_vulkan_row(self):
+        # PEANUTS (Hades): guest_vulkan <main build>: SPIR-V from RomFS files; only the main build is checked, one row with one value.
+        class G:
+            def __init__(self, rows): self.rows = rows
+            def values(self, key): return self.rows if key == 'guest_vulkan' else []
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            self.assertTrue(pack_android.verified_guest_bank(G([['aa']]), out, 'aa'))
+            for rows, main in (([['aa']], 'bb'), ([['aa'], ['aa']], 'aa'), ([['aa', 'bb']], 'aa'), ([['aa']], None)):
+                with self.assertRaises(pack_android.Error):
+                    pack_android.verified_guest_bank(G(rows), out, main)
+        # the Hades profile's row names its v589824 main build
+        root = Path(__file__).resolve().parents[3]
+        rows = [l.split('\t') for l in (root / 'dm/games/0100535012974000/game.tsv').read_text().splitlines() if l.startswith('guest_vulkan\t')]
+        builds = [l for l in (root / 'dm/games/0100535012974000/game.tsv').read_text().splitlines() if l.startswith('build\t')]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(any(f'main={rows[0][1]}' in b for b in builds))
+
+    def test_present_frame_limit(self):
+        # PEANUTS (Hades): the guest's present waits for the host's frame limit before it holds the window, and a guest Vulkan profile gets the limit rows.
+        root = Path(__file__).resolve().parents[3]
+        src = (root / 'dm/gfx/vk_android/vka_guest.c').read_text()
+        body = src[src.index('static VkResult guest_vkQueuePresentKHR('):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('dm_fps_lock_tick();', body)
+        self.assertLess(body.index('dm_fps_lock_tick();'), body.index('vka_guest_begin_wsi('))
+        rows = dict(l.split('\t', 1) for l in (root / 'dm/games/0100535012974000/game.tsv').read_text().splitlines() if l and not l.startswith('#') and '\t' in l)
+        self.assertEqual(rows.get('fps_limit'), '60')
 
 
 if __name__ == '__main__':

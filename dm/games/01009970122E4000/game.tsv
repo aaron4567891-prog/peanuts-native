@@ -33,6 +33,8 @@ mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 12 MB of system resource
 sys_resource	0xc00000
+# UE 4.20 creates uncompressed SPARSE textures in plain pools and mirrors 2D_ARRAY mip copies (upstream opt-in key)
+sparse_plain_all	on
 
 # ---- Frame rate ----
 # SwitchDeviceProfiles.ini sets rhi.SyncInterval=1 and t.maxFPS=60 (bUseFixedFrameRate=False).

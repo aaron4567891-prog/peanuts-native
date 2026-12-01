@@ -1,11 +1,19 @@
 # Upstream edits — marker status and contribution candidates
 
-- NSP Direct Stage 2 (peanuts-only): direct NSP/XCI Prepare and launch without `.nup` copy (`peanuts/docs/NSP-DIRECT.md`). Marked hooks added in `dm/host/romfs_image.h` (refcounted `aux_free` release for shared host/companion `nsp:` images), `dm/tools/romfs.py` (`nsp-direct.tsv:` resolver), `scripts/pack_dump.py` (`is_direct`, `version_part`, `scan`, `dlc_required_version`), `android/app/build.gradle` (`dm/peanuts/nsp_romfs.py` in `tools.zip`), `DumpLayout.java` (`Direct` manifest reader + `contents`/`path`/`hasRomfs`/`find`), `RomfsCheck.java` (`DumpLayout.Direct.readFile`), `Pack.java` (`romfsPath` -> `nsp:...` and `aocLinks` -> `<idx>.nsp`), `PackService.java` (`DM_NXIMPORT_LIB`, `DM_NX_KEYS`, direct AOC split arg, `lack`/`inRomfs`), `FrontendLaunch.java` / `MainActivity.java` (direct RomFS check), and `GameActivity.java` (`DM_NX_KEYS`, `NspDirect.gameHome` for mods, direct launch log label).
+- Upstream candidate: descriptor pools. A small pool (NVN's 256 reserved descriptors plus a few of the game's) takes a host range for its own IDs only; its reserved IDs below 256 read as no descriptor on Android (macOS: TODO); 1,024 slots, per-table limits (textures `NVN_DPOOL_TEX_IDS`, 16 M; samplers 16,384) that hold for small pools only, pools over the same memory share a range, and the least recently used small pool gives its slot up when the table is full (large pools are never given up) (`dm/gfx/nvn/nvn_dpool.h`, `hle_nvn.c`, `vka_treg.h`, `dm/host/tests/t_nvn_dpool.c`; [rendering.md](../docs/reference/rendering.md#many-small-descriptor-pools-read-another-pools-textures)). ASTLIBRA Revision keeps hundreds of 272-entry pools live. With `tex_pool_range` set (#859), its per-pool limit applies on top of the host ID the pool table gives (`hle_nvn.c` `texpool_reg_id`); without it, registrations take that host ID unchanged. `dm/tools/tests/test_nvn_texpool_range.py`'s stub memory pool has the `mem` field `dpool_store` reads, and its reused range is a small pool's (base = range start - 256).
+
+- NSP Direct Stage 2 (peanuts-only): direct NSP/XCI Prepare and launch without `.nup` copy (`peanuts/docs/NSP-DIRECT.md`). Marked hooks added in `dm/host/romfs_image.h` (refcounted `aux_free` release for shared host/companion `nsp:` images), `dm/tools/romfs.py` (`nsp-direct.tsv:` resolver), `scripts/pack_dump.py` (`is_direct`, `version_part`, `scan`, `dlc_required_version`), `android/app/build.gradle` (`dm/peanuts/nsp_romfs.py` in `tools.zip`), `DumpLayout.java` (`Direct` manifest reader + `contents`/`path`/`hasRomfs`/`find`), `RomfsCheck.java` (`DumpLayout.Direct.readFile`), `Pack.java` (`romfsPath` -> `nsp:...` and `aocLinks` -> `<idx>.nsp`), `PackService.java` (`DM_NXIMPORT_LIB`, `DM_NX_KEYS`, direct AOC split arg, `lack`/`inRomfs`), and `GameActivity.java` (`DM_NX_KEYS`, `NspDirect.gameHome` for mods, direct launch log label). `CheatsBridge.java` (`cheatsDirs`) and `MainActivity.java` (`launchModShaders`) take the mods' home from `NspDirect.gameHome` too (one trailing `// PEANUTS:` each).
+
+- Upstream candidate: Vulkan cubemap view recovery for six-face textures registered with a single cube layer. Opt-in via DM_VK_CUBE_VIEW_FIX; verified in Bayonetta on Qualcomm System Driver and TurnipZ 0.3.0. Its rows: `docs/env_switches.tsv`, `docs/advanced_settings.tsv` (developer).
+
+- Upstream candidate: an Android H.264 movie whose output order is its decode order (pic_order_cnt_type 2 or Baseline) is decoded by MediaCodec in low latency, and each packet waits for its picture, so the last picture reaches a player that sends no end of stream (`avc_sps_in_order`, `dm/host/plat/movie_avc_android.c`). Only for a profile with `avc_low_latency on` (Donkey Kong Country Returns HD), off for every other game until its movies are checked; the key is wired as `tex_pool_range` is (`dm/games/game.py`, `dm/peanuts/profile/`: `AVC_LOW_LATENCY` scalar, `avc_low_latency` u32 appended to the layout), with its `SWITCH_BINDING` entry in `dm/tools/docs_patches.py` and its row in `dm/games/README.md`.
+
 - Upstream candidate: Vulkan direct texture and sampler bindings resolve against the executing queue’s descriptor pools. The CPU registry retains sparse texture IDs beyond one full pool without enlarging GPU tables. Trails through Daybreak II rotates three such pools.
 
 - `dm/gfx/tools/uepak.py`: Use the entry's uncompressed length for single-block compact pak entries; keep the packed block size for multi-block entries.
 - Scarlet and Violet 4.0.0 and Kakarot 1.70 add game profiles and generated shader tables. The PC splitter accepts build-specific regular variation pairs, and the packer loads optional shader keys once per split. The host adds elapsed integer timing rows and offline Bluetooth replies.
-- Kingdom Hearts Final Mix and Kingdom Hearts II Final Mix use separate v0 member profiles. `pack_android.py`, `android/app/build.gradle`, `Pack` and `GameActivity` verify the build and embedded SPIR-V bank before selecting the `dm/host/hle.c` guest Vulkan imports. The Android window hooks in `vka_present.c` and `vk_android.h` supply the guest swapchain without starting the NVN renderer. The generic mechanism is an upstream candidate; neither title is in the release list.
+- Guest Vulkan presentation path (opt-in per profile): `pack_android.py`, `Pack` and `GameActivity` verify a profile's `guest_spirv` main build and embedded SPIR-V bank before the launcher sets `DM_GUEST_VULKAN`, which selects the `dm/host/hle.c` guest Vulkan imports (`vka_guest.c`). `android/app/build.gradle` `shaderInputsOf` (one marked block) checks the profile's `guest_spirv` row and writes `spirv:<build>:<offset>:<size>:<sha256>` as the shader inputs, which is what `Pack` checks. The Android window hooks in `vka_present.c` and `vk_android.h` supply the guest swapchain without starting the NVN renderer, and `vka_dev.c` `vka_init` (one marked block and its include) makes no host device while `DM_GUEST_VULKAN` is set, so startup's pipeline prewarm cannot start the NVN present thread. `GameActivity.tail` also takes `[vk] fps: ` as the first frame (two marked lines): a guest Vulkan game logs none of the NVN lines, and the start log stayed over the picture for the whole run. Every other profile keeps the NVN library path. Upstream candidate.
+- Guest Vulkan for a game whose SPIR-V is in its RomFS (Hades, `0100535012974000`): a `guest_vulkan <main build>` profile row is the gate where a game has no SPIR-V bank in `main` (`pack_android.py verified_guest_bank`, `Pack.guestVulkan`, `build.gradle` `shaderInputsOf` writes `vulkan:<build>`; each with `PEANUTS` markers). `vka_guest.c` (a Peanuts file) adds the `vkGet*ProcAddr` wrappers, the rest of the Vulkan 1.0 / 1.1 core, the host FPCR and big stack for the driver calls, swapchain images matched to the count the game asked for, `VK_SUBOPTIMAL_KHR` reported as success, no guest allocation callbacks to the driver, host-owned surface and swapchain handles that survive a lost window (the present copies into the real Android swapchain), a lock per queue, and the host frame limit before each present (`dm_fps_lock_tick`). See `docs/reference/rendering.md`, "Guest Vulkan on Android". Upstream candidate, with the path above.
 
 Generated by hand during the P0 marker-hygiene pass (2026-11-12), cross-checking
 `git log --author=igawa6 --format= --name-only | sort -u` against `git log --author=igawa6 -p -- <file>`
@@ -60,12 +68,15 @@ brief, these are listed here rather than marked:
 |---|---|---|---|
 | `dm/gfx/tools/vk_android_build.py` | `vk_android_build.py` changes referenced across several Peanuts commits (worker pool, zstd level plumbing read by `PackService`/`ue_ondevice.py`'s callers) | feeds `DMSH_VK_CHAIN` | Yes — the worker-pool and zstd-level changes are general perf wins (per review), not Peanuts-specific; should go upstream as a PR so this cost stops recurring on every sync |
 | `dm/gfx/tools/vk_android_same.tsv` | two added rows mapping our tool digests onto the current chain version | feeds `DMSH_VK_CHAIN` (comparison table, byte-sensitive) | No — these rows are proof-of-no-change evidence for *our* specific chain state; they need to be re-proven against each new upstream chain version, not sent upstream as-is |
+| `dm/gfx/tools/vk_android_delta.py` + `vk_android_build.py` (2026-11-30) | `package_keys(..., runtime)`: a validated-absent selection that leaves nothing is an empty library when every key of the map is a `/glslc_capture/` one (The Binding of Isaac: Afterbirth+'s first on-device pass); `vk_android_build.py` passes the map's run-time keys. `PEANUTS begin`/`end` in `vk_android_delta.py`, `# PEANUTS:` on the call | feeds `DMSH_VK_CHAIN`; tools digest `087bdbe62ec3`, held at `64c452c06378` by a `vk_android_same.tsv` row (a 43- and a 523-shader library: `dmsh_vk.lib` and `_vk_build.json` byte-identical) | Yes, with `RuntimeShaders`' capture: any all-run-time profile |
 | `dm/gfx/tools/vk_android_spv.py` | `_remap_operands`: OpImageWrite and OpAtomicStore (instructions with no result id) get their own branches, so a promoted local's load is replaced in the image write's coordinate too (2026-11-14, OCTOPATH TRAVELER 0, issue #9: 2,142 of its 2,521 compute shaders failed spirv-val with "ID has not been defined"); `OP_ATOMIC_STORE` constant | feeds `DMSH_VK_CHAIN`; the change moves the chain version (`dmsh_chain_vk.h` 4b1886941d10 → 4ccbdc391b15) | Yes — a plain correctness fix in a translator post-pass; it changes the output only of modules that failed validation before |
 
 | `dm/gfx/tools/vk_android_spv.py` (2026-11-14, second edit) | `buffer_textures_split`: a buffer texture the translator declares as a combined image and sampler of Dim Buffer becomes a plain sampled Buffer image (UNIFORM_TEXEL_BUFFER, no sampler); `OP_IMAGE` constant (OCTOPATH TRAVELER 0: 6,749 compute, 2,090 vertex and 74 pixel shaders' bindings read as unbound) | feeds `DMSH_VK_CHAIN` | Yes — a general fix: Vulkan has no combined descriptor of a texel buffer |
 | `dm/gfx/tools/vk_android_build.py` (2026-11-14, second edit) | calls `buffer_textures_split` before reflection; the kinds `TEX_DYN` / `SAMP_DYN` for Ryujinx's `<stage>_tb_cb0_40000000` / `_s_cb0_40000000` fallback arrays (profile key `tex_dyn_slots`) | feeds `DMSH_VK_CHAIN` | Yes, with the host side (vka_bind.c) |
 | `dm/gfx/nvn/dmsh_abi_vk.h` | `DMSH_VK_KIND_TEX_DYN` (23) and `DMSH_VK_KIND_SAMP_DYN` (24) | feeds `DMSH_VK_CHAIN` and `DMSH_VK_ABI` | Yes, with the two edits above |
 | `dm/gfx/tools/vk_android_spv.py` (2026-11-21) | `dual_source`: a float `vec4` output 1 (`Location 0`, `Index 1`) is written through a Private shadow variable that is copied whole to the new Output variable before each return, instead of per component (FINAL FANTASY XII THE ZODIAC AGE: Qualcomm 512.676 refused 25 of 94 pipelines with `VK_ERROR_INITIALIZATION_FAILED`; Turnip accepts both forms) | feeds `DMSH_VK_CHAIN`; the change moves it (`dmsh_chain_vk.h` e084efc69b46 → 55c71414d9fc, regenerated; `DMSH_VK_ABI` stays 3d4e8bb1e1e8: old libraries keep playing while the delta runs). The hunk carries a `PEANUTS(upstream-candidate)` marker as well | Yes — a general fix: no game-specific branch; any dual-source shader on that driver |
+| `dm/gfx/tools/vk_android_build.py` (2026-11-27) | `S.io_locations` (`vk_android_spv.py`; in the native passes `vk_android_spvn.py` / `spvn.c` `list_io_locations`, the same dictionary): a Location-decorated interface array covers one location per element. Used for `vin` (the library's `vin_mask` / `vin_types`), for `PS_INPUTS` (both where a pixel shader is translated and where a reused result is read) and for the vertex shaders' padding, which skips a location an output array already covers. The translator declares the generic attributes as one `vec4[16]` at location 0 when a shader indexes them at run time; the replay bound attribute 0 only and attributes 1–15 read undefined values (Metroid Prime Remastered: 3,858 vertex shaders with `vin_mask 0x1`; the Frigate's holograms drew as flat, opaque quads, `dm/games/010012101468C000/README.md`) | feeds `DMSH_VK_CHAIN` and moves it; `dmsh_chain_vk.h` is left to the maintainer (CONTRIBUTING); `DMSH_VK_ABI` unchanged. No `vk_android_same.tsv` row: the libraries' bytes change by design. The hunks carry `PEANUTS(upstream-candidate)` markers as well | Yes — a general fix: no game-specific branch; any game whose shaders index their attributes or varyings at run time |
+| `dm/gfx/tools/vk_android_spv.py` (2026-11-27) | `io_locations` (above) and `split_input_arrays`: a vertex shader's Location-decorated Input array (the translator's `vec4[16]` for attributes indexed at run time) becomes one Input `vec4` per element at its location, the array a Private variable the entry function fills from them before its body; called from `vk_android_build.py` `finish_with()` for vertex shaders (the native passes run it in Python on a fresh copy, as `dual_source`, when `list_io_locations` counts an Input array). The replay retypes a vertex input to its attribute format's integer class only as a whole variable (`vka_spvpatch.c` `vka_spv_vin_retype`), so integer attributes in the array were read as floats (Metroid Prime Remastered: 4 skinned vertex shaders, the bone indices RGBA8UI; `[RED] … not retyped: no vec4 float input type`). Checked offline on `9b97258ddcf23736`: the split and the replay's retype of location 5 both pass spirv-val | feeds `DMSH_VK_CHAIN` and moves it (header left to the maintainer); `DMSH_VK_ABI` unchanged. No `vk_android_same.tsv` row. The hunks carry `PEANUTS(upstream-candidate)` markers | Yes — general: any vertex shader that indexes its attributes at run time |
 
 `dm/gfx/tools/vk_android_delta.py` is untouched; it is an exception by the same rule if a future change
 touches it.
@@ -108,8 +119,11 @@ not edited (see table above).
 | `dm/games/01002E7016C46000/game.tsv` + `README.md` | marked (Cult of the Lamb `mem_map_limit off`) | no |
 | `dm/games/0100A9D01C446000/game.tsv` + `README.md` | marked (DRAGON QUEST VII Reimagined: the 1.0.0 and 1.1.0 code builds, #575) | no (per-game data rows) |
 | `dm/games/01006A800016E000/README.md` | marked (Super Smash Bros. Ultimate, Android notes) | no |
+| `dm/games/010055D009F78000/game.tsv` + `README.md` + the `docs/reference/rendering.md` entry "Buffer textures over a storage buffer the GPU writes (Android)" | marked (Fire Emblem: Three Houses `sb_gw on`, issue #281, from #833) | no (per-game data row; the mechanism is `sb_gw`) |
+| `dm/games/010012101468C000/README.md` | marked (Metroid Prime Remastered, Android notes and the interface array fix, 2026-11-27) | no (per-game notes; the fix itself is the `vk_android_build.py` row above) |
 | `dm/games/010035F022078000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for DRAGON BALL: Sparking! ZERO |
 | `dm/games/01006B601380E000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Kirby's Return to Dream Land Deluxe |
+| `dm/games/01007E3006DDA000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Kirby Star Allies |
 | `dm/games/0100C5000F294000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Battle Brothers |
 | `dm/games/0100DE501433A000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Tetris Effect: Connected |
 | `dm/games/010085500130A000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for LEGO CITY UNDERCOVER |
@@ -120,6 +134,10 @@ not edited (see table above).
 | `dm/games/0100A0F00DA68000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Monster Sanctuary (provisional: packed on a PC, not run on a device) |
 | `dm/games/0100A77018EA0000/` and its row in `dm/games/README.md` | marked profile and note; generated tables in `peanuts/upstream-unmarked.txt` | Dragon Quest Monsters: The Dark Prince 1.0.0; bring-up only |
 | `dm/games/0100B63016916000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for My Time at Sandrock (provisional: packed on a PC, not run on a device) |
+| `dm/games/0100C9302832C000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | K-Pop Rising - Dream to Shine 1.0.6962, Android bring-up |
+| `dm/games/01008C2019598000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | Bluey: The Videogame 1.0.13, tested on AYN Thor |
+| `dm/games/0100CAC01C2E4000/` and its row in `dm/games/README.md` | profile and note marked, generated shader tables allow-listed | Rita's Rewind 1.0.7, tested on AYN Thor |
+| `dm/games/010065301A2E0000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for STAR OCEAN THE SECOND STORY R (plays on an AYN Thor, Turnip) |
 | `dm/games/01003D200BAA2000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: no profile for this game in igawa6/peanuts-native (provisional: packed on a PC, tried on one handheld) |
 | `dm/games/01003D200BAA2000/patches.py` | new: ThreadedStreamBuffer load-acquires, 131 `ldr` to `ldar` cuts of main 1.0.0 (the start hang); `docs/agents/game-patches.md` regenerated, one Found-on bullet in `docs/reference/threads.md`; marked `# PEANUTS:` | could be: the same race, fixed per build, is in FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition's `patches.py` upstream |
 | `dm/games/0100F7E00C70E000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be, once it plays: Banana Native has no profile for Hogwarts Legacy |
@@ -137,7 +155,7 @@ not edited (see table above).
 | `dm/games/0100563010E0C000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for WarioWare: Get It Together! |
 | `dm/gfx/nvn/hle_nvn.c` | marked (the pool-builder getters; New Pokemon Snap) | **yes** — any NVN title that reads a pool builder back needs the four `nvnMemoryPoolBuilderGet*` getters |
 | `dm/gfx/tools/drp.py` | marked (2026-11-21, New Pokemon Snap's DRPF reader); ported from kwsch/NewSnap's DRPF implementation (ISC licence, credited in the file header), not original Peanuts work | **yes** — a general reader for a Switch 1 format; Banana Native has no profile for the title |
-| `dm/gfx/tools/shader_split.py` | **fixed this pass** (header note + 6 def-site tags covering DM_SPLIT_DIRECT/WORKER, DM_UE_DECODE; the DRPF reader hook, 2026-11-21) | **yes** — the on-device process-pool split and the comment-insensitive table comparison (`table_rows`) are general infra, not game-specific |
+| `dm/gfx/tools/shader_split.py` | **fixed this pass** (header note + 6 def-site tags covering DM_SPLIT_DIRECT/WORKER, DM_UE_DECODE; the DRPF reader hook, 2026-11-21); 2026-11-24: the bare-zlib Snowdrop reader (`snowdrop_zlib` / `snowdrop_objects`), ported from nxnative, marked `PEANUTS(upstream-candidate)` | **yes** — the on-device process-pool split and the comment-insensitive table comparison (`table_rows`) are general infra, not game-specific; the bare-zlib Snowdrop reader is likewise general (another Snowdrop record format, ported from nxnative upstream) |
 | `dm/gfx/tools/tool_lock.py` | marked (2026-11-21: the Darwin-only xcrun guard behind `sys.platform == 'darwin'`; the pre-existing `xlate_command`/`no_run_message` Linux lines carry `PEANUTS`) | **yes** — xcrun is macOS-only and dotnet starts the portable translator dlls on Linux: general portability, one PR with `vk_android_build.py`'s hunk |
 | `dm/gfx/tools/vk_android_build.py` | exception (2026-11-21: `translate()` starts the translator through `tool_lock.xlate_command`); allow-listed in `peanuts/upstream-unmarked.txt`, feeds `DMSH_VK_CHAIN` | **yes** — same portability fix as `tool_lock.py`'s hunk (the §3.3 run is in its section at the end) |
 | `dm/games/010003F003A34000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Pokémon: Let's Go, Pikachu! |
@@ -145,6 +163,7 @@ not edited (see table above).
 | `dm/games/010089B01AB44000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for SPY×ANYA: Operation Memories |
 | `dm/gfx/tools/shader_split.py` | **fixed this pass** (header note + 6 def-site tags covering DM_SPLIT_DIRECT/WORKER, DM_UE_DECODE) | **yes** — the on-device process-pool split and the comment-insensitive table comparison (`table_rows`) are general infra, not game-specific |
 | `dm/gfx/tools/uepak.py` | marked (`_nxaes` off-Mac AES path) | **yes** — lets the packer run without CommonCrypto/OpenSSL, general portability fix |
+| `dm/gfx/tools/uepak.py` (`DELETED`, `Pak.deleted`), `dm/gfx/tools/shader_split.py` (`ue_legacy_jobs`), `docs/reference/shaders.md` (the entry) | marked `PEANUTS(upstream-candidate)` (2026-11-30): a version 11 patch pak's deletion records (location `INT32_MIN`) are kept apart from its entries, and the split's pak view drops the paths they delete; read as entries they stopped the whole patch pak (SD GUNDAM BATTLE ALLIANCE 1.0.1: `pakchunk0-Switch_0_P.pak`, `pakchunk6-Switch_0_P.pak`) | **yes**: any Unreal 4.26+ update that deletes a file |
 | `dm/gfx/vk_android/vka_draw.c` | **fixed this pass** | **yes** — indirect quad/line-loop draws read on CPU instead of being skipped (Three Houses) |
 | `dm/gfx/vk_android/vka_exec.c` | **fixed this pass** | **yes** — sRGB↔linear converting copy between formats (Link's Awakening) |
 | `dm/gfx/vk_android/vka_exec.c` (`copy_t2t`: a multisample resolve takes the region both textures have) | marked `PEANUTS(upstream-candidate)` | **yes** — any game that downsamples a larger multisample target into a smaller texture (Digimon Story Time Stranger in handheld mode, issue #552) |
@@ -152,23 +171,41 @@ not edited (see table above).
 | `dm/gfx/tools/vk_android_build.py` (`tess_mode_read`, `tess_modes_set`), `dm/gfx/vk_android/vka_pso.c` (lower-left tessellation domain origin), `dm/gfx/nvn/dmsh_chain_vk.h` (regenerated) | marked `PEANUTS(upstream-candidate)` | **yes** — every game's domain shaders take their own tessellation mode; nxnative 48dca7a4 reads the same fields for Metal |
 | `dm/gfx/vk_android/vka_present.c` | marked (pre-existing, `peanuts_tick()` hook) | no (the hook itself is Peanuts-specific; it is also the one documented allowed hook site in PEANUTS.md) |
 | `dm/gfx/vk_android/vka_tex.c` | **fixed this pass** (3 features: buffer textures, NULL-texture clear, sampler table size) | **yes**, all three — MK8D NULL-registration fix, Three Houses sampler-table and buffer-texture fixes are general correctness fixes |
+| `dm/gfx/vk_android/vka_tex.c` (descriptor memo invalidation) | marked `PEANUTS(upstream-candidate)` | **yes** — dropping a mapping invalidates its serial bucket, while image replacement and retirement still invalidate all descriptors |
 | `dm/host/crash.c` | **fixed this pass** | **yes** — stripped-library lib+offset printing is a general diagnostics improvement |
 | `dm/host/hle_audren.c` | **fixed this pass** | **yes** — clock-paced render thread fixes AAudio's bursty release cadence generally, not just for Android/Peanuts |
 | `dm/host/hle_fpslock.c` | **fixed this pass** (5 hunks: new lock kind + 2 per-game rows + 2 code paths) | partial — `EXTRA_VSYNCS_U8` kind and its read/write paths are general infra (**yes**); the two per-game rows (Link's Awakening, Echoes of Wisdom) are game tweaks, **candidates to move into a `peanuts.tsv` overlay** once that mechanism exists ("nice to have"), not upstream PRs |
 | `dm/host/loader.c` | **fixed this pass** (module arena, 1 header + 3 call sites) | **yes** — fixes a real OOB read on Android's top-down mmap layout (Link's Awakening), general to any Android host |
 | `dm/host/plat/plat_android.c` | **fixed this pass** | **yes** — excludes the guard page from the reported stack range, general Bionic-vs-glibc/Darwin correctness fix |
 | `docs/env_switches.tsv` | fixed (drift + new rows) | n/a (docs) |
+| `CONTRIBUTING.md`, `.github/pull_request_template.md` | marked `PEANUTS` (2026-11-28): the base branch is `dev` where Banana Native's text still said `android` (the branch to start again from after a history rewrite, Large changes, How changes get in, the template's source-only checkbox); the base and CI lines are the owner's (71dfa1c7); the template's visible "Fixes #" and "Depends on: #" lines and its "Tested on" line, the phone line renamed (2026-11-29) | no (Peanuts-specific) |
 | `scripts/pack_android.py` | **fixed this pass (2026-11-13)** — `--modules`/`--mod-exefs`/`--mod-patches`, block-marked (Round 5) | no (Peanuts-specific: code mods, DESIGN-MODS.md) |
 | `scripts/pack_android.py` | marked (2026-11-14, PR #13): the AppleDouble skip in `split_shaders`/`swap_in`, `peanuts_env` | partly: the AppleDouble skip yes (summary 11); `peanuts_env` no |
 | `scripts/pack_android.py`, `docs/reference/packing.md`, `dm/games/0100F7E00C70E000/README.md` | marked `PEANUTS(upstream-candidate)` (2026-11-25, issue #495): `copy_time` (block), its calls in `copy_counted` and `pack_shaders`, the `errno` import; the reference entry and Hogwarts Legacy's "Found on this game" line | **yes** (summary 14) |
 | `docs/guides/pc-mac-packing.md` | marked (`<!-- PEANUTS begin/end -->` section: send the pack to the phone) | no (Peanuts-specific) |
+| `dm/host/hle_hid.c`, `dm/host/tests/t_hid.c`, `docs/reference/services.md`, `dm/games/01008CF01BAAC000/README.md` | marked `PEANUTS(upstream-candidate)` (2026-11-26, issue #872): `DisconnectNpad` leaves the Handheld npad connected; its test in `t_assign`; the reference entry and the note's "Found on this game" line | **yes** (summary 16) |
+
+| `dm/gfx/nvn/nvn_tex.c`, `dm/gfx/tex/tests/t_tex.c` (2026-11-27) | marked `PEANUTS` on each hunk: `sparse3d_tile` gives a SPARSE 3D texture without a packaged layout, at least one tile in each dimension, the standard 3D block shape for its 64 KB tiles (block height / depth log2 2/5, 2/5, 2/4, 1/4, 1/4 for 1, 2, 4, 8, 16 bytes per block) instead of the automatic 1-GOB height; storage sizes unchanged for whole tiles; `DM_SPARSE3D_STD=0` keeps the old layout; test S3. Metroid Prime Remastered's light volumes (`dm/games/010012101468C000/README.md`) | **yes** — general: any game with sparse 3D textures; the Mac host shares `nvn_tex.c` |
 | `dm/games/0100EB100AB42000/` (new: `game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be, once it plays: Banana Native has no profile for FINAL FANTASY XII THE ZODIAC AGE (plays on the Android test app on Turnip; the system driver shows the texture issues known from other games) |
+| `dm/games/010088401495E000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for THE HOUSE OF THE DEAD: Remake |
+| `dm/games/01007A3024D10000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for THE HOUSE OF THE DEAD 2: Remake |
+| `dm/games/01006C7021024000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for MotoGP 25 |
+| `dm/games/01002A000CD48000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Resident Evil 6 |
+| `dm/games/0100276009872000/` (new, from nxnative's profile: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for ŌKAMI HD |
+| `dm/tools/patch_nso.py` (`check_before_copy` table-base `adrp`/`add`) + `dm/tools/tests/test_jump_copies.py` | marked (`PEANUTS(upstream-candidate)`); `dm/tools/rewriter_equiv/patch_nso.py.aa0f78aee5ab` (the file after #654) allow-listed in `peanuts/upstream-unmarked.txt` | **yes** — fallback-only jump-table recognition fix (Crash Bandicoot N. Sane Trilogy) |
+| `dm/games/010020D01AD24000/README.md` (an Android section: both-driver runs on the current host, the game-owned pacing, and the no-data-section `.nup` gap) | marked (`<!-- PEANUTS: ... -->` on the heading, `<!-- PEANUTS -->` per paragraph); `game.tsv` and the tables untouched | no (per-game notes); the `.nup`-without-RomFS gap it records is general — see the PR's note for where that belongs |
+| `dm/gfx/tools/shader_split.py` (`iga_entries` v12) + `dm/tools/tests/test_split_iga.py` | marked (`PEANUTS(upstream-candidate)`) | **yes** — accept Alchemy `igArchive` version 12 (Crash Bandicoot N. Sane Trilogy), byte-compatible with version 13 |
+| `dm/host/hle_audio.c` (`h_au_Flush`) | marked (`PEANUTS(upstream-candidate)`) | **yes** — `FlushAudioOutBuffers` HLE hook releasing queued buffers only when stopped (SDK 8.2.0, Devil May Cry 3 Special Edition) |
+| `dm/host/hle_sdk16.c` (`h_diag_Put`, `diag_flush_repeats`, `diag_abort`) + `dm/host/dm.h`, `crash.c` (`on_crash`, a weak no-op default), `hle_lifecycle.c` (`dm_host_shutdown`), `dm/host/tests/t_diag_dedup.c`, `dm/host/tests/Makefile` | marked (`PEANUTS begin` / `PEANUTS end`, `PEANUTS`) | **yes** — identical consecutive `nn::diag` log lines collapse into a repeat count, flushed at the next other line, every 10 s, and before the log ends (an `nn::diag` abort, a crash with a trylock, the graceful exit, `exit()`) (#976); log only |
+| `dm/gfx/vk_android/vka_tex.c` (the sampler table and its registration bounds 4096 * 4 -> 4096 * 8: `g_nsamp_slots`, `mtl_reg_samp`, `g_sver`, `g_sdflag`, `vka_samp_id_rec`, `vka_tex_img_samp_rec`, #1002) + the comments on the small pools' 16,384 limit in `dm/gfx/nvn/hle_nvn.c` (`g_spt`, unchanged) and `dm/gfx/nvn/nvn_dpool.h`, the `docs/reference/rendering.md` entry and the Dark Souls Remastered note | marked (`PEANUTS(upstream-candidate)` on each line; `PEANUTS(upstream-candidate) begin` / `end` around the rendering.md entry; `PEANUTS` on the note's bullet) | **yes** — any game whose sampler pools reach ID 16,384 (Dark Souls Remastered: 12 pools of 2,304 entries, to 27,647), still capped by the device's update-after-bind sampler limits; games below it get the same descriptors in a larger table |
+| `dm/gfx/vk_android/vka_draw.c` (depth feedback loops kept in the pass, #978: `R.dloop`, `depth_writes_d` / `depth_writes`, `dloop_keep_note`; under `V.fb_loop` a draw that samples and writes depth keeps the pass open and every later depth-writing draw of the pass keeps the depth aspect in `vkCmdSetAttachmentFeedbackLoopEnableEXT`; without `V.fb_loop`, or for a depth sampler that writes only stencil, the `R.dread` split as before) + the `docs/reference/rendering.md` entry | marked (`PEANUTS` / `PEANUTS begin` / `PEANUTS end`) | could be, after device runs (upstream has the same `R.dread` split) |
+| `dm/games/0100D1B006744000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Crash Bandicoot N. Sane Trilogy |
+| `dm/host/hle_movie.c`, `dm/games/game.py`, `dm/peanuts/profile/` (`movie_nv12_colorspace`) | marked `PEANUTS` | per-game `nv12-colorspace` override (`0` default from VUI, `1`–`5` override) so host code stays game-agnostic |
+| `dm/games/01007B600D5BC000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Devil May Cry 3 Special Edition |
 | `dm/gfx/nvn/hle_nvn.c` (`nvnTextureBuilderSetPackagedTextureLayout`: packaged byte 1 kept in `pkg_block_h` bits 16-23) + `dm/gfx/nvn/nvn_tex.c` (`pkg_tile_w`, `level_walk`), `nvn_tex.h` (the field comment), `dm/gfx/tex/tests/t_tex.c` (section P), the `docs/reference/rendering.md` entry "Packaged textures laid out in 64 KB tiles without the SPARSE flag" | marked (`PEANUTS(upstream-candidate)` on each line; `PEANUTS(upstream-candidate) begin` / `end` around the test section; the marker comment under the rendering.md heading) | **yes** - any NVN title that creates a texture without `SPARSE` but with a packaged layout whose byte 1 (log2 of the 64 KB tile width in GOBs) is non-zero now gets the tiled level layout its files hold (Bayonetta 3: 1024x1024 ASTC 6x6 character textures had 2,183 all-zero blocks per level 0); byte 1 = 0 lays out as before |
-| `dm/games/01009970122E4000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for Borderlands 3 Ultimate Edition |
-| `dm/host/hle_uemalloc.c` + `dm/tools/ue_malloc.py` (`UE4_20`, slot 17) | marked (`PEANUTS(upstream-candidate)`) | **yes** - Unreal Engine 4.20 `FMallocBinned3` vtable layout without `TryMalloc`/`TryRealloc` (Borderlands 3) |
-| `dm/gfx/nvn/hle_nvn.c` (`hostseg_take` 8-frame reuse of originless empty-pool segments) | marked (`PEANUTS:`) | **yes** - prevents hitting the 1 GB host segment cap when a game allocates one empty-pool command buffer per frame (Borderlands 3) |
-| `dm/gfx/tools/uepak.py` + `dm/gfx/tools/shader_split.py` + `dm/tools/tests/test_uepak_v7.py` | marked (`PEANUTS(upstream-candidate)`) | **yes** - Unreal PAK v6 compact 18-byte entries, `.ushaderbytecode` index check, UE 4.20 inline Oodle `LSLG` shader scan, targeted `ue_map_entries`, and ooz worker restart on guard-page fault (Borderlands 3) |
-| `dm/gfx/vk_android/vka_tex.c` (`storage_mode` + `mirror_mip_storage` / `vka_tex_mirror_mip`) | marked (`PEANUTS:` / `PEANUTS(upstream-candidate)`) | **yes** - track uncompressed `SPARSE` textures in plain CPU-accessible pools and mirror `NVN_TEXTURE_TARGET_2D_ARRAY` / `SPARSE` mip copies on `RHIAsyncReallocateTexture2D` (UE4 landscape heightmaps and 2D-array material textures, Borderlands 3) |
+| `dm/gfx/nvn/hle_nvn.c` (`nvnTextureBuilderSetPackagedTextureLayout`: packaged byte 1 kept in `pkg_block_h` bits 16-23) + `dm/gfx/nvn/nvn_tex.c` (`pkg_tile_w`, `level_walk`), `nvn_tex.h` (the field comment), `dm/gfx/tex/tests/t_tex.c` (section P), the `docs/reference/rendering.md` entry "Packaged textures laid out in 64 KB tiles without the SPARSE flag" | marked (`PEANUTS(upstream-candidate)` on each line; `PEANUTS(upstream-candidate) begin` / `end` around the test section; the marker comment under the rendering.md heading) | **yes** - any NVN title that creates a texture without `SPARSE` but with a packaged layout whose byte 1 (log2 of the 64 KB tile width in GOBs) is non-zero now gets the tiled level layout its files hold (Bayonetta 3: 1024x1024 ASTC 6x6 character textures had 2,183 all-zero blocks per level 0); byte 1 = 0, and any `SPARSE` texture whatever its byte 1, lays out as before |
+| `dm/games/0100189018E56000/` (new: `game.tsv`, `README.md`, and the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be: Banana Native has no profile for GrimGrimoire OnceMore |
+| `dm/host/hle_thread.c`, `dm/host/hle_bigstack.c`, `dm/host/hle_oe.c`, `dm/host/hle_net.c`, `dm/host/hle.h`, `dm/host/tests/t_pause_native_wait.c`, `dm/host/tests/t_bigstack.c`, `dm/host/tests/Makefile`, `docs/reference/threads.md` | marked `PEANUTS(upstream-candidate)` | **yes** - every game: `SetThreadActivity` (SVC 0x32) and `GetThreadContext3` (SVC 0x33) pause a guest thread blocked in a native HLE wait (`dm_thread_native_wait`, `h_oe_PopMsg`, `dm_host_lock`) only when the wait was entered on the host big stack, whose guest stack and callee-saved registers `dm_bigstack_enter` saved at the guest call (`dm_bigstack_guest_ctx`); other native waits are signalled as before (no register snapshot taken in C code); an exact waiter parks on native-wait exit without holding host mutexes |
 
 ## Generic host runtime-profile sites
 
@@ -197,7 +234,7 @@ next sync (found in review: upstream added 6 macros in the 73 commits since the 
 | `dm/host/loader.c` `dm_pf_rcfg_rows()` (new) | `RENDER_CFG` | builds `rcfg_row_t` rows (pointers into `g_profile.render_cfg[].build`) once, `pthread_once`; used by `render_cfg_row()`, `rt_pool_apply()` and hle_render.c |
 | `dm/host/loader.c` `render_cfg_row()`, `rt_pool_apply()` | `RENDER_CFG`/`NRENDER_CFG` | read `dm_pf_rcfg_rows()` instead of a `static const` array |
 | `dm/host/loader.c` `dm_pf_rtpool_rows()` (new), `rt_pool_apply()` | `RT_POOL`/`NRT_POOL` | builds `rtpool_row_t` rows over `g_profile.rt_pool[]` once, `pthread_once` |
-| (no site edit) | `EVENT_WAIT`, `OCCLUSION_SPLIT_PASS`, `LOW_RAM_PLACE_PART_MB`, `LOW_RAM_IMG_CACHE_MAX_MB`, `LOW_RAM_APP_POOL_MB` | scalars read at run time (vka_worker.c, vka_exec.c, vka_tex.c, hle_svc.c); `game_profile_generic.h` maps each to its `g_profile` field |
+| (no site edit) | `EVENT_WAIT`, `OCCLUSION_SPLIT_PASS`, `LOW_RAM_PLACE_PART_MB`, `LOW_RAM_IMG_CACHE_MAX_MB`, `LOW_RAM_APP_POOL_MB`, `IMAGE_RAW32`, `SPARSE_PLAIN_ALL` (Peanuts' own keys) | scalars read at run time (vka_worker.c, vka_exec.c, vka_tex.c, hle_svc.c); `game_profile_generic.h` maps each to its `g_profile` field |
 | `dm/gfx/vk_android/vka_pso.c` | seed (`vk_prewarm_seed.h`) | not edited: `dm/peanuts/profile/vk_prewarm_seed_generic.h` defines the same `dm_vk_prewarm_seed`/`_len` symbols, set by `profile_rt_load_seed()` |
 | `dm/gfx/vk_android/vka_replay.c` `nxhost_replay()` top | - | calls `profile_rt_load()`/`profile_rt_load_seed()` too (nxreplay needs a profile for its `DM_GAME_ID` capture check) |
 
@@ -207,6 +244,8 @@ Also gated, but not `#ifdef`-paired with upstream code (new Peanuts-owned files/
 `android/app/src/ondevice/java/dev/nxnative/android/PackService.java` (`DM_UE_HOST_LIB`, `DM_PROFILE_PATH`/`DM_PROFILE_SEED` for the Oodle worker).
 
 ## Summary of good upstream-contribution candidates (general fixes, not Peanuts-specific)
+
+- MT Framework ARC v7 short-path layout and streamed SPK records ([shader reader](../docs/reference/shaders.md#arc-v7-archives-with-short-paths)).
 
 1. `dm/host/plat/plat_android.c` — stack guard-page exclusion (IL2CPP GC crash fix)
 2. `dm/host/crash.c` — stripped-library lib+offset in crash output
@@ -236,11 +275,15 @@ Also gated, but not `#ifdef`-paired with upstream code (new Peanuts-owned files/
     after the whole build; there the copy is kept without its time and the next pack copies it again
     (`docs/reference/packing.md`, found on Hogwarts Legacy, `dm/games/0100F7E00C70E000/README.md`)
 15. `dm/gfx/vk_android/vka_draw.c` — depth / stencil dynamic state set again at each render pass (Qualcomm 512.676 loses it at a new pass)
+16. `dm/host/hle_hid.c` `DisconnectNpad` (issue #872): the Handheld npad, the console's own controls, stays connected, as on a console. Echoes of Wisdom
+    disconnects every npad again and again on its load screen, and the built-in controller, let go until a button press, lost its stick there
+    (`docs/reference/services.md`, found on Echoes of Wisdom, `dm/games/01008CF01BAAC000/README.md`)
 
 `dm/host/hle_fpslock.c`'s new `EXTRA_VSYNCS_U8` lock kind is also upstream-worthy infra; its two
 per-game rows (Link's Awakening, Echoes of Wisdom) should instead move to a Peanuts-owned
 `dm/games/<id>/peanuts.tsv` overlay once that mechanism lands, so upstream's own `k_locks[]` table
 stops needing a local edit at all.
+- Scheduled signed-offset jump tables through x18 ([rewriter reference](../docs/reference/rewriter.md#offset-jump-tables-with-a-distant-unsigned-guard)).
 
 ## Round 3 (2026-11-13) — launcher support
 
@@ -667,6 +710,8 @@ stored in ZBIC is not read by the Java (the decoder is reached from the build's 
 Upstream candidate: no (upstream has no companion runtime).
 
 ### Round 10, the tools before the release (2026-11-16)
+
+- Upstream candidate: [ZIP member names with different path separators](../docs/reference/shaders.md#zip-member-names-with-different-path-separators). Synthetic coverage in `peanuts/tests/test_split_zip_names.py`.
 
 Three faults of the PC tools, found in review:
 
@@ -1693,7 +1738,6 @@ A texture in a shader-code pool placed its parts and queued a join like a buffer
 | `dm/host/tests/t_android_place.c` | 2 | the model of Kirby's pool: joined for textures a segment grows past 256 MiB, placed only it stays one part; the record's cases | `PEANUTS(upstream-candidate)` |
 | `docs/reference/memory.md`, `dm/games/01004D300C5AE000/README.md` | 1 each | the entry and the game's line | `PEANUTS(upstream-candidate)` |
 
-
 ### Android build retries and shader completion reports
 
 `Job.java` saves the PID of the running pack service. `PackService.java` and the game exit notice share
@@ -2360,7 +2404,7 @@ Fixes found in the 0.1.7 review of the Vulkan replay, one commit each.
 | `dm/gfx/vk_android/vka_shader.c` | 1 (in the tabpool span) | `tabpool_of` makes the pool set first (`vka_tex_bindless_ready`), and an entry planned while there is still no pool set is not remembered: it was kept as left as built for the whole session when a prewarm or the preparing step read its modules before the first frame | `// PEANUTS:` |
 | `dm/gfx/vk_android/vka_spvpatch.c` | 1 (in the `vka_spv_table_pool` span) | NonUniform also on the pool element's pointer (the access chain) and the sampled image (`OpSampledImage`), not only the loaded image: each operand that reaches the pool at a non-uniform index (VUID-RuntimeSpirv-NonUniform-06274); an id the module already decorates is not decorated again | `// PEANUTS:` |
 | `dm/host/tests/t_android_spvpatch.c` | 1 (in the table pool case) | the six ids of its two reads carry NonUniform, each once | `// PEANUTS:` |
-| `dm/gfx/vk_android/vka_exec.c` | 3 | `DM_VK_CHUNK_PASS`'s default is one marked line, `VKA_CHUNK_PASS_DEFAULT` (still 150): it changed from 600 for every game and driver on Breath of the Wild's Turnip measurement alone, and each in-pass split stores and loads the pass's targets again, so it is kept where one edit changes it after a wider comparison; the part comments say the current defaults | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_exec.c` | 3 | `DM_VK_CHUNK_PASS`'s default is one marked line, `VKA_CHUNK_PASS_DEFAULT` (600 again since 2026-11-30, 150 from 2026-11-21): 150 was set for every game and driver on Breath of the Wild's Turnip measurement alone and ran hotter for the same frame rate, and each in-pass split stores and loads the pass's targets again, so it is kept where one edit changes it after a wider comparison; the part comments say the current defaults | `// PEANUTS:` |
 | `dm/gfx/vk_android/vka_pso.c` | 3 (in the compute warm-up and compute lane spans) | the compute warm-up (`DM_VK_CS_WARM`) on by default on Turnip only, where it was measured (it was on for every driver but Qualcomm's before 512.800); the compute lane's comment says its default of 2 threads | `// PEANUTS:` |
 | `dm/gfx/vk_android/vka_enc.c`, `vka_exec.c` | 7 (markers only) | the hunks of the query opcodes (#263: `vkCmdBeginQuery`/`vkCmdEndQuery` as encoder opcodes, `oq_rec` through the vk table) carry the marker they lacked | `// PEANUTS:` |
 
@@ -3107,6 +3151,27 @@ frontend or a shortcut hands the game to Home's Play. The first start of another
 | `android/app/src/jvmtest/java/dev/nxnative/android/LauncherJvmTest.java` | 2 | `beforeNewBuild` case | `// PEANUTS:` and `PEANUTS begin` / `end` |
 | `docs/guides/saves.md`, `README.md` | 1 each | the backup before a new build; Play waits for the build with mods | `<!-- PEANUTS: issue #514 -->` |
 
+### Home's views (2026-11-26, igawa6/peanuts-native#839)
+
+Home shows the library in one of five views (`dev.peanuts.ui.HomeViews`): Grid, Row, Compact, Carousel and Covers, chosen with a View button beside Sort
+(each press the next view, its name for a moment; held: all five at once) or in Settings › App › Look › Home view (`PeanutsPrefs.homeView`). Find,
+Sort, View and Build all move into the header's row of buttons; on a phone held upright they sit in a dock at the bottom (`HomeDock`: it slides away
+while the page scrolls down, Find turns it into a search field above the keyboard that filters as one types, the tabs stay pinned at the top). The
+tabs are words over the accent's bar, as a game's page's. Row and Carousel are one strip of covers (`HomeShelf`: keys, swipes with a fling that
+settles on a game and never wraps, a tap on another cover chooses it, TalkBack scrolls it); where no bottom screen shows the chosen game's card (a
+phone, a tablet, the Thor with its second screen off, a TV: `BottomScreen.twoScreens`) its play time and its buttons stand at the large cover, and
+Covers names the game a controller is on in a slim bar. Each cover's state is a round mark (`CoverMarks`), a build that runs the yellow pill with
+the heavy hammer (`Hammer`) and its percent, a game without a profile the NO SUPPORT tape. One upstream line:
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 line (in the Peanuts block of `buildHome`) | `trailing.addView(dev.peanuts.ui.Library.headerTools(this))` | `PEANUTS begin` / `end` |
+
+Peanuts-owned: `HomeViews`, `HomeShelf`, `HomeDock`, `CoverMarks`, `Hammer` (new), `Library`, `BottomScreen` (`twoScreens`, the change of it draws
+Home again), `LibrarySettings` (the Home view row), `SettingsSections` (App › Look), `SettingsHelp`, `CtlPort` and `dev.peanuts.ctl` (`nav view=`,
+`screen.home.view` and `chosen`), `PeanutsPrefs.homeView`, the icons `view_row`, `view_carousel`, `view_covers`, `stop` (`peanuts/scripts/icons.py`).
+Tests: `HomeViewsJvmTest`, `peanuts/tests/test_home_views.py`; `test_home_filters.py` finds Find, Sort and Build all in the header's tools now.
+
 ### Switch 1 only: the Switch 2 profiles removed (2026-11-26, owner)
 
 Peanuts Native supports Switch 1 games only. The 19 Switch 2 profiles (`dm/games/04*`; none shipped in `peanuts/release-titles.txt`) and the
@@ -3147,7 +3212,6 @@ Qualcomm's driver 512.676.53 (Adreno 740) loses the depth / stencil dynamic stat
 | `docs/advanced_settings.tsv` | 1 | the switch's row, written by `dm/tools/advanced_switches.py --write` | none: a developer row has no free-text column for one |
 
 Upstream candidate: yes, a general fix with no Peanuts dependency.
-
 
 
 ## Qualcomm driver before 512.800: auto-disable DM_VK_DYN_FILTER (2026-11-26)
@@ -3446,6 +3510,262 @@ the generic profile field, `join_cap` cut from vka_mem.c with the profile at 0 a
 changes: `place_join_mb` is not a build row (`pack_android.py build_rows`), and `vka_mem.c` does not feed `DMSH_VK_CHAIN`. Upstream candidate: the key, if
 upstream wants a per-game join cap.
 
+### Texture pool range and option groups (2026-11-28, #859, buinghia98)
+
+Two of #859's seven commits; its ResolveDepthBuffer, fps-variant and log-panel commits land on their own, and its even frame pacing and `audio_follow`
+are not taken. `tex_pool_range` (`DM_NVN_TEXPOOL_RANGE`): each texture pool takes at most that many IDs of the host's texture table, so the three
+1,048,576-entry pools Ys X: Nordics uses in turn fit below the 2^20 IDs Vulkan's set 1 addresses (16384 there). Without the key nothing changes: a
+registration takes base + ID with no line (the pick dropped every ID past 2^20 and added red lines for every game with large pools, which would have
+undone dev's direct binds, 387973248). With it the limit is the pool's own, also in a reused finalized range, and the frame replayer's pools
+(`nvn_dpool_base_set`) have none. `option_group <name> <label> <description>` with `group=<name>` on restart options: Game settings shows them as one
+single-choice row, the in-game panel as radio buttons; a start takes one member at most. The profile line's column 44 (after `thermal_cap`); in the
+options field `group=` is a `<key>=<value>` token from the 8th field on, written only when set, so options without a group keep their seven fields.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/nvn/hle_nvn.c` | 3 | `texpool_range`, `texpool_init`, `texpool_reg_id` and the per-slot limits; `nvnTexturePoolInitialize` / `RegisterTexture` / `RegisterImage` through them; `bind_handles` (macOS): a red line for a bound ID past 20 bits, with the key only | `PEANUTS` |
+| `dm/games/game.py` | 4 | `tex_pool_range` (0 or a multiple of 256 up to 1048576, `DM_GAME_TEX_POOL_RANGE`); `option_group` rows and `group=`: two to 15 restart members without `implies=`, 16 groups at most, shared option words within a group | `PEANUTS` |
+| `dm/games/README.md` | 3 | the `tex_pool_range`, `option` and `option_group` rows, the options encoding | `PEANUTS:` (allow-listed table) |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | `DM_NVN_TEXPOOL_RANGE` | `[PEANUTS]` (allow-listed) |
+| `dm/tools/docs_patches.py` | 1 | the `tex_pool_range` binding entry (`game` → `host`) | `PEANUTS` |
+| `android/app/build.gradle` | 3 | `optionsOf` writes `group=`; `optionGroupsOf`; column 44 | `PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/Profile.java` | 6 | `Option.group`, `OptionGroup`, `parseOptionGroups`, `groupMembers`, `groupChoice`, `shownGroups`; `parseOptions` reads `<key>=<value>` tokens; `buildOptionsEnv` one member at most; column 44 | `PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/GameSettings.java`, `Prefs.java`, `SidePanel.java` | 2, 1, 4 | the group row and its dialog, `Prefs.gameOptionGroup`, the panel's radio buttons (`ID_OPT_GROUP` 6000) | `PEANUTS` |
+| `android/app/src/jvmtest/.../ProfileOptionsJvmTest.java`, `dm/tools/tests/test_game_profile.py`, `test_android_profile_options.py` | 1, 1, 2 | group cases, columns 43 and 44, unknown tokens ignored | `PEANUTS` |
+
+New: `dm/tools/tests/test_nvn_texpool_range.py`. Peanuts' own files: `dm/peanuts/profile/` (`TEX_POOL_RANGE` scalar, `tex_pool_range` u64 as the
+layout's last field: the runtime profile schema changes, 0x5783cffc / 12208 bytes to 0x673dc538 / 12216, so every title's profile.bin is regenerated
+with the APK, as for any new key). No rewrite key or shader input changes. Upstream candidate: option groups; the texture pool range only until the host
+numbers pools by the IDs they use. Merging hold-895 (`nvn_dpool.h` small pools) meets this in `hle_nvn.c`'s texture pool Initialize / Register lines.
+
+### Xenoblade Chronicles: Definitive Edition: `core_preempt lock`, `fps_limit 30` (2026-11-28, #641, #642, tapionallanaire)
+
+About one boot in four crashed 1-4 s into `nnMain` on a corrupt heap: the game takes two threads of one core never to run at the same moment, as on Horizon.
+`core_preempt lock` (`DM_CORE_LOCK`): a guest thread whose affinity is one core holds that core's lock (a first-come ticket lock) while it runs guest code,
+gives it up at each SVC entry and native HLE wait, and takes it again at the SVC exit; a waiter of higher priority preempts the holder in guest code (SIGURG);
+threads that may run on several cores run free. For the first 20 s only (`DM_CORE_LOCK_SECS`): held for good it cost 2-3 hitches of 70-100 ms in 5 min.
+AYN Thor, Turnip v27.0.0-R1: 0 of 60 boots crashed. Only a profile with `core_preempt lock` (or `DM_CORE_LOCK=1`) takes the lock; `core_preempt on` / `off`
+keep their meaning (`DM_GAME_CORE_PREEMPT` 1 / 0, now 2 for `lock`). Limits, in a comment at the wait loop: a holder that blocks in host code without
+`dm_thread_native_wait` keeps its core's waiters waiting (no known path), and after a native wait the thread runs without the lock until its next SVC exit.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_thread.c` | 12 | `thr_t.preempt_req`, `thr_t.clk`; the per-core ticket locks, `core_lock_on` / `core_lock_take` / `core_lock_give`, the SIGURG preemption handler; taken at thread start and SVC exit, given up at SVC entry, native wait entry and `dm_thread_mark_host`; `DM_PREEMPT`'s default is `DM_GAME_CORE_PREEMPT == 1` | `PEANUTS` in each hunk |
+| `dm/games/game.py` | 2 | `core_preempt` accepts `lock`; `DM_GAME_CORE_PREEMPT 2` for it | `PEANUTS` |
+| `dm/games/README.md` | 1 | the `core_preempt` row: `lock` | `PEANUTS:` (allow-listed table) |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | `DM_CORE_LOCK`, `DM_CORE_LOCK_SECS`, `DM_CORE_SLICE_US` | `[PEANUTS]` (allow-listed) |
+| `dm/tools/docs_patches.py` | 1 | the `core_preempt lock` binding entry (`game` → `host`) | `PEANUTS` |
+| `dm/games/0100FF500E34A000/game.tsv` | 1 | `fps_limit 30`, `core_preempt lock` | `# PEANUTS:` |
+| `dm/games/0100FF500E34A000/README.md` | 1 | the Android section: frame pacing, the boot crash, the Colony 9 roads (fixed by the `Road fix` option, #640), open items (black save thumbnails) | `<!-- PEANUTS begin/end -->` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+No rewrite key or shader input changes. Every other game is unchanged: with `core_preempt` off (the default) `core_lock_on` is false and each hook returns at once.
+Upstream candidate: the lock, if upstream wants Horizon's one-thread-a-core rule for a game; a cheaper lock could make it every game's default.
+
+### MT Framework ARC v7 archives with 64-byte paths (2026-11-28, #653, aldotms89)
+
+Resident Evil 6's ARC v7 archives keep 0x50-byte entries (a 64-byte path); The Great Ace Attorney Chronicles' 447 keep 0x90-byte ones (a 128-byte path), and
+no dump of it is here to split again. So its archives keep the reading they had: a consistent 0x90 table (printable, non-empty paths, entries in order and inside
+the file) is taken at once, and any other 0x90 table is decoded the old way first (entries out of order or overlapping, as before); only an archive that reading
+cannot decode (a struct, zlib or length error, each of which stopped the split before) is read as 0x50, and only if that table is consistent. SPK records are
+yielded one at a time, so `mtarc_shaders` adds them to its list without a second list of the package.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 1 | `mtarc_members`: the strict table check at either width, the old 0x90 reading, the 0x50 fallback; `mtspk_shaders` yields | `PEANUTS(upstream-candidate) begin`/`end` |
+| `dm/tools/tests/test_split_targeted.py` | 2 | `MtFramework`: both widths, malformed 0x50 tables refused, a 0x90 table out of order or overlapping still read | `PEANUTS(upstream-candidate)` |
+| `docs/reference/shaders.md` | 1 | ARC v7 archives with short paths | `<!-- PEANUTS(upstream-candidate) -->` |
+| `docs/agents/symptoms.md` | generated | `dm/tools/docs_symptoms.py` | (generated) |
+
+No rewrite key or shader input changes (`shader_split.py` is not hashed into a library's stamp). Upstream candidate: yes.
+
+### Scheduled offset jump tables through x18 (2026-11-28, #654, aldotms89)
+
+Resident Evil 6's `main+0x7a352c` stopped the rewrite (`AssertionError: jump table 7a352c`): the compiler scheduled other instructions between the unsigned
+guard (`cmp; …; b.hi`), the signed offset load and `br x18`, beyond the older resolvers' lookback. `jump_scheduled_offsets`, the last resolver, follows the
+reaching definitions back from `br x18`, proves the index, the table (read-only, in bounds) and every destination (inside the unwind function), and
+refuses a dispatch any branch enters past its setup; `analyse_fn` returns its dispatches as an eighth result, and after the workers' results are merged no
+resolved table and no direct branch anywhere may enter one.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/patch_nso.py` | 5 | `jump_scheduled_offsets`; `scheduled_bounds` (FDE ranges, read once); the resolver called last in `analyse_fn`, its dispatches returned and merged; the check after the merge and the summary line (only when a dispatch is found) | `PEANUTS(upstream-candidate)` on each hunk |
+| `dm/tools/tests/test_jump_copies.py` | 4 | `ScheduledOffsets` (the resolver); `ScheduledOffsetsRewrite` (the rewriter on a synthetic NRO with 1 and 2 workers; a branch of another function into the dispatch stops it) | `PEANUTS(upstream-candidate)` |
+| `dm/tools/rewriter_equiv/patch_nso.py.d98ba837b4c1` | file | dev 0.1.10's rewriter (d98ba837), byte for byte | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `peanuts/tests/test_rewrite_forks.py` | 1 | `Wiring`: e13378e6's file is the first file of `CHAIN` (the files before later rewriter changes of the same output) without in_forks, and each has the current in_forks | Peanuts-owned test |
+| `docs/reference/rewriter.md` | 1 | Offset jump tables with a distant unsigned guard | `<!-- PEANUTS(upstream-candidate) -->` |
+| `docs/agents/symptoms.md` | generated | `dm/tools/docs_symptoms.py` | (generated) |
+
+Rewrite key: `patch_nso.py` changes, and the file before it is kept as `rewriter_equiv/patch_nso.py.d98ba837b4c1` after a rewrite census (11 games, 13
+builds, 39 modules byte-identical; the commit lists them), so existing packs stay up to date. Upstream candidate: yes.
+
+### The table base between the check and the load in `check_before_copy` (2026-11-28, #863, Sed-El)
+
+Crash Bandicoot N. Sane Trilogy puts the table base (`adrp rb, #page; add rb, rb, #imm`) between the `b.hi` and the `ldrsw` of a jump table whose index is
+copied before the check. `check_before_copy`, tried only after every other form has failed, steps back over those two forms only (no other write of `rb`,
+`add x9, x9, x10` for one) to the `cmp; b.hi`, and follows the writers back from the `cmp`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/patch_nso.py` | 2 | `check_before_copy(…, rb)`: the table base steps; `jump_offsets` passes `rb` | `PEANUTS(upstream-candidate) begin`/`end` on the body, a `PEANUTS(upstream-candidate)` comment on the call |
+| `dm/tools/tests/test_jump_copies.py` | 1 | the table base between the check and the load; other writes of `rb` refused | `PEANUTS(upstream-candidate)` |
+| `dm/tools/rewriter_equiv/patch_nso.py.aa0f78aee5ab` | file | the rewriter after #654 (aa0f78ae), byte for byte | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `peanuts/tests/test_rewrite_forks.py` | 1 | `Wiring.CHAIN`: the file after #654 | Peanuts-owned test |
+
+Rewrite key: `patch_nso.py` changes, and the file before it is kept as `rewriter_equiv/patch_nso.py.aa0f78aee5ab` after a rewrite census (11 games, 13
+builds, 39 modules byte-identical; the commit lists them), so existing packs stay up to date. Upstream candidate: yes.
+
+### 0.1.10 release list: Mega Man 11 offers 60 only (2026-11-30)
+
+Mega Man 11 runs fixed frames, so a 30 fps cap ran it slow on an AYN Thor with Turnip 27.0.0-R2 (2026-11-30). Its Peanuts-only profile now offers
+Game owned and 60 only (`fps_modes 60`, `fps_limit 60`), and its build kit has a second history row. The pinned row follows from the test's harness.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | Mega Man 11's pinned caps: Game owned and 60 | `# PEANUTS:` comment line above the row |
+
+### 0.1.10 release list: Mega Man 11 to Hades, twelve games (2026-11-30)
+
+The owner put twelve games on the release list after their runs on an AYN Thor with Turnip 27.0.0-R2 (2026-11-30): Mega Man 11, Ori and the Will of the
+Wisps, Europa, No More Heroes 3, Master Detective Archives: RAIN CODE, Captain Tsubasa: Rise of New Champions, Mina the Hollower, One Piece Odyssey Deluxe
+Edition, The Binding of Isaac: Afterbirth+, AI: THE SOMNIUM FILES - nirvanA Initiative, DRAGON QUEST XI S and Hades. Captain Tsubasa's profile has no
+display version, so its Game update cell is `1048576`; the others stay empty. No readiness rows are added. Nine of the notes belong to Peanuts-only
+profiles, so only the three upstream notes are listed.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (126) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the twelve games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/0100713016CCC000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/01006C300E9F0000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100535012974000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+
+### 0.1.10 release list: Hollow Knight and Hollow Knight: Silksong (2026-11-30)
+
+The owner put Hollow Knight (#1125, rossmessing) and Hollow Knight: Silksong (#1150, rossmessing) on the release list once their frame rate caps
+were timed on an AYN Thor (2026-11-30). Both have a display version, so the Game update cell stays empty. No readiness rows are added.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (114) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the two games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/0100633007D48000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/010013C00E930000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+
+### 0.1.10 release list: SHIN MEGAMI TENSEI V: Vengeance (2026-11-30)
+
+The owner put SHIN MEGAMI TENSEI V: Vengeance on the release list after its run on an AYN Thor with Turnip (2026-11-30; the run is in its note). It has a
+display version, so the Game update cell stays empty. No readiness row is added.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (112) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the game's pinned caps, from its `game.tsv` frame rows | `# PEANUTS:` comment line above the row |
+| `dm/games/010069C01AB82000/README.md` | 1 | the Thor run, on the release list | `<!-- PEANUTS -->` on each line |
+
+### 0.1.10 release list: Bayonetta, Bayonetta 2 and Dead Cells (2026-11-30)
+
+The owner put three profiles with Android records on the release list (2026-11-30): Bayonetta (#904, codetz7), Bayonetta 2 (#1016, codetz7) and
+Dead Cells (#1056, rossmessing). All three have a display version, so the Game update cell stays empty. No readiness rows are added. ANIMAL WELL
+(#1080) stays off the list for now: a `.nup` of it cannot be started (no RomFS; its note's Open item).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (111) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the three games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/010076F0049A2000/README.md` | 1 | on the release list | inside `PEANUTS begin`/`end` |
+| `dm/games/01007960049A0000/README.md` | 1 | on the release list | inside `PEANUTS begin`/`end` |
+| `dm/games/0100646009FBE000/README.md` | 1 | on the release list | inside `PEANUTS begin`/`end` |
+
+### 0.1.10 release list: Kirby Star Allies, Bayonetta 3 and Xenoblade Chronicles: Definitive Edition (2026-11-29)
+
+The owner put three profiles that landed for 0.1.10 on the release list ("add all three"): Kirby Star Allies (#566, intermission88), Bayonetta 3 (#846,
+codetz7) and Xenoblade Chronicles: Definitive Edition (#641 and #642, tapionallanaire). All three have a display version, so the Game update cell stays
+empty. No readiness rows are added.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (108) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the three games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/01007E3006DDA000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/01004A4010FEA000/README.md` | 1 | on the release list (was "Source only: not on the release list") | inside `PEANUTS begin`/`end` |
+| `dm/games/0100FF500E34A000/README.md` | 1 | on the release list | inside `PEANUTS begin`/`end` |
+
+### 0.1.10 release list: NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (EU and US releases), Mega Man Star Force Legacy Collection and Untitled Goose Game (2026-11-29)
+
+The owner put four profiles that landed for 0.1.10 on the release list ("add all four to release list too"): NARUTO X BORUTO Ultimate Ninja STORM
+CONNECTIONS, its European release (#853, tapionallanaire) and its US release (Peanuts' own copy of that profile, in #853's landing), Mega Man Star Force
+Legacy Collection (#884, ddagent) and Untitled Goose Game (#908, Alliance-Sky). The US release's `games.tsv` name is "... (US release)", as the Asian NieR
+row is, so the catalog, the README and the issue forms do not show one name twice; its profile name is unchanged. No readiness row is added; Untitled Goose
+Game keeps the `readiness.tsv` it came with (`status playable`, `ram_gib` and the shader feature rows).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (105) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the four games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/01005A20190A6000/README.md` | 1 | on the release list, with the US release (was "Not on the release list") | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100D2D0190A4000/README.md` | 1 | on the release list; booted unattended only | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100C99024EDE000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/010082400BCC6000/README.md` | 1 | on the release list, the readiness rows kept | `<!-- PEANUTS: ... -->` |
+
+### 0.1.10 release list: Resident Evil 6, Ōkami HD, MotoGP 25, Bluey: The Videogame, DRAGON BALL FIGHTERZ and Crash Bandicoot N. Sane Trilogy (2026-11-29)
+
+The owner put six profiles that landed for 0.1.10 on the release list without a further device run ("release list ok no need check"): Resident Evil 6
+(#655, aldotms89), Ōkami HD (#986, darth0n3), MotoGP 25 (#841 and #1060, ridhanwara), Bluey: The Videogame (#1046, Filip722), DRAGON BALL FIGHTERZ (#530,
+dnyan007) and Crash Bandicoot N. Sane Trilogy (#623, Sed-El). No readiness row is added; none of the six has a `readiness.tsv`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (101) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the six games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/01002A000CD48000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100276009872000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/01006C7021024000/README.md` | 2 | on the release list; the 12 GB run its Open asks for is still welcome (Open bullet reworded) | `<!-- PEANUTS: ... -->` |
+| `dm/games/01008C2019598000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100A250097F0000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100D1B006744000/README.md` | 2 | on the release list; the 12 GB run its Open asks for is still welcome (Open bullet reworded) | `<!-- PEANUTS: ... -->` |
+
+### 0.1.10 release list: THE HOUSE OF THE DEAD: Remake and 2: Remake, and Trails through Daybreak II (2026-11-28)
+
+The owner put three profiles that landed for 0.1.10 on the release list: THE HOUSE OF THE DEAD: Remake (#790) and THE HOUSE OF THE DEAD 2: Remake (#792),
+Sed-El, and Trails through Daybreak II (#581, tapionallanaire). No readiness row is added; Trails through Daybreak II keeps the `readiness.tsv` it came with
+(`status bring-up` and its feature rows).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (95) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the three games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/010088401495E000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/01007A3024D10000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100F6701FED4000/README.md` | 1 | on the release list, the readiness rows kept | `<!-- PEANUTS: ... -->` |
+
+### 0.1.10 release list: Cult of the Lamb, Super Smash Bros. Ultimate and OCTOPATH TRAVELER II (2026-11-28)
+
+The owner put three more profiles that landed in 0.1.9 on the release list: Cult of the Lamb (#718, bryan-era24) and Super Smash Bros. Ultimate (#719,
+bryan-era24), whose release-list commits were held back when they landed, and OCTOPATH TRAVELER II (#548, zelkibuilds, its Thor results). No readiness
+row is added: the release titles need none. The cycle after 0.1.9 is 0.1.10 (owner, 2026-11-28), so the Xenoblade rows below say 0.1.10 too.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (92) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the three games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/01002E7016C46000/README.md` | 1 | Android section: on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/01006A800016E000/README.md` | 1 | Android section: on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100A3501946E000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+
+### 0.1.10 release list: Xenoblade Chronicles 2 and 3 (2026-11-27)
+
+The owner put Xenoblade Chronicles 2 and Xenoblade Chronicles 3 on the release list. Both profiles came with the upstream import; their Android runs on an
+AYN Thor landed in 0.1.9 (#645 for 2, the test record; #639 for 3, the launcher's NACP language) but they were not added to the list then. No readiness
+row is added: the release titles need none.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (89) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the two games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/0100E95004038000/README.md` | 1 | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/010074F013262000/README.md` | 1 | Android section (#639), on the release list | `PEANUTS begin`/`end` |
+
 ### 0.1.9 release list: eleven more games (2026-11-27)
 
 The owner put eleven profiles that landed for 0.1.9 on the release list: One Piece: Pirate Warriors 4 (#714), FINAL FANTASY XII THE ZODIAC AGE
@@ -3494,22 +3814,1752 @@ view (Settings › Developer) shows the testers' toasts and the in-game menu's t
 | `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 4 | the two "DM_CTL is off" notes, the cap line and the frame generation state (`DevView.panel`, `DevView.frameGen`) | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/Lsfg.java` | 2 | "Not in this build" and the mode line through `DevView.panel` | `// PEANUTS:` / `/* PEANUTS */` |
 
-## Hogwarts Legacy Hogsmeade performance: `tbuf_copy`, GPU-write filter, batched handle tables, and subregion BC alias sync (2026-11-30)
+### Round 65, the rewrite beside the split and the shaders (2026-11-28, issue #120)
 
-Eliminates multi-second freezes and locks 60 fps walking through Hogsmeade in Hogwarts Legacy (`0100F7E00C70E000`) on Android Vulkan (`vka_*`).
+The shaders step needs the split only; the pack step is the first that needs the rewritten code. On a phone with the memory for both (14 GB and more), the
+rewrite step now runs in a process of its own while the split and the shaders run, and the pack step waits for it ([INCREMENTAL-BUILD.md](docs/INCREMENTAL-BUILD.md#the-rewrite-beside-the-split-and-the-shaders)).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/ondevice/java/dev/nxnative/android/PackService.java` | 5 | the job loop: `nextStep` (past a rewrite that runs beside, never to the pack), `joinBeside` before the pack, `fail == BESIDE` goes on; `step()`: the rewrite started beside when `RewriteBesidePlan.allowed`; `stopBeside` in `work()`'s `finally`; `stopLeftover` before the loop; the fields and helpers | `// PEANUTS:` and `PEANUTS begin` / `end` |
+| `android/app/src/ondevice/java/dev/nxnative/android/RewriteBeside.java`, `RewriteBesidePlan.java` (new) | - | the process (start, wait, stop, a leftover's end) and the decision and command (pure Java) | Peanuts' own files |
+| `android/app/src/jvmtest/java/dev/nxnative/android/RewriteBesidePlanJvmTest.java`, `dm/tools/tests/test_android_rewrite_beside.py` (new) | - | the decision, the command and PackService's wiring | Peanuts' own files |
+
+### Round 64, a damaged game file is found at the import, and a split that meets one says so (2026-11-24, GitHub issue #561)
+
+Pokémon Legends: Z-A 2.0.2 on a phone stopped at "Finding the shaders" with `struct.error: unpack_from requires a buffer of at least 8725344222 bytes`
+(`shader_split.py` `fb_field`, from `trpfs_jobs`), and the card offered Retry, which failed the same way every time. The update's `data.trpfs` had its right
+size, its index near the end garbled: the update dump was damaged. The importer had never compared a plain NCA's bytes with anything (an NCZ's are rebuilt and
+hashed whole), so the damage went into the `.nup` and came out later as a raw error. Now:
+
+- The importer checks every plain NCA it writes from against the NCA's own hash layers (`dm/peanuts/import/nx_verify.c`, Peanuts' own): the fs header against
+  its SHA-256 in the NCA header, a RomFS's IVFC levels and an ExeFS's hash table from the master hash down when the NCA is opened, and the data blocks as the
+  writer reads them (`nx_sec_read_raw`; a patch's levels through the patched image, its base's bytes against the base's own levels). The CNMT's size and the
+  NCA header's size of each content NCA are checked too; a container that ends before its last file keeps `nx_nca.c`'s message of #697. A mismatch stops the
+  import before the `.nup` is complete (`<file>: the update v393216 is damaged: …`), which `dev.peanuts.build.Compressed.failure` turns into the player's words
+  beside #697's cut-off file (one sentence shape: "<file> is damaged, so <game> was not imported. …"), with the game's sheet and no Retry
+  (`BuildListener.FILE_DAMAGED`).
+- Hashing the raw NCA whole against its CNMT SHA-256, as an NCZ is, was the other way: it reads every byte a second time (at a microSD card's speed minutes
+  for Z-A's 15 GB). The hash layers cost only the hashing of bytes the writer reads anyway, spread over its worker threads.
+- A `.nup` imported before this check still reaches the split. The FlatBuffers readers there check every offset against the file (`fb_u`, `fb_array`); an index
+  that points outside its own file ends the split with `[RED] /<file>: the game file is damaged: …`, and `PrepareText.toolStopped` gives it `FIX_NONE` and the
+  cause `game_file_damaged`, which `dev.peanuts.build.Prepare` turns into `FILE_DAMAGED`: no Retry.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 11 | `FbOutside`, `fb_u`, `fb_array`, `damaged` (one `PEANUTS begin/end` block); `fb_field`, `fb_vec`, `fb_refs`, `fb_root` through them; `trpfs_jobs`' two index reads in `try` with `damaged`; `trinity_shaders`' reads checked, its call in `scan_file` in `try` | `PEANUTS` per hunk |
+| `android/app/src/main/java/dev/nxnative/android/PrepareText.java` | 2 | `CAUSE_DAMAGED` (public: `dev.peanuts.build.Prepare` reads it), `DAMAGED`; `toolStopped`'s case for the split's line | `PEANUTS`, `PEANUTS begin/end` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/PrepareTextJvmTest.java` | 1 | the damaged file's card: no Retry, its cause, the file in the player's words | inside the `PEANUTS begin/end` block |
+
+Peanuts' own files, no marker: `dm/peanuts/import/nx_verify.c` (new), `nx_internal.h`, `nx_nca.c`, `nximport.c`, `nximport_cli.c` (`check` reads a plain
+NCA through the check too), `CMakeLists.txt`, `HOOKS.md`, `tests/nsp_fixture.h` (the fixture's NCAs carry real hash layers and fs header hashes now),
+`tests/verify_test.c` (new); `android/app/src/main/java/dev/peanuts/build/Compressed.java`, `Prepare.java`; `peanuts/tests/test_damaged_game_files.py` (new),
+`test_compressed.py` (the damaged cases beside #697's cut-off ones), `test_nup_icon.py` (its build of `nup_meta_test` takes `nx_verify.c`).
+The host's copy of `nx_nca.c` never sets a check (`nx_verify.c` is not in `android/host/CMakeLists.txt`'s `NSP_C`). Upstream candidate: the split's bounds
+checks (general: any FlatBuffers index); the rest is Peanuts' importer.
+
+Follow-up (2026-11-28, before 0.1.10): a good The Legend of Zelda: Echoes of Wisdom base was refused ("hash level 5 of its RomFS does not match its
+checksum"). Its RomFS is compressed, and its IVFC levels are sized for the decompressed data (8.0 GB: level 5 has 958 blocks of 16 KiB), while they hold the
+hashes of the data as stored (5.4 GB: 350,822 blocks, whose hashes fill 686 of level 5's blocks). The other 272 blocks are zeros, and level 4 holds zeros for
+them, not their hashes; the console never reads them. `nx_verify.c` checked every block of every hash level; now only the blocks that hold hashes the next
+level uses (the data level's check was already right: the stored bytes match level 5). `tests/nsp_fixture.h` can size the IVFC levels for more than the data
+(`fx_ivfc_slack`), and `verify_test.c` imports such an LZ4 base and its update (the unfixed check refuses them with Echoes of Wisdom's message) and still
+refuses a byte flipped in its stored data or in a used level 5 block. Peanuts' own files, no marker.
+## NVN BGR5A1 on Android (2026-11-26)
+
+NVN_FORMAT_BGR5A1 (0x97) had no Vulkan format; NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS samples one such texture. Found while taking over the draft igawa6/peanuts-native#637 (codetz7).
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_tex.c` | 1 | NVN BGR5A1 (0x97) → `VK_FORMAT_A1R5G5B5_UNORM_PACK16` in `fmt_ent_of` | `PEANUTS` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1, 1 | the entry "A material's body invisible or black: NVN_FORMAT_BGR5A1 had no Vulkan format", and its line in the generated index | `PEANUTS` / generated |
+## NVN games with an OpenGL UI on Android (2026-11-26)
+
+NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS draws its UI with OpenGL through EGL into a texture NVN samples. Taken over from the draft igawa6/peanuts-native#637 (codetz7) and split by scope.
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/host/hle_bigstack.c` | 3 | the big-stack entry copies the caller's first two stack slots (a 9th and 10th integer argument: `glTexImage2D`) onto the host stack (codetz7's change), and its comments say so. Every game: any big-stack wrapper of a function with stack-passed arguments | `PEANUTS` |
+| `dm/host/hle.h` | 1 | `HLE_FORCE_BIG`'s comment: two stack slots carried over | `PEANUTS` |
+| `dm/host/tests/t_bigstack.c` | 4 | a ten-argument take-over through the switch and on the direct path; the call helpers use `PLAT_ASM_SYM` (ELF too) | `PEANUTS` |
+| `docs/reference/memory.md` | 1 | "Host calls on small guest stacks": the two stack slots | `PEANUTS` |
+| `dm/gfx/nvn/hle_nvn.c`, `dm/gfx/nvn/nvn_obj.h` | 7, 2 | GL interop entry points: `nvnTextureBuilderSetGLTextureName` / `GetGLTextureName` (the texture takes the GL texture's description, no storage; bound to its serial at `TextureInitialize`, released at `Finalize`), `nvnSyncInitializeFromFencedGLSync` (a sync fenced by a GL layer handle, `fenced` 3, waited for in `QueueWaitSync` and `SyncWait`), `nvnSyncCreateGLSync`; weak GL layer functions whose defaults refuse with a red line. Every game, inert unless called. Upstream candidate: yes | `PEANUTS begin` / `PEANUTS` |
+| `dm/gfx/vk_android/vka_gl.c` | new file | EGL and the called GL functions forwarded to the system's OpenGL ES (big host stack, host FPCR); the GL side of the interop: AHardwareBuffer-backed GL textures that take the game's texture name, EGL fences (GL to NVN), the layer's own GLsyncs waited for on the CPU (NVN to GL). Inert until a game calls `eglGetDisplay` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_glattr.h`, `dm/host/tests/t_android_glattr.c` | new files | what the GL layer changes in the game's EGL API and attribute lists, and its test | `PEANUTS` |
+| `dm/host/tests/Makefile` | 2 | `t_android_glattr` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_tex.c`, `vka.h` | 3, 3 | `img_create_gl`: the image of an NVN texture made from a GL texture is its AHardwareBuffer, imported (dedicated memory, GPU-owned, no clear or upload at its first use); `vka_img.gl_ahb`, `vka_dev.gl_ahb`, `vka_gl_ahb` | `PEANUTS` / `PEANUTS begin` |
+| `dm/gfx/vk_android/vka_dev.c` | 2 | `VK_ANDROID_external_memory_android_hardware_buffer` and `VK_EXT_queue_family_foreign` when the game imports EGL and the driver has them (one log line); room for 28 device extensions | `PEANUTS` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1, 1 | the entry "An NVN game whose UI draws with OpenGL through EGL (Android)", and its line in the generated index | `PEANUTS` / generated |
+
+Landing review fixes (same files, same markers): `fwd_of` keeps its own copy of each forwarded name (a game may build the names in a buffer it reuses) and refuses the ES functions with more than two stack-passed arguments, which the plain stub cannot carry (`fwd_wide`: `glTexSubImage3D`, `glCompressedTexSubImage3D`, `glCopyImageSubData` and their extension names, from the NDK's `gl32.h` / `gl2ext.h`), with a red line; the plain stubs set the host's FPCR around the call as the wrappers do (`vka_gl_fwd_entry`, `vka_gl_fwd_fp`: the driver can compile variants in instanced draws, dispatches and `glProgramBinary`); `eglMakeCurrent` destroys the previous configuration's 1x1 pbuffer and forgets pbuffers made before an `eglTerminate`; `eglDestroyContext` forgets the context's framebuffer attachments; `tex_desc` keeps an error the game had pending for the game's next `glGetError`; `nvn_gl_tex_release` returns at once until a GL texture was ever bound (other games never take the layer's lock in `TextureFinalize`). Known gap, written in `vka_tex.c` `img_create_gl` and the rendering entry: `VK_EXT_queue_family_foreign` is enabled but no ownership transfer from `VK_QUEUE_FAMILY_FOREIGN_EXT` is recorded.
+
+## Wrappers for the GL functions with more than two stack-passed arguments (2026-11-28)
+
+NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS asks `eglGetProcAddress` for `glTexSubImage3D` and `glCompressedTexSubImage3D` (AYN Thor log), which the plain forward refused (a null pointer: a null call if the game calls them). Android GL layer only; no change to `dm/host/hle_bigstack.c`.
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_gl.c` | 6 | `WIDESTUB` / `WIDE`: a stub on the caller's stack hands `dm_bigstack_enter`, as its first carried stack slot, the address of the caller's stack-passed arguments; the C wrapper takes x0-x7 and that address and reads the rest from the game's stack (AAPCS64 8-byte slots), on the big host stack with the host's FPCR. Wrapped: `glTexSubImage3D`, `glCompressedTexSubImage3D`, `glCopyImageSubData` and `glTexSubImage3DOES`, `glCompressedTexSubImage3DOES`, `glCopyImageSubDataEXT`, `glCopyImageSubDataOES` (`glCopyImageSubData*` maps a texture shared with NVN to the layer's own name, as `glBindTexture` does; a renderbuffer's name stays). `eglGetProcAddress` gives a wrapped name only when the system has it; the refusal table moves to `vka_glattr.h` | `PEANUTS` / `PEANUTS begin` |
+| `dm/gfx/vk_android/vka_glattr.h`, `dm/host/tests/t_android_glattr.c` | 1, 1 | `vkg_wide_wrapped` / `vkg_wide_refused` (still refused: `glCopyImageSubDataNV`, `glTexSubImage3DNV`, `glCompressedTexSubImage3DNV`, `glExtGetTexSubImageQCOM`, `glClearTexSubImageEXT`, `glGetPerfCounterInfoINTEL`), and checks of both lists | `PEANUTS begin` |
+| `docs/reference/rendering.md` | 1 | the entry "An NVN game whose UI draws with OpenGL through EGL (Android)": the plain-forward limit and the wrapped names | `PEANUTS` |
+
+### Round 66, the spin wait search and the x18 scan decode each word once (2026-11-28)
+
+With one worker (the phone's rewrite) a large `main` spent most of its rewrite in the spin wait search and the x18 scan: Super Mario Bros. Wonder's `main`
+57 s on a PC, of which spin 28 s and x18 13.5 s, and 5 to 6 minutes on a phone. The spin search kept its decoded words for one head only, so each of about
+200,000 heads decoded its neighbours' words again (1.77 million detailed capstone decodes), and the x18 scan decoded every word to find the few that name x18.
+Now:
+
+- What the spin search reads of a word is decoded once per process into two arrays of 16-bit indices (`spin_word`, `spin_rw_at`; two bytes a text word
+  each, no capstone objects kept), most words without details (`spin_word_lite`), the rest with them. `spin_lock` and `spin_rmw` decode their later words only
+  where the bits allow their sequence, `spin_quick` runs once per head from a 13-bit class table (`SPIN_QK`), `prune` walks the edges backward, and a spin
+  job is a run of neighbouring heads.
+- The x18 scan decodes only the words with a register field of 17 or 18 (`X18_F`); the instruction scan (`SCAN_TOPS`) and `acquire_lock_sites` (`LDXR_B`)
+  look only at the words whose bytes can match. `PHASES` has the shares measured again.
+- The output is byte-identical (Wonder's `main` and `sdk`, Animal Crossing's and Mario Kart 8 Deluxe's `main`, one, four and eight workers, SHA-256 of
+  every file but `build_src.sha256`). One worker: Wonder `main` 55 to 29 s, Animal Crossing `main` 94 to 52 s; four: 23 to 14 s and 37 to 22 s. Peak
+  memory the same. docs/reference/rewriter.md "One decode per word in the spin wait search and the x18 scan".
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/patch_nso.py` | 15 | `PHASES`; `LDXR_B`, `acquire_lock_sites`; `X18_F`, `x18_words` (one `PEANUTS begin/end` block); `SCAN_TOPS`, `x18_sorted`, `scan_piece`; `spin_rn`, `spin_rw`; `spin_word` and its helpers (one `PEANUTS begin/end` block); `spin_lock`; `spin_quick_class`, `SPIN_QK`, `spin_quick`; `spin_region` (the quick check once, `spin_dec` kept for the next heads, the instructions of a region's single words); `spin_region1` (`spin_word`'s values, `prune`, `spin_rw_at`); `spin_heads_with_region`, `find_spin_regions` (runs of heads) | `PEANUTS(upstream-candidate)` per hunk |
+| `dm/tools/tests/test_spin_waits.py`, `test_acquire_lock.py` | 5 | the new helpers and tables compiled with the search; `WordValues`: `spin_word_lite`'s values are the detailed decode's | `PEANUTS(upstream-candidate)` |
+| `dm/tools/rewriter_equiv/patch_nso.py.d98ba837b4c1` (new) | file | the rewriter before this round (d98ba837), byte for byte: packs made with it count as up to date | allow-listed in `peanuts/upstream-unmarked.txt` |
+
+The generated index `docs/agents/symptoms.md` (`dm/tools/docs_symptoms.py`) has the new entry. Peanuts' own files, no marker: `peanuts/tests/test_rewrite_forks.py` (`patch_nso.py.e13378e630c8` is now `patch_nso.py.d98ba837b4c1` without `in_forks`;
+both stay until a rewriter change whose output differs), `peanuts/upstream-unmarked.txt`. Upstream candidate: yes, the whole `patch_nso.py` change.
+### Round 67, the shaders step's SPIR-V post-passes in C, the same libraries (2026-11-28)
+
+`vk_android_build.py` `finish` ran `vk_android_spv.py`'s ~50 passes in Python on every translated module: parsing it into lists, about nine re-indexes a
+shader, `promote_locals`, `value_uses`, `retype_outputs` and the words packed back through a generator. On a PC that was most of the shaders step that holds
+the GIL; on the phone, the step's Python half. `libdmsh_spvn` (`dm/gfx/tools/vk_android_spv_native/spvn.c`, Peanuts' own) is that module and those passes
+transliterated to C, loaded by `vk_android_spvn.py` through `ctypes`: each module is parsed once, every common pass runs in C, and its words come back once a
+stored variant. What it does not have (HMMA lowering, the GlobalToStorage raw helpers' rewrites, the viewport mask, a dynamic sample offset, per-primitive
+inputs, any shape the Python raises on) raises `Fallback`, and `finish` makes that shader with the Python. `DMSH_VK_SPVN=0` turns it off; without a library (no
+C compiler on a PC, an older stage) the Python runs. Both write the same bytes: full builds of Yoshi's Crafted World (23,497 shaders), Hyrule Warriors: Age of Calamity (40,729) and Trails in the Sky 1st
+Chapter (6,602 of 6,605, the package lacks 3) give `dmsh_vk.lib`, `index.json` and `_vk_build.json` byte for byte as before (and with `DMSH_VK_SPVN=0`), so the
+version stays `c1eff1d2d8c1` (`vk_android_same.tsv` row `8d875f5b323f`). Crafted World on Linux: 5 min 01 s → 1 min 29 s at `J=8`, 10 min 46 s → 6 min 53 s at
+`J=1`; the numbers and what stays in Python: `android/SHADERS.md`, Native post-passes. The phone's library builds with the NDK but has not run on a phone yet.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/vk_android_build.py` | 19 | `import vk_android_spvn`; `VK_FILES` += the library's two sources (they make modules, so they are in the tools digest); `finish` → `finish_with(S, …)` with the library's module first, the Python on `Fallback`; `S.` for the passes in `finish_with`, `ps_variants`, `facts_of`, `drv_reads`; `m_atomic`, `m_writes`, `tess_modes_set` for the library's module; the header text names the files; the summary's `post-passes:` line | `# PEANUTS` per hunk, `PEANUTS begin`/`end` around `finish` |
+| `dm/gfx/tools/vk_android_spv.py` | 1 | `has_spec_id` (the mesh module's GL depth check, out of `finish`) | `# PEANUTS:` |
+| `dm/gfx/tools/vk_android_same.tsv` | 1 | `8d875f5b323f` → `c1eff1d2d8c1` after the full builds below | (a TSV row: the evidence column) |
+| `dm/gfx/nvn/dmsh_chain_vk.h` | 1 | regenerated: the comment names the new files; `DMSH_VK_CHAIN` stays `c1eff1d2d8c1`, `DMSH_VK_ABI` stays `288a138fa7d1` | generated |
+| `android/app/build.gradle` | 4 | the stage's `lib/libdmsh_spvn.so` into the APK's jniLibs (`need`, `nxPackJni`), `nxPackSpvnCheck` (the library carries this tree's `spvn.c` SHA-256), `spvn.c` into `tools.zip` (the phone computes the digest) | `// PEANUTS` per hunk |
+| `android/ondevice/build.sh` | 2 | `zbic` builds `libdmsh_spvn.so` with the NDK, as `libcra.so` | `# PEANUTS begin`/`end`, `# PEANUTS:` |
+| `android/SHADERS.md` | 2 | Native post-passes (2026-11-28); Versions names the files | `<!-- PEANUTS -->` |
+
+Peanuts' own files, no marker: `dm/gfx/tools/vk_android_spv_native/spvn.c`, `build.sh`, `dm/gfx/tools/vk_android_spvn.py` (new), `dm/tools/tests/test_vk_android_spvn.py`
+(new: every step of `finish` on 12 real modules of three games and a synthetic one, native against Python, byte for byte; the fallbacks; `DMSH_VK_SPVN=0`; a library
+of other sources refused), `peanuts/tests/fixtures/spvn/*.spv` (76 KB). Upstream candidate: yes (the same libraries, any machine), with the library's build in
+upstream's stage script.
+### Round 68, the spin wait search in C, the same output (2026-11-28, issue #120)
+
+After Round 66 the spin wait search was still the largest phase of a large `main`'s rewrite with one worker, which is how the phone rewrites (and on an AYN
+Thor the rewrite is the build's critical path): Super Mario Bros. Wonder's `main` 18 of 29 s, in capstone's Python wrapper and the Python search over about
+200,000 heads. `libdmsh_rwspin` (`dm/tools/rwspin_native/rwspin.c`, Peanuts' own) answers for each head whether `spin_region` finds a region: `spin_quick`,
+`spin_region` and `spin_region1` transliterated, the words decoded from their bits for the classes that give capstone's values, `spin_rmw` and `spin_lock`
+decided where their words have checked encodings, anything else asked from `patch_nso.py` through a `ctypes` callback. The regions of the heads that have one
+are built by `spin_region` in Python as before. `DM_REWRITE_NATIVE=0` turns it off; without a library (no C compiler on a PC, an older stage) the Python
+search runs. `patch_nso.py` names `rwspin.c`'s SHA-256 (`RWSPIN_SHA`) and refuses a library of other sources, so a change to `rwspin.c` changes the rewrite
+key through `patch_nso.py` (no new `REWRITER` file, which the launcher's `RewriteKey` would also need).
+
+- The output is byte-identical: Wonder's `main` and `sdk`, Animal Crossing's and Mario Kart 8 Deluxe's `main`, with the library and with
+  `DM_REWRITE_NATIVE=0`, one, four and eight workers and through `in_forks`. The decoder matches capstone on every text word of those modules it decodes
+  (96-97 %) and on 12 million random words; `spin_rmw` / `spin_lock` at every address the C decides and on 6 million generated lock-sequence words.
+- One worker: Wonder `main` 27 to 12 s, Animal Crossing `main` 55 to 22 s, Mario Kart 8 Deluxe `main` 6.6 to 2.6 s (four: 11 to 7, 20 to 13, 3.1 to 1.9 s);
+  the spin phase of Wonder's `main` 18 s to 0.7 s. Peak memory the same. `PHASES` measured again. docs/reference/rewriter.md "The spin wait search in C".
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/patch_nso.py` | 5 | `PHASES`; `RWSPIN_SHA`, `spin_native_lib`, `spin_native_ask`, `spin_native` and helpers (one `PEANUTS begin/end` block); `spin_heads_with_region` (the library first); `find_spin_regions` (the state made before the workers fork, freed after) | `PEANUTS(upstream-candidate)` per hunk |
+| `android/app/build.gradle` | 4 | the stage's `lib/libdmsh_rwspin.so` into the APK's jniLibs (`need`, `nxPackJni`), `nxPackRwspinCheck` (the library carries this tree's `rwspin.c` SHA-256), `rwspin.c` into `tools.zip` | `// PEANUTS` per hunk |
+| `android/ondevice/build.sh` | 2 | `zbic` builds `libdmsh_rwspin.so` with the NDK, as `libdmsh_spvn.so` | `# PEANUTS begin`/`end`, `# PEANUTS:` |
+| `docs/reference/rewriter.md`, `docs/reference/packing.md` | 2 | "The spin wait search in C"; the new `PHASES` shares | `<!-- PEANUTS(upstream-candidate) -->`, in the entry Round 66 changed |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 4 | `DM_REWRITE_NATIVE`, `DM_REWRITE_NATIVE_CACHE` | `[PEANUTS]` |
+| `dm/tools/rewriter_equiv/patch_nso.py.5b7e6a2af704` (new) | file | the rewriter before this round (5b7e6a2a), byte for byte: packs made with it count as up to date | allow-listed in `peanuts/upstream-unmarked.txt` |
+
+The generated index `docs/agents/symptoms.md` has the new entry. Peanuts' own files, no marker: `dm/tools/rwspin_native/rwspin.c`, `build.sh` (new),
+`dm/tools/tests/test_rwspin.py` (new: the decoder against capstone on generated words, `spin_rmw` / `spin_lock` on generated lock sequences, the same heads
+with a region on generated loops, `RWSPIN_SHA`), `peanuts/tests/test_rewrite_forks.py` (the third equivalent), `peanuts/upstream-unmarked.txt`. Upstream
+candidate: yes, with the library's build in upstream's stage script.
+
+### Round 69, the phone's split decodes Oodle with ooz and no longer waits for the rewrite (2026-11-28, issue #120)
+
+Since Round 65 the rewrite runs beside the split, and the split waits for it where the game's own Oodle decoder needs the rewritten modules: FINAL FANTASY
+RESONANCE on an AYN Thor waited 264 s of its 291 s. The APK now carries the PC builder's ooz worker as a library, `libunoodle.so` (dm/third_party/ooz, `build.sh
+<output>.so`), which the split loads in a worker process of `DM_UE_HOST`'s command (`nxpack_worker` under the linker: no file of the app's storage is executed)
+and asks over the same pipe protocol, for Trinity packs, GFPAK entries and Unreal archives alike. Its output is written only when the split's tables are the
+profile's; otherwise, or when the split stops while ooz was in use, the split runs again with the game's own decoder (which waits for the rewrite as before)
+and remembers that for the title (`PN_REUSE_DIR/ooz.refused`). New `dm/gfx/tools/ooz_split.py` holds the choice, the markers and the memory. The PC builder,
+which has no game decoder to fall back to, writes the split as before and `pack_android.py ooz_split_checked` still decides. dm/third_party/ooz/README.md "On
+the phone"; peanuts/docs/INCREMENTAL-BUILD.md.
+
+- Checked on x86-64 Linux, OCTOPATH TRAVELER 0 1.0.5 from its `.nsp` files: the recorded job's 10,596 Mermaid streams decode byte for byte to the game
+  decoder's output with the program and with the library; the targeted split with either has the profile's tables (their rows byte for byte) and the same
+  package. A stand-in ooz that changes one byte in every 50th stream: the split falls back to a stand-in game decoder and its tables are the profile's again;
+  the next split goes to the game decoder at once. The arm64 library is built (NDK 28.2) but not yet run on a phone.
+- `build.sh` gains `-fno-strict-overflow` (the same line as PR #889: Leviathan on clang) and the library form; both forms carry `unoodle_source=<SHA-256 of
+  the sources>`, which `nxPackUnoodleCheck` checks.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 7 | `oodle_ask` takes `ooz_split.argv()` (and marks its use), `oodle_red` names the worker, `scan_digest` keys `DM_SPLIT_DECODER`; `main` split into `main` (the ooz split, `ooz_check`, the rerun), `oodle_close`, `save` and `split_once` (the former body); the targeted scan raises `OozDiffers` instead of a full scan with ooz | `PEANUTS begin/end`, `# PEANUTS` per hunk |
+| `android/app/src/ondevice/java/dev/nxnative/android/PackService.java` | 1 | `DM_OODLE_OOZ_LIB=libunoodle.so` when the APK has it | `// PEANUTS begin`/`end` |
+| `android/app/build.gradle` | 4 | `lib/libunoodle.so` into jniLibs (`need`, `nxPackJni`), `nxPackUnoodleCheck` | `// PEANUTS` per hunk |
+| `android/ondevice/build.sh` | 2 | `zbic` builds `libunoodle.so` with the NDK's clang++ | `# PEANUTS begin`/`end`, `# PEANUTS:` |
+| `android/NOTICE.md` | 1 | the library's licence | `<!-- PEANUTS -->` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 8 | `DM_OODLE_OOZ_LIB`, `DM_OODLE_OOZ_USED`, `DM_SPLIT_DECODER`, `DM_SPLIT_DECODER_OFF` | `[PEANUTS]` |
+
+Peanuts' own files, no marker: `dm/gfx/tools/ooz_split.py` (new), `dm/gfx/tools/ue_ondevice.py` (`OozWorker` takes the command; the decoded archives' stamp
+names ooz), `dm/third_party/ooz/` (`build.sh`, `unoodle.cpp`, `README.md`), `dm/third_party/README.md`, `dm/tools/tests/test_ooz_split.py` (new: the worker's
+command, no wait on the ooz path, the markers, the fallback and its memory, the PC path, the phone's wiring), `peanuts/tests/test_unoodle.py` (the library form
+through the same tests, the source digest), `peanuts/docs/INCREMENTAL-BUILD.md`. Upstream candidate: no (upstream has no ooz).
+
+### Round 71, a game is built from its page, and a Builds page follows every build (2026-11-28)
+
+The game's sheet, a dialog of up to ten rows, is gone. A game without a build opens its page at a new area, Build: the base, the update and the DLC as
+cards (with whether this app version knows the update), the destination, the space needed against the space free there, the companion and the time this
+device took for builds like it, and one yellow button where Play sits (Build, or Add to queue with its place). Build anyway, Import again and Import pack are
+quiet ways, each with its reason. A built game's page has the same area with Rebuild and an update found beside its .nup. The Builds page shows in Home's place:
+Now (the build that runs, its steps with their times, why the queue waits, Pause, Stop; the queue with Build next, Move up, Move down, Remove) and History
+(the builds that ended, why one stopped and what helps). Home's Building tab keeps the covers and a short build card that opens it; so do the bottom screen's
+A and the build notifications.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 3 | `build()`: the Builds page in Home's place while it is open; `fromIntent`: a build notification's extra opens it; `gameTab`: Peanuts' Build again row goes (the Build area is the place) | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/PrepareText.java` | 1 | `addonNotImported`: "Import again on the game page" where it said the game's sheet | inside its `// PEANUTS begin`/`end` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/PrepareTextJvmTest.java` | 1 | the same words | inside its `// PEANUTS begin`/`end` |
+
+Peanuts' own files: `dev.peanuts.ui` (`GameSheet` drawn into the page's Build area, `BuildsPage` and `BuildSteps` new, `GamePage` and `GameAreas` with the
+area, `Library`, `BottomPanel`, `BottomScreen`, `SettingsPage`, `CtlPort`, `GameHelp`, `Upstream`), `dev.peanuts.build` (`BuildHistory` and `BuildTime` new,
+`BuildPipeline` keeps the history and times the steps, `BuildQueue` reorders, `BuildService` opens the Builds page from its notifications, `ModBuildPipeline`,
+`Prepare` one line, `BuildRequest`), `dev.peanuts.ctl.Ctl` (the page in the status file, `nav to=builds`, `nav to=game` for a game without a build), `peanuts/docs/CONTROL.md`, the issue forms (Rebuild where they said Build again), `dev.nxnative.android.GamePagePort` (the page of a
+game without a build, Home and Settings for the Builds page), the JVM tests `BuildHistoryJvmTest` (new) and `BuildQueueJvmTest`, `peanuts/tests/test_builds_page.py`
+(new). Upstream candidate: no.
+
+## Themes (2026-11-28)
+
+Settings › App › Look › Theme: Classic (the app's look, unchanged and the default), Black, Aurora, Contours, Horizon and Paper change the background and
+the colours of every screen outside a game, on both screens. The colours change underneath upstream's code: Banana's 15 `bn_*` colours are theme colour
+lists in the Peanuts overlay, so `Ui`, `PUi` and `MainActivity` read them as before (the PUi drift check is unaffected). The backgrounds come in through
+`BananaBackgroundView`, so all nine places that show the peanut field show the theme's.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` | 3 | `onDraw`'s first line `Backdrop.draw`, `running()`'s `&& Backdrop.moves(this)`, `popAt`'s first line `Backdrop.taps` (since Winter `taps(this, x, y)`, the tap's place for its snow) | `// PEANUTS` at each line's end |
+| `android/app/src/main/AndroidManifest.xml` | 2 | the `ThemePage` activity line; one block of three `ThemeStart` providers (launcher, `:game`, `:readiness`) | `<!-- PEANUTS ... -->` |
+| `android/app/src/main/java/dev/nxnative/android/PadFocus.java` | 1 | `watch()` adds its focus watcher through `dev.peanuts.ui.FocusFrame.watch`, which takes off the one an earlier activity left on the same window. Choosing a theme makes Home again (`Activity.recreate`) and Android keeps the window, so the decor held two watchers; each put back the foreground it found, the second found the first one's frame, and every view the focus passed kept a white frame (found on the Thor). Android's dark mode switch makes Home again too, likely the same way (not checked) | trailing `// PEANUTS: ...` |
+
+## Themes, part 2, and a game's own pictures (2026-11-29)
+
+Game art, Custom, Monochrome, Liquid frost and Iridescent beside the themes above, and Game options › Pictures (`dev.peanuts.ui.GamePictures`): a cover
+the player chooses takes the place of `files/icons/<title ID>.png`, which every place that shows a cover reads. One place also reads the game's own
+icon from its files and puts it over that file's picture when it arrives later; it keeps the player's.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/InGamePanel.java` | 1 | the game menu's cover from `GameMeta` only when the player chose none (`GamePictures.ownCover`) | trailing `// PEANUTS: ...` |
+| `android/app/src/main/java/dev/nxnative/android/BananaBackgroundView.java` | 1 | `popAt`'s `Backdrop.taps(this)` becomes `Backdrop.taps(this, x, y)`: in Winter a tap shakes a puff of snow loose where it was | trailing `// PEANUTS: ...` |
+
+Winter, a limited theme: not on the Theme page until a file handed out on Discord unlocks it (Theme › Import, `dev.peanuts.ui.ThemeUnlock`, made by
+`peanuts/scripts/theme_unlock.py`; the app holds only the code's SHA-256). Its background, start ring, progress bar and mark are its own (`Winter`).
+
+### Round 70, the Frontend folder: built games show up in frontends such as Cocoon (2026-11-24, GitHub issue #475)
+
+Settings › Library › Add folder › Frontend: a folder the player picks, where the app keeps one small entry per game that is ready to play,
+`<game name> [<title ID>].nutshell` (`dev.peanuts.launch.FrontendFolder`, the names and texts in `FrontendEntry`). A frontend lists the entries as games on its next
+rescan and starts one through the launch alias with the extra `game` (its path) or its URI. The app writes an entry once a build has made the game ready to
+play, removes it when the game leaves Home and renames it when the game's name changes; it only ever changes the files whose text carries its own marker.
+Starting an entry is the title ID's launch, so it behaves as a home screen shortcut: a ready game starts at once, anything else opens Home with the game.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/FrontendLaunch.java` | 1 | `onCreate`: when the intent carries no `title_id`, `FrontendFolder.titleIdOf(this, i)` gives the title ID of an entry (null for anything else) | trailing `// PEANUTS: ...` |
+
+The rest is Peanuts' own: the folder is a kind of Library › Folders' folder list, `FolderKinds.FRONTEND` (request 74, one folder, its line, sheet and Turn off;
+`LibrarySettings.result` asks `FolderKinds.ofRequest` before its own range, and `FolderKind.Hooks.accessNeed` gives the All files access line), its place in
+`SettingsSections` and its explanation in `SettingsHelp`, `PeanutsPrefs.frontendDir`, and the calls that bring the folder up to date in `Library` (Home drawn,
+a scan) and `BuildService` (a build done). Home's list is upstream's `Game` list, read by reflection; the folder follows every save of it through its
+preferences (`games`).
+
+Tests: `peanuts/tests/test_frontend_folder.py` (`FrontendEntryJvmTest`, the hook's place, the upstream names it reads, the places that run it).
+Upstream candidate: no (it serves Peanuts' own library and Settings).
+
+## Qualcomm driver before 512.800: auto-disable DM_VK_PUSH_DESC (2026-11-27)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c` | 1 | Gate `L->push` on `VKA_ENV("DM_VK_PUSH_DESC", !V.qcom_old)` for draw/compute pipeline layouts | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/vk_android/vka_auto.h` | 1 | Add `DM_VK_PUSH_DESC=0` auto rule when `qcom_old` is set | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/t_android_auto.c` | 3 | Check `DM_VK_PUSH_DESC` is `0` for `qcom_old` and unset for Turnip and Qualcomm 512.800+ | `PEANUTS(upstream-candidate)` |
+
+Qualcomm driver 512.762.41 (Adreno 750, OnePlus 13R) mis-handles `vkCmdPushDescriptorSetKHR` UBO updates inside an open render pass when `DM_VK_UB_DEFER=1` swaps UBO bindings to `vka_scratch` shadows, causing disappearing terrain/geometry and flickering in *Untitled Goose Game* (`010082400BCC6000`) and overworld whiteout in *Sea of Stars* (`01008C0016544000`, #888). Disabling `DM_VK_UB_DEFER` fixes it at ~3x render-pass cost (67-114 passes/frame), whereas disabling `L->push` via `DM_VK_PUSH_DESC=0` fixes rendering completely while keeping `DM_VK_UB_DEFER=1` (~18-24 passes/frame, locked 60 fps) and leaving internal B2T mirroring push descriptors active.
+
+Upstream candidate: yes, a general fix with no Peanuts dependency.
+
+### #907 as a profile key: push_desc_qcom_old (2026-11-28)
+
+The section above turned push descriptors off for draw and compute layouts on every Qualcomm driver before 512.800. A Thor A/B on the stock `512.676` driver
+(Adreno 740) then measured the cost for a game that does not need it: Breath of the Wild drew the same picture with about 45 % more replay CPU (24.4 against
+16.7 ms a frame). The owner chose a profile key: `push_desc_qcom_old off` (`DM_GAME_PUSH_DESC_QCOM_OLD_OFF`) in the two games the change fixes. The rule above
+and its `t_android_auto.c` checks are replaced by the rows below; a profile without the key gets the layouts it got before #907 on every driver.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c` | 1 | `layout_slow`: `DM_VK_PUSH_DESC` defaults to 0 only when `DM_GAME_PUSH_DESC_QCOM_OLD_OFF && V.qcom_old`, else 1; the env line still wins | `PEANUTS` |
+| `dm/gfx/vk_android/vka_auto.h` | 2 | `prof_push_desc_off` input; the `DM_VK_PUSH_DESC=0` rule needs it as well as `qcom_old` (the unconditional rule removed) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_dev.c` | 1 | `auto_log`: `.prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF` | `PEANUTS` |
+| `dm/host/tests/t_android_auto.c` | 6 | the unconditional checks back to dev's; the key on Turnip, Qualcomm 512.800+ and another driver adds no rule (counts unchanged), old Qualcomm only with the key, its line | `PEANUTS` |
+| `dm/games/game.py` | 2 | `push_desc_qcom_old` checked (`on` / `off`, default `on`), `#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF` | `PEANUTS` |
+| `dm/games/README.md` | 1 | the key's row | `<!-- PEANUTS -->` |
+| `dm/tools/docs_patches.py` | 1 | the key's binding entry (`game` → `host`) | `PEANUTS` |
+| `docs/reference/rendering.md` | 1 | the #907 entry: Fix per profile, "Why not for every game" (the measured CPU cost) | inside the `PEANUTS(upstream-candidate)` block |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | `DM_VK_PUSH_DESC`: default per profile | `[PEANUTS]` / Peanuts' row |
+| `android/README.md` | 1 | the per-driver defaults list: `DM_VK_PUSH_DESC=0` for profiles with the key | `<!-- PEANUTS: #907 -->` |
+| `dm/games/010082400BCC6000/*` | 3 | `push_desc_qcom_old off`; README and readiness.tsv: the profile turns push descriptors off on Qualcomm `< 512.800` (no longer "use Turnip until #907 lands") | Peanuts' own profile |
+| `dm/games/01008C0016544000/*` | 3 | `push_desc_qcom_old off` (`# PEANUTS:` comment); README: the table row and a Testing line (#907's report, not yet checked on a device by us); the `recommend` row stays | `PEANUTS` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Peanuts' own files: `dm/peanuts/profile/` (`PUSH_DESC_QCOM_OLD_OFF` scalar, `push_desc_qcom_old_off` u32 after `place_join_mb`: the runtime profile schema
+changes, so every title's profile.bin is regenerated with the APK; the struct size stays 12216 bytes, the new field takes alignment padding before
+`render_cfg`), `peanuts/tests/test_push_desc_qcom_old.py` (the values, every real profile's macro, the generic profile field, the `layout_slow` line cut from
+vka_pso.c against the pre-#907 expression over every driver state with the key unset, and the `vka_auto.h` rule agreeing with it). No rewrite key or shader
+input changes: `vka_pso.c` layouts do not feed `DMSH_VK_CHAIN`. Upstream candidate: the switch and the key, if upstream wants a per-game choice.
+
+## Draws that write no colour on Qualcomm's Vulkan driver (2026-11-27)
+
+Qualcomm's own driver gives a draw that writes no colour channel wrong pixel shader inputs; NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS draws its effects in 32x32 cells there. Found while taking over the draft igawa6/peanuts-native#637 (codetz7).
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c`, `vka_auto.h` | 3, 1 | `DM_VK_DEPTH_ONLY_BLEND` (`pstate_fill`): on Qualcomm's own driver before 512.800 (`V.qcom_old`) a pipeline that writes no colour channel writes its fixed-point targets that its pixel shader writes through blend ZERO, ONE, because the driver gives such a draw wrong pixel shader inputs (format features queried only for such a pipeline; only unsigned normalized and sRGB targets whose output is of the float class); `gpl_link` keys the fragment output library on the edited blend state (`P->cb`), not `k->att`; its `[auto]` rule | `PEANUTS` |
+| `dm/gfx/vk_android/vka_zonly.h`, `dm/host/tests/t_android_zonly.c` | new files | which colour targets that rule writes, and its test | `PEANUTS` |
+| `dm/host/tests/Makefile`, `dm/host/tests/t_android_auto.c` | 1, 6 | `t_android_zonly`; the `DM_VK_DEPTH_ONLY_BLEND` rule in the automatic defaults' test (on with Qualcomm before 512.800, off with 512.800 or later and Turnip; old Qualcomm counts 5 rules without `push_desc_qcom_old off` and 6 with it) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_DEPTH_ONLY_BLEND` in `g_restart` (read at pipeline creation) | `PEANUTS` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | the `DM_VK_DEPTH_ONLY_BLEND` rows | rows |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1, 1 | the entry "Effects in 32x32 cells on Qualcomm's driver: a draw that writes no colour gets wrong pixel shader inputs", and its line in the generated index | `PEANUTS` / generated |
+
+Taken from #850 without #845 (`DM_VK_DYN_PASS`, not landed: `ds_forget` and `DM_VK_DYN_FILTER=0` on Qualcomm before 512.800 cover it). The rule is on only before 512.800 (only 512.676 was measured). The prewarm list's keys (`vka_gkey`, `vka_pwlist.h`) are unchanged, so existing lists and seeds still match. Held for a Thor A/B before landing.
+
+## NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS, EU and US profiles for 1.70 (2026-11-28, #853)
+
+Two profiles of the game that the OpenGL UI and no-colour draw sections above were made for: the EU release (`01005A20190A6000`, tapionallanaire's #853) and the US release (`0100D2D0190A4000`). The US 1.70 `main` has the EU 1.70's build ID, so the US folder is the EU profile with its own title ID, as for the other releases with a profile of their own (13 Sentinels, Unicorn Overlord, NieR:Automata): `game.tsv` and the generated tables copied, no table shared by reference. Neither profile is on the release list.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01005A20190A6000/game.tsv`, `README.md` | new | the EU profile and its note (Odin 2, Turnip and Qualcomm's driver) | `PEANUTS` in the first lines |
+| `dm/games/0100D2D0190A4000/game.tsv`, `README.md` | new | the US profile and its note (AYN Thor, Turnip) | `PEANUTS` in the first lines |
+| `dm/games/01005A20190A6000/shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `shader_files.tsv`, and the same four in `dm/games/0100D2D0190A4000/` | new | the generated tables (the US ones copies of the EU ones) | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 2 | the two table rows | `<!-- PEANUTS: ... -->` in the row's last cell |
+| `docs/reference/rendering.md` | 3 | the Found on lines of the BGR5A1, no-colour draw and OpenGL UI entries link the EU profile | `<!-- PEANUTS -->` at the line's end |
+
+### The shader split reads NVN shaders inside PH3 archives (2026-11-28)
+
+The shader reader is not a shader-cache input (`dmsh_chain.py` `FILES`, `vk_android_build.py` `VK_FILES`), so no library version moves. It runs only on a file that starts with `PH3ARCV\0`, which no profile on `dev` reads.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 2 | `p3a_shaders` and its branch in `scan_file_in`: a PH3 archive (version 1200) is read by its member index, and only the members named `*.nvn` are decoded (stored, LZ4, zstd, or zstd with the archive's dictionary) and scanned for GLSLC outputs; the other members are not read. Every size and offset is checked against the file before it is read, and a named shader that fails is an unreadable file. Trails beyond the Horizon 1.0.6 went from 18 shaders (those in `main`) to 10,320. Test: `test_split_p3a.py`. Upstream candidate: yes | `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_split_p3a.py` | new | an LZ4 member with one GLSLC output is found under its member name; a truncated member makes the file unreadable | `PEANUTS` |
+
+## `fpslocker` row kind `vsync_index_u32` (2026-11-28)
+
+Kirby Star Allies paces itself by an index of whole vsyncs (`[main+0x54c5b0]+0`, a table at `main+0x3b5ac8` of 1 to 6 vsyncs a frame). Its FPSLocker Warehouse config
+for build `D55608916FA56C18` writes 60 / fps - 1 there, which no existing row kind expresses. The new kind `vsync_index_u32` writes that index for the whole divisors
+of 60 the host's caps reach (60, 30, 20, 15; no factors, parameters 0). The launcher's own check of the row kinds in `android/app/build.gradle` takes it too: without
+it no APK with a profile that uses the kind builds (`fpsLockerOf` throws). `fps_modes` is unchanged: the profile offers 20, 30 and 60. The profile that uses the kind
+comes in a pull request of its own.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/fpslocker_rows.h` | 4 | row kind `vsync_index_u32` (60 / fps - 1, whole vsync divisors only, no factors) | `PEANUTS` |
+| `android/app/build.gradle` | 1 | `fpsLockerOf` accepts the kind | `PEANUTS` |
+| `dm/games/README.md` | 1 | the kind in the `fpslocker` key's text | `PEANUTS` |
+| `dm/tools/tests/test_fpslocker_rows.py` | 1 | the kind's values and refused parameters | `PEANUTS` |
+
+## Recommend `pso_async` (Background pipelines) per game or driver (2026-11-28)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/recommend.py` | 1 | Accept `pso_async` (`on` / `off`) in `recommend` rows | `PEANUTS(upstream-candidate)` |
+| `android/app/build.gradle` | 1 | Accept `pso_async` (`on` / `off`) in `recommendOf` | `PEANUTS(upstream-candidate)` |
+| `android/app/src/main/java/dev/nxnative/android/Recommend.java` | 3 | Add `PSO_ASYNC` setting, `vk_pso_async` pref key, and `"Background pipelines"` label | `PEANUTS(upstream-candidate)` |
+| `android/app/src/main/java/dev/nxnative/android/Prefs.java` | 2 | Include `PSO_ASYNC` in `recStates` and default `psoAsync()` to the recommendation | `PEANUTS(upstream-candidate)` |
+| `android/app/src/main/java/dev/nxnative/android/GameSettings.java` | 1 | Track Background pipelines row in `recRows` and refresh recommendation tags on toggle | `PEANUTS(upstream-candidate)` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/RecommendJvmTest.java` | 1 | Test `pso_async` parsing, label, and `prefKeys` | `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_android_recommend.py` | 4 | Verify `PSO_ASYNC` wiring across `Prefs`, `GameSettings`, `recommend.py`, and refusals | `PEANUTS(upstream-candidate)` |
+| `dm/games/README.md` | 1 | Document `pso_async` in Recommended settings table | `PEANUTS(upstream-candidate)` |
+| `android/README.md` | 1 | List Background pipelines among recommended settings | `PEANUTS(upstream-candidate)` |
+
+Allows game profiles (such as UE4 titles affected by skipped-draw exposure washout on cold start or Qualcomm drivers before `512.800` where `DM_VK_PREWARM=0` is forced) to recommend `pso_async=off` (`DM_VK_PSO_ASYNC=0`) per game or per driver while still letting players override it in Game settings.
+
+Upstream candidate: yes, general launcher `recommend` support with no Peanuts dependency.
+
+## Stage-scoped barriers and switch-only mode for DM_VK_LRZ_TOUCH (2026-11-29)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka.h` | 1 | Add `mode` parameter to `vka_lrz_touch` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_tex.c` | 1 | Replace full `vka_barrier()` calls in `lrz_copy` with stage-scoped `vka_barrier_stages()`, and add switch-only mode `1` vs every-load mode `2` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_draw.c` | 1 | Pass `DM_VK_LRZ_TOUCH` mode (default `0`) to `vka_lrz_touch` | `PEANUTS` |
+| `docs/env_switches.tsv` | 1 | Document `0` / `1` / `2` modes and stage-scoped barriers for `DM_VK_LRZ_TOUCH` | `[PEANUTS]` |
+| `docs/advanced_settings.tsv` | 1 | Move `DM_VK_LRZ_TOUCH` row from `Input` to `Graphics` | allow-listed |
+| `docs/reference/rendering.md` | 1 | Stale LRZ bins across depth-buffer switches entry | `PEANUTS` |
+| `docs/agents/symptoms.md` | 1 | Generated symptom bullet | allow-listed |
+
+Keeps `DM_VK_LRZ_TOUCH` default `0` globally while reducing per-frame barrier overhead (`+10` vs `+302` barriers/frame) for games that opt in.
+### Primitive restart only on strip and fan topologies (2026-11-29)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_draw.c` | 1 | Gate `vkCmdSetPrimitiveRestartEnable` on strip/fan topologies (`LINE_STRIP`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, and `_WITH_ADJACENCY`) | `PEANUTS` |
+| `docs/reference/rendering.md` | 1 | Primitive restart on non-strip/non-fan topologies entry | `PEANUTS` |
+| `docs/agents/symptoms.md` | 1 | Generated symptom bullet | allow-listed |
+
+Prevents `primitive restart index 0xffff is not the all-ones index` `[RED]` diagnostics when NVN primitive restart state remains enabled across `TRIANGLE_LIST` draws.
+
+### Unfenced nvnSyncWait returns ALREADY_SIGNALED (2026-11-29)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/nvn/hle_nvn.c` | 1 | Return `NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED` when `!o->fenced` in `nvnSyncWait` (matching `nvnQueueWaitSync`) | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/tests/t_nvn.c` | 1 | Update unfenced `nvnSyncWait` expectation to `0` (`ALREADY_SIGNALED`) | `PEANUTS(upstream-candidate)` |
+| `docs/reference/nvn-objects.md` | 1 | Unfenced `nvnSyncWait` entry | `PEANUTS` |
+| `docs/agents/symptoms.md` | 1 | Generated symptom bullet | allow-listed |
+
+Upstream candidate: yes (general NVN semantics, checked in `dm/gfx/tests/t_nvn.c`).
+
+### Single-lane subgroup capability strip & GS input array reuse (2026-11-29)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_spvpatch.c` | 5 | Strip unused `GroupNonUniform*` capabilities and dead rewritten subgroup built-in variable/decorations/`OpEntryPoint` IDs in `vka_spv_subgroup_single`; reuse existing `SCInput` per-vertex arrays by `Location` in `vka_spv_gs_link` | `PEANUTS` |
+| `dm/host/tests/t_android_spvpatch.c` | 1 | Unit tests for `GroupNonUniform*` capability stripping, `SubgroupId` preservation, and `vka_spv_gs_link` input reuse (validated with `spirv-val`) | `PEANUTS` |
+| `docs/reference/shaders.md` | 1 | Single-lane subgroup rewrite and GS input reuse entry | `PEANUTS` |
+| `docs/agents/symptoms.md` | 1 | Generated symptom bullet | allow-listed |
+
+Fixes SPIR-V validation on geometry shaders rewritten for single-lane subgroups on Qualcomm (`subgroupSupportedStages=0x30`) and prevents duplicate `Location` `Input` variables in `vka_spv_gs_link`.
+### Cross-format compute storage image alias copy (2026-11-28)
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka.h` | 2 | Include `vka_csalias.h`; declare `vka_tex_csa_probe` and `vka_tex_alias_copy` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_csalias.h` | new | Pure-C alias detection (`vka_csa_find`) and per-dispatch disjoint scratch cache slot helpers (`vka_csa_slot_find`, `vka_csa_slot_pick`) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_draw.c` | 5 | `g_csa` overrides, `cs_img_alias_prep` (default off via `DM_VK_CS_IMG_ALIAS`), and storage binding override in `stage_writes` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_tex.c` | 2 | Shared `dim_view_fmt_ovr` helper (`id_view` + `vka_tex_alias_copy`), `vka_tex_csa_probe`, and `vka_tex_alias_copy` scratch cache | `PEANUTS` |
+| `dm/host/tests/Makefile` | 2 | Build and run `t_android_csalias` | `PEANUTS` |
+| `dm/host/tests/t_android_csalias.c` | new | Unit tests for `vka_csa_find` and scratch slot selection/eviction | `PEANUTS` |
+| `docs/env_switches.tsv` | 1 | `DM_VK_CS_IMG_ALIAS` (`[PEANUTS]`) | `[PEANUTS]` |
+| `docs/advanced_settings.tsv` | 1 | `DM_VK_CS_IMG_ALIAS` developer row | allow-listed |
+| `docs/reference/rendering.md` | 1 | Cross-format in-place compute storage image aliasing entry | `PEANUTS` |
+| `docs/agents/symptoms.md` | 1 | Generated symptom bullet | allow-listed |
+
+Opt-in (`DM_VK_CS_IMG_ALIAS=1`, default `0`) copy of read-only compute storage images that alias a written storage image of the same subresource through a different view format or numeric class, avoiding Adreno's in-place 8x4 wave/tile read-write hazard.
+
+### `.nup` reads of 2 GiB or more on macOS (2026-11-29)
+
+macOS's `pread` refuses one read of 2 GiB or more (`EINVAL`), and Python's `os.pread` passes the size on as it is. A whole-file read of a `.nup` entry that
+large (`romfs.py`'s `readinto` asks for what is left of the entry) failed on a Mac: the shader split's scan of TRIANGLE STRATEGY's 6.3 GB pak gave
+`[RED] Newera/Content/Paks/Newera-Switch.pak: OSError: [Errno 22] Invalid argument (its shaders are left out)`. On macOS `nup.pread` now reads in pieces of
+1 GiB, as the Windows fallback beside it does; Linux and Android keep `os.pread` itself.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/nup.py` | 1 | `pread` on macOS: `os.pread` in pieces of 1 GiB above 1 GiB | `# PEANUTS(upstream-candidate):` |
+
+Upstream candidate: yes.
+
+### The frame rate cap read only once the game is loaded (2026-11-29)
+
+The launcher's screens ask the host for the frame rate cap (`Native.fpsCapStatus`) from the moment the game's activity opens, before `nxhost_main` has
+loaded the title's runtime profile or seen `DM_FPS_TARGET`. `dm_fps_target` keeps the first answer it gives, so that first call kept 0 (Game owned): a
+game whose profile sets `fps_target` started at its own rate instead (TRIANGLE STRATEGY at 30 fps, its profile's 60 only after picking 60 in the panel), and the
+host's line still named the profile as the source. Found with a one-off log in `dm_fps_target`: the first read was on the activity's main thread, 72 ms before
+`nxhost_main` started, with an empty profile ID. The status now reads the cap only once `main` is loaded, as it already does for the rates; before that it
+answers 0 as it did, without keeping it.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/android/input_android.c` | 1 | `nxhost_fps_cap_status`: `dm_fps_target` only once `main` is loaded | `// PEANUTS:` |
+
+Upstream candidate: yes (a launcher cap passed in `DM_FPS_TARGET` is lost the same way when the status is asked before the host starts).
+
+## Reuse attachment checks within a Vulkan draw
+
+| Upstream file | Marked change | Marker |
+| --- | --- | --- |
+| `dm/gfx/vk_android/vka_draw.c` | Reuse the target comparison when deciding whether to keep an open pass and reuse the depth scan while the same pass stays open | `PEANUTS(upstream-candidate)` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md`, `dm/games/01007EF00011E000/README.md` | Reference entry, generated symptom index and device measurements | `PEANUTS` |
+
+### Descriptor memo invalidation scoped to the removed mapping (2026-11-29)
+
+The recording thread's texture memos (`vka_tex_id_view_rec`, `vka_tex_id_in_pass_rec`, `vka_tex_img_samp_rec`) expired all at once on every texture mapping
+removed and every reference dropped, through one shared generation (`g_tgen`). A removal of one serial now advances only the epoch of its bucket
+(`vksm_del_scoped`, 256 buckets), each memo entry carries the stamp of its serial's bucket, and a dropped reference advances `g_tgen` only when it was the
+image's last. On an AYN Thor (Breath of the Wild 1.9.0, Turnip 27.0.0-R2, 60 fps cap) replay CPU went from 11.83 to 11.33 ms a frame, generation misses from
+about 710 to 39 a frame.
+
+Landing review fixes: the frequent bumps had hidden three places that change what a memo entry names without one. `img_rebase` swaps a sparse image's
+`VkImage` and views in place and destroys the old views after the submission (`vka_after(img_destroy)`), so a memo hit could hand out a destroyed
+`VkImageView`; the `vmin` change in `sparse_refresh` moves where the views start; and `vka_tex_drop_pool` evicts nothing when every image of the pool is held,
+while a memo hit skips `treg_dead`. Each now advances `g_tgen` (the pool once per call). The other in-place swaps (zero-shared memory of its own, a soft
+texture made whole, the storage upgrade) already did; views are destroyed only in `img_destroy`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_smap.h` | 2 | `vksm_del_scoped`, bucket epochs and stamps | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/vk_android/vka_tex.c` | 12 | bucket stamps in the memos; `g_tgen` only on an image's last reference, an image's removal, an in-place swap of its image or views, a `vmin` change, a finalized pool | `PEANUTS(upstream-candidate)` / `PEANUTS` |
+| `dm/host/tests/t_android_smap.c` | 1 | bucket, collision and unrelated-alias cases | `PEANUTS(upstream-candidate)` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md`, `dm/games/01007EF00011E000/README.md` | 1 each | the entry and its links | `PEANUTS(upstream-candidate)` |
+
+Upstream candidate: yes (the memo and the latent holes are upstream's).
+
+### Sized storage buffers' stores count for buffer textures (2026-11-27)
+
+Round 10's pending GPU writes counted only stores through storage texel buffers. A storage buffer bound with a size of its own (`vka_res.size != 0`) is a real range:
+its stores are now kept the same way (`vka_tbuf_sb_tb` in `vka_tbuf.h`, `DM_VK_SB_GW`, live), so while the work storing into it is not done a buffer texture
+over it is read through the copy the GPU makes (image bindings) or in place (texel buffers). Unsized storage buffers, marked over the device's whole storage range, still
+do not count. Hyrule Warriors: Age of Calamity's clustered lighting stores its light list (a 4 MB buffer texture read through an image binding) from a dispatch of the same
+submission; read as the row image of the CPU's bytes it held leftover memory in the save menu's first frame, and the GPU timed out at 60 fps on an AYN Thor with Turnip
+(on dev 7 of 12 menu entries before, 0 of 12 after). `DM_VK_SB_GW=0` is the behaviour before.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_tbuf.h` | 2 | the header comment; `vka_tbuf_sb_tb` | `// PEANUTS` (Peanuts-owned file) |
+| `dm/gfx/vk_android/vka_draw.c` | 2 | `bind_sets`: a sized storage buffer's stores through `vka_tex_gw_tbuf`; `tbuf_img_ask`: the `tbuf gw: texture ID` line, once for each of 16 storage addresses | `// PEANUTS:` |
+| `dm/host/tests/t_android_tbuf.c` | 1 | `vka_tbuf_sb_tb` and the light list's sequence | Peanuts-owned file |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 row each | `DM_VK_SB_GW` | generated tables, rows by hand |
+| `dm/games/01002B00111A2000/README.md` | 1 | the note's Android section | `PEANUTS` |
+
+### Sized storage buffers' stores per profile: sb_gw (2026-11-29)
+
+Landing review of the section above: the size check is true for nearly every storage buffer (an NVN storage buffer bind carries the game's own size; only an
+address read from a uniform buffer is unsized), so with `DM_VK_SB_GW` on by default every game that stores into a storage buffer kept the pending-write list
+busy (the `g_gw_tb == 0` fast path of `vka_tex_gw_tbuf_pending`, asked for every read-only texel buffer and buffer texture lookup) and moved buffer textures
+inside such buffers off the CPU's copy. It becomes a profile key, as `push_desc_qcom_old` did: `sb_gw` (`on` / `off`, the default). game.py emits
+`DM_GAME_SB_GW`, the generic host's runtime profile carries it (a u32 appended after `avc_low_latency`, in the struct's tail padding: the layout stays 12224
+bytes), and `stage_writes` takes it as `DM_VK_SB_GW`'s default; the env line still wins both ways (set = it, unset or empty = the profile). Hyrule Warriors:
+Age of Calamity's `game.tsv` sets it. The hang counts in the note and the `vka_tbuf.h` comment are the PR's own `dev` row (7 of 12 without, 0 of 12 with).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_draw.c` | 1 | `stage_writes`: `DM_VK_SB_GW`'s default is `DM_GAME_SB_GW` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tbuf.h` | 2 | the header comment (per profile, dev's counts); `vka_tbuf_sb_tb`'s comment | `// PEANUTS` (Peanuts-owned file) |
+| `dm/games/game.py` | 2 | `sb_gw` (on / off) and `DM_GAME_SB_GW` | `# PEANUTS` |
+| `dm/peanuts/profile/gen_runtime_profile.py`, `profile_rt.h`, `game_profile_generic.h` | 3, 1, 1 | `SB_GW` scalar, `sb_gw` u32 appended to the layout | `PEANUTS` |
+| `dm/peanuts/profile/test/dump_const.c`, `dump_runtime.c` | 1, 1 | `sb_gw` | `PEANUTS` |
+| `dm/games/01002B00111A2000/game.tsv`, `README.md` | 1, 1 | `sb_gw on`; the note's bullet names the key and dev's counts | `PEANUTS` |
+| `dm/games/README.md` | 1 | the key's row | `<!-- PEANUTS -->` |
+| `dm/tools/docs_patches.py`, `docs/agents/game-patches.md` | 1, 2 | the key's binding; regenerated | `# PEANUTS` / generated |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 row each | `DM_VK_SB_GW`: default the profile (`profile_key` `sb_gw`) | generated tables, rows by hand |
+| `peanuts/tests/test_sb_gw.py` | new file | game.py values, every real profile (only Age of Calamity 1), the runtime profile field, the `stage_writes` line over sizes, profile and env | Peanuts-owned file |
+
+Upstream candidate: no (a per-game switch until a Thor A/B shows it costs nothing on the games that read buffer textures).
+
+### Hyrule Warriors: Age of Calamity: updates step by the time they take (2026-11-25)
+
+At the 60 cap the Thor ran 54 to 59 updates a second, and the frame step's fixed 1/60 s a step put the game behind real time (0.94 to 0.99), with real-time cutscenes behind their voice lines. The two KIDS frame task stubs step by the measured time of each update instead, at most the Switch's 1/30 s.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01002B00111A2000/patches.py` | 1 | `frame_step`: the clock stub measures the update's ticks (vsyncs capped at 2, state +8 / +0xc); the task stub sets the block's float fps and the device frame rate from them | `PEANUTS` |
+| `dm/games/01002B00111A2000/README.md` | 1 | the note's Android section | `PEANUTS` |
+| `dm/tools/tests/test_aoc_fps.py` | new file | both stubs run on ARM64 (unicorn) | `PEANUTS` |
+
+### Hyrule Warriors: Age of Calamity: the cutscene timeline steps once a 1/30 s tick (2026-11-26)
+
+Real-time cutscenes ran at twice their speed at the 60 cap: the scene's timeline update advances the timeline's frame once a call, once an update. The clock stub counts 1/30 s ticks of game time, the frame task decides once an update whether the frame steps, and the advance (`main+0x857d7c`) adds that flag; the scripts still run every update.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01002B00111A2000/patches.py` | 3 | `frame_step`: the clock stub's tick count (state +0x18 / +0x1c); the frame task's step flag (+0x14 / +0x15); the frame advance and frames-left stubs at `main+0x857d7c` and `main+0x857da0` | `PEANUTS` |
+| `dm/games/01002B00111A2000/README.md` | 1 | the note's Android section | `PEANUTS` |
+| `dm/tools/tests/test_aoc_fps.py` | 1 | the tick count, the step flag and the frame advance run on ARM64 | `PEANUTS` |
+| `dm/games/01002B00111A2000/game.tsv`, `README.md` | 1, 1 | the stubs' vsync counter (+0x30) now follows wall time, so the 0.99 / 1.00 speed readings predate the measured step and the host's speed line is no check; the note's Open check is a cutscene's subtitle and voice timing and a walk check (landing fix-up) | `PEANUTS` |
+
+### Hyrule Warriors: Age of Calamity: the interface frame counter counts the update's 1/60 s frames (2026-11-26)
+
+The map's and the HUD's blinking icons ran at twice their speed at the 60 cap: their animations' frames come from an interface counter that added 2 an update. It adds the update's 1/60 s frames (`main+0xf87894`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01002B00111A2000/patches.py` | 1 | `frame_step`: the interface frame counter stub at `main+0xf87894` | `PEANUTS` |
+| `dm/games/01002B00111A2000/README.md` | 1 | the note's Android section | `PEANUTS` |
+| `dm/tools/tests/test_aoc_fps.py` | 1 | the interface frame counter runs on ARM64 | `PEANUTS` |
+
+### SDK 20.5.15 HLE: 2-arg InitializeGesture and per-user IsSaveDataExisting log (2026-11-27)
+
+Hooks the two-argument SDK 20.5.15 `nn::hid::InitializeGesture(int width, int height)` overload (called by the SDK's 0-arg form with 1280 and 720, which otherwise calls `sm::Initialize` and aborts with Result `0xe15` on Mega Man Star Force Legacy Collection; other sizes are ignored since `gesture_fill` works in 1280x720) and adds a `LOG` line to the per-user `nn::fs::IsSaveDataExisting(const Uid&)` hook matching the `ApplicationId` overload.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_hid.c` | 1 | `HLE_FORCE` for `_ZN2nn3hid17InitializeGestureEii` (`width`, `height` ignored; `gesture_fill` works in 1280x720) | `// PEANUTS:` |
+| `dm/host/hle_fs.c` | 1 | log per-user `IsSaveDataExisting` result | `// PEANUTS begin` / `end` |
+
+Upstream candidate: yes (`hle_hid.c`, `hle_fs.c`).
+
+### OCTOPATH TRAVELER: 30/40/45/60 fps through FPSLocker Warehouse's `t.MaxFPS` row (2026-11-29, #886, Alliance-Sky)
+
+The rewriter's search (`dm/tools/ue_cvar.py`) does not find 1.0.5's `t.MaxFPS`, so the game ran its own 30 fps on Android. FPSLocker Warehouse's entry for
+this build (`67DACC049CEEE858`) has it at `[MAIN, 0x50B5698, 0]`: a `target_f32` row with present pacing and the frame limit list, default 60 (owner's
+decision, 2026-11-29), 30 at the lowest (20 was not measured). Landed on the contributor's OnePlus 13R results (Turnip and Qualcomm `512.762.41`, medians
+only) without an AYN Thor run; game speed per cap was not measured and is in the note's Open.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010057D006492000/game.tsv` | 1 | `present_interval display`, `fps_limit 60`, `fps_limit_min 30`, `fps_limit_max 60`, `fpslocker 67dacc049ceee8585b1583336c565b43 target_f32 0x50b5698 2 0` | `# PEANUTS begin/end` |
+| `dm/games/010057D006492000/README.md` | 3 | the intro's frame rate (30 on the Switch, the Android caps); the Android bullet with the contributor's results (game speed looked normal, not measured); Open: the Warehouse row instead of `ue_cvar.py`, game speed not measured, 40/45 on a 60 Hz panel, no 20, no Qualcomm 30 fps line | `<!-- PEANUTS -->` |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the pin row: `limit`, `own,60,45,40,30` at 60, 90 and 120 Hz, no fps_target default | `# PEANUTS:` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+No host, rewriter or shader change. Only this build's `main` takes the row. A player with no pick goes from the game's 30 to 60; a saved pick moves to the
+frame limit list once (`Prefs.migrateFpsCap`), and a saved 20 or 15 becomes 30. The main screen's frame rate cap no longer applies to this game, as for
+every `fps_limit` game (the profile's limit comes first in `Prefs.paceCap`): a player with 30 on the main screen and no pick of the game's own also goes to 60.
+
+### Sea of Stars: 30/40/45/60 fps, 90 and 120 on displays that show them (2026-11-29, #937, Alliance-Sky)
+
+Present pacing and the frame limit list for a game that should step by elapsed time (Unity 2021.3.25f1): `present_interval display`, `fps_limit 60` (the
+default, the game's own rate; owner's decision, 2026-11-29), `fps_limit_min 30`, `fps_limit_max 120`. Landed on the contributor's OnePlus 13R results
+(Turnip and Qualcomm `512.762.41` with `DM_VK_PUSH_DESC=0`, medians and p95) without an AYN Thor run. Game speed per cap, 90, and the launcher's own 120 pick
+were not measured: the note's Open names them. The note no longer says the game needs no frame-rate key, and its Open no longer says Qualcomm `512.762.41`
+breaks from boot without naming `push_desc_qcom_old off`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01008C0016544000/game.tsv` | 1 | `present_interval display`, `fps_limit 60`, `fps_limit_min 30`, `fps_limit_max 120` | `# PEANUTS begin/end` |
+| `dm/games/01008C0016544000/README.md` | 6 | the keys' row; the `recommend` row's Qualcomm `512.762.41` failure dated to the 11-25 runs; "needs no frame-rate key" for the game's own 60 only; the Android frame rate bullet and the test runs (game speed not measured); Open: Qualcomm `512.762.41` with `push_desc_qcom_old off`, the frame rate items | `<!-- PEANUTS -->` |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the pin row: `limit`, `own,60,45,40,30` / `own,90,60,45,40,30` / `own,120,90,60,45,40,30`, no fps_target default, `high` | `# PEANUTS:` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+No host, rewriter or shader change. A player with no pick keeps 60; a saved pick moves to the frame limit list once (`Prefs.migrateFpsCap`), and a saved 20
+or 15 becomes 30. The main screen's frame rate cap no longer applies: on the fps_target list Sea of Stars honoured it (`FrameRateCaps.targetDefault`), on
+the frame limit list the profile's `fps_limit` comes first (`Prefs.paceCap`), so a player with 30 on the main screen and no pick of the game's own now gets 60.
+
+### NVN virtual-pool GPU/CPU buffer support and targeted cross-pool segment joins (2026-11-27)
+
+RE Engine titles on SDK 20 (Mega Man Star Force Legacy Collection) place buffers, UBOs, texel buffers, indirect draw arguments, and raw global-memory pointers inside NVN virtual pools backed by 4 MiB physical pools. Extending `vka_gpu_addr` / `vka_gpu_addr_run` across Vulkan GPU buffer sites, adding `vka_cpu_read_gpu` for CPU-side reads through virtual-pool mappings, mapping already-placed virtual-pool runs into `gmem_map` via a linear merge (`nvn_sparse_runs` + `vkp_merge_chunks` + `vka_gmem_gen()`), and queueing targeted cross-pool segment joins (`rjoin_queue` + `vkp_rjoin_plan` + segment-generation-keyed refusal cache, supporting `join_alias`) fixes missing 3D geometry and unplaced-buffer skips without enlarging the global coalescer or eagerly placing texture-only pools.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/nvn/hle_nvn.c` | 4 | lock-free `g_vp_count` / `nvn_sparse_has`; `vpool_drop` bumps `g_vp_gen`; `nvn_sparse_run` & `nvn_sparse_runs` clipped to `min(v->len, v->size)` | `// PEANUTS` / `// PEANUTS begin` / `end` |
+| `dm/gfx/vk_android/vka.h` | 1 | declare `vka_cpu_read_gpu`, `vka_gmem_gen_t`, `vka_gmem_gen_eq`, `vka_gmem_gen` | `// PEANUTS:` / `// PEANUTS begin` / `end` |
+| `dm/gfx/vk_android/vka_place.h` | 1 | `vkp_rjoin_neg_t` / `vkp_rjoin_neg_hit` / `vkp_rjoin_neg_put`, `vkp_rjoin_plan`, and `vkp_merge_chunks` | `// PEANUTS begin` / `end` |
+| `dm/gfx/vk_android/vka_mem.c` | 6 | keep `vka_mem_gen` segment-only and add `vka_gmem_gen`; `vka_gpu_addr_run` places sparse buffers & queues `rjoin_queue` (pre-checked + refusal cache); `vka_cpu_read_gpu`; `vka_mem_chunks` lists already-placed runs and merges linearly; `vka_mem_join_due` drains `g_rjoin` with `join` / `join_alias` and records refusals | `// PEANUTS` / `// PEANUTS begin` / `end` |
+| `dm/gfx/vk_android/vka_draw.c` | 19 | use `vka_gmem_gen()` for `gmem_map`, `VBC`, and instanced runs (`tbuf_view` stays on `vka_mem_gen()`); cap indirect virtual-pool `ibuf` probe in `ub_hazard` to `UB.q`; use `vka_gpu_addr` / `vka_gpu_addr_run` / `vka_cpu_read_gpu` for UBOs, inline updates, deferred texture handles, texel buffers, and indirect draws/dispatches | `// PEANUTS:` / `// PEANUTS begin` / `end` |
+| `dm/gfx/vk_android/vka_exec.c` | 6 | use `vka_gpu_addr` / `vka_gpu_addr_run` for buffer copies/fills/updates, buffer-texture copies, and indirect mesh draws | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tex.c` | 2 | `vka_tex_gw_read` reads virtual-pool bytes via `vka_cpu_read_gpu` | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tbuf.c` | 2 | `vka_tbuf_view` and `vka_tbuf_refresh` resolve virtual-pool texel buffers | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_tf.c` | 2 | `vka_tf_flush` and `vka_tf_state` resolve virtual-pool transform-feedback buffers | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka_memu_draw.inc` | 1 | `vka_memu_batch` resolves virtual-pool indirect mesh draw records | `// PEANUTS:` |
+
+Peanuts' own files, no marker: `peanuts/tests/test_virtual_pool_buffers.py` (new).
+Upstream candidate: yes, for any NVN title placing GPU buffers or raw global-memory pointers in virtual pools.
+
+Landing fix-up (2026-11-29), inside the same marked blocks:
+
+| File | Change | Marker |
+|---|---|---|
+| `dm/gfx/vk_android/vka_mem.c` | `vka_mem_chunks`: the overflow warning fires again for games without virtual pools (dev's `n < g_nsg`, read under the lock), and also when `nvn_sparse_runs` fills its 4096-run cap | inside `// PEANUTS begin` / `end` |
+| `dm/gfx/nvn/hle_nvn.c` | `vpool_drop` moves `g_vp_gen` only for a sparse pool (mode 2): a pool dropped in mode 0 never had page-table leaves, and the Mac renderer reads `nvn_sparse_gen() != 0` as "a sparse mapping exists" | inside `// PEANUTS begin` / `end` |
+
+### Mega Man Star Force Legacy Collection (0100C99024EDE000) game profile (2026-11-27)
+
+Adds the Android game profile and generated shader tables for Mega Man Star Force Legacy Collection (1.0.1, `v65536`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100C99024EDE000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Mega Man Star Force Legacy Collection (`1.0.1`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+
+Upstream candidate: yes (the game profile).
+
+Landing fix-up (2026-11-29), Peanuts-only files: the note's save paragraph gives the NACP finding (`StartupUserAccount` Required, no host change), the note gains Status, Tested on and Open and its Qualcomm driver line says what that run showed, and `zip_store` drops `.metallib` (Android does not read it).
+
+## Gamepad stick anti-deadzone (2026-11-28, #1055)
+
+Radial anti-deadzone (`DM_PAD_ANTI_DEADZONE=<r>` or `<l>,<r>`, default `0`, clamped to `0..0.9`) mapping stick deflections past `DM_PAD_DEADZONE` onto `[anti_dz, 1]`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/android/input_android.c` | 2 | `anti_deadzone()` parses `DM_PAD_ANTI_DEADZONE` and `publish_pad()` passes it to `nxin_pad_out_ex` | `PEANUTS(upstream-candidate)` |
+| `dm/host/android/input_map.c`, `dm/host/android/input_map.h` | 1, 1 | `nxin_stick_ex` and `nxin_pad_out_ex`; `nxin_stick` and `nxin_pad_out` call them with `0` | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/t_android_input.c` | 2 | `t_anti_dz` test cases (inside `dz`, just past `dz`, full tilt) | `PEANUTS(upstream-candidate)` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | `DM_PAD_ANTI_DEADZONE` rows | `[PEANUTS]` / Peanuts' row |
+
+Upstream candidate: yes (default off: `nxin_stick` and `nxin_pad_out` give the same output as before, and the switch is read once like `DM_PAD_DEADZONE`).
+
+## nn::pdm play statistics without a user (2026-11-28)
+
+PICROSS S4 to S9 (SDK 13.3.2, Unity 2019.4) ask at boot how much the earlier PICROSS S games were played, with the `QueryApplicationPlayStatistics` overload that takes no user. The host answered only the overload with a user, so the SDK's own code ran on a null pdm session and crashed (`QueryApplicationPlayStatistics+0xb4`, `sdk+0x387124` on S4 1.4.2). The new hook answers as the existing one does: every game asked about was never played. It returns the number of entries written, as that overload does.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_offline.c` | 1 | `nn::pdm::QueryApplicationPlayStatistics(ApplicationPlayStatistics*, const ApplicationId*, int)`: zeroed entries for each id, returns their count | `PEANUTS` in its comment |
+| `docs/reference/services.md` | 1 | an Also line under Account, friends, play data and Nintendo Account calls: the overload, the PICROSS crash and the hook | `<!-- PEANUTS -->` at the line's end |
+
+## A game's own FATAL text no longer keeps the log over the picture (2026-11-28)
+
+`GameActivity.tail` kept the last log lines over the game for the whole run once the log's tail contained `FATAL` anywhere. Games' own log output reaches
+the log as `[game] <text>` (`hle_sdk16.c`), and Dead Cells (`0100646009FBE000`) prints `FATAL : Could not read save file.` on every first start, before it
+makes its save: on the Retroid Pocket Flip 2 (Turnip T30) and the AYN Odin 2 (its Qualcomm driver) the log stayed over the picture for that whole run, and went away from the
+second start on. A `FATAL` now counts only on a line that is not the game's; a crash report (`CRASH sig=`) always counts.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/LogDigest.java` | 1 | `runFailed(String, boolean)` (new): the test, line by line, skipping the first line when the tail starts inside one | `PEANUTS(upstream-candidate) begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `tail` calls `LogDigest.runFailed` (cut when its 2 KB window does not start at the log's start) | `PEANUTS(upstream-candidate)` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/LogDigestJvmTest.java` | 1 | the `failed` and `failed-cut` commands | `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_android_logdigest.py` | 1 | `test_game_fatal_text_is_not_a_failure`: a game's FATAL line, the host's `[dm] FATAL`, the packer's `FATAL open`, a crash report, a game's line cut before its `[game] ` | `PEANUTS(upstream-candidate) begin`/`end` |
+
+Upstream candidate: Banana Native's `GameActivity.tail` has the same test.
+
+### A program's shader keys kept by its serial (2026-11-29, #914, skirnefta)
+
+A program's per-stage shader keys are kept by the program's serial, which a copy of the `NVNprogram` carries, instead of by the object's address, so a game that copies
+its program objects after `nvnProgramSetShaders` and draws with the copies finds the keys made at `SetShaders`. The record's owner (the object `SetShaders` ran on) alone
+drops it at `Finalize` or a new `SetShaders`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/nvn/hle_nvn.c` | 5 | `pk_get` / `pk_drop` by serial (`nvn_pk_id`), the record's owner, the old serial's record dropped at `SetShaders` | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/nvn/nvn_progkeys.h`, `dm/host/tests/t_nvn_progkeys.c` (new) | 1, 1 | the table's rules and their test | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/Makefile` | 2 | the `t_nvn_progkeys` rule and its `run` line | `PEANUTS(upstream-candidate)` |
+| `docs/reference/nvn-objects.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | `PEANUTS(upstream-candidate)` |
+
+Upstream candidate: yes (the side table is upstream's; every game).
+
+### `nv12-colorspace`: a movie player's YUV to RGB matrix (2026-11-28)
+
+Kirby Star Allies' opening movie drew black while its sound played. The game's movie player reads `nv12-colorspace` from the decoder's output format and indexes
+its YUV to RGB matrices by it (1 BT.601 limited, 2 BT.601 full, 3 BT.709 limited, 4 BT.709 full); the host never set the key, `FindInt32` left 0 and the player took
+its default matrix, all zeros. `md_format` now sets the key as the SDK's own decoder chooses it: from the colour space the H.264 SPS's VUI declares (`movie_vui.h` through
+`mavc_colour`; libvpx's picture for VP9), BT.709 only when matrix, primaries and transfer all say so, BT.601 limited when the stream declares nothing, whatever its size.
+[Reference](../docs/reference/movies.md#nv12-colorspace-a-players-yuv-to-rgb-matrix). Upstream candidate: yes (general: only adds a key every player may read).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_movie.c` | 6 | `md_colorspace` and the `nv12-colorspace` key in `md_format`; the decoder's declared colour space kept from libvpx and the Android H.264 decoder, cleared at `Configure` | `PEANUTS(upstream-candidate)` / `PEANUTS` |
+| `dm/host/hle_movie_avc.h`, `dm/host/hle_movie_avc.c`, `dm/host/plat/movie_avc_android.c` | 1 each | `mavc_colour`: the SPS's colour space (`movie_vui.h`) | `PEANUTS(upstream-candidate)` |
+| `dm/host/movie_vui.h`, `dm/host/tests/t_movie_vui.c` | new | the SPS VUI reader and its test | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/Makefile` | 1 | `t_movie_vui` | `PEANUTS(upstream-candidate)` |
+| `docs/reference/movies.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | `PEANUTS begin(upstream-candidate)`/`end`, generated |
+
+## A mod's copy of a frame rate variant's file merged into the variant's (2026-11-25, PR #685)
+
+A files mod that ships one of a frame rate variant's game files did nothing at that rate: the variant's overlay goes first in `DM_ROMFS_OVERLAY` and hid the
+mod's whole file (Animal Crossing: New Horizons at 60 fps, ACNH Combined's River Hopping in `Pack/StaticParam.pack`). The pack step now keeps the originals the
+variant was made from in `<pack>/<variant>/romfs-orig`, and at a start `dev.peanuts.mods.VariantMerge` (Peanuts' own, new) merges each enabled mod's copy into a
+copy of the variant's file, three ways against the original; the merged files go first in the overlay. Reference: `docs/reference/packing.md`, "A frame rate
+variant's game data hides a mod's copy of the same file (Android)".
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `scripts/pack_android.py` | 2 | `variant_overlays`: the originals into `<variant>/romfs-orig`, removed with the overlay when a variant is not offered | inside the variants' `PEANUTS` block |
+| `dm/tools/romfs_rows.py` | 1 | `make(..., orig_out)`: each original written beside the results | `# PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/Pack.java` | 1 | `variantOriginals` | inside `// PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | the variant's start: `VariantMerge.merge`, its notes, the merged folder first | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/FpsVariantJvmTest.java`, `dm/tools/tests/test_pack_android_variants.py` | 1, 4 | `variantOriginals`; the originals, the wiring, `VariantMergeJvm` | `PEANUTS` |
+| `docs/reference/packing.md`, `docs/agents/symptoms.md`, `dm/games/01006F8002326000/README.md` | 1, generated, 2 | the entry, its symptom line, the note's Mods line and General host changes line | `PEANUTS` / generated |
+
+Peanuts' own: `dev/peanuts/mods/VariantMerge.java` (new), `ModRuntime.romfsDirs`, `VariantMergeJvmTest.java`. Upstream candidate: the mechanism could be;
+it needs upstream's mod manager first.
+
+## A texture handle split over two uniform words (2026-11-27, #950)
+
+A shader that reads a texture's handle as the OR of a texture word and a sampler word in two uniform buffers, with the words the other way round from the order the
+translator names them, read texture 0 and dropped the binding (FINAL FANTASY XII THE ZODIAC AGE: dark scenes, missing party health bars). `vka_walk` ORs the two words
+only when the texture word has no texture field, the case dev drops; any other pair, two full handles of the masked form included, is read as before (landing fix-up 2026-11-29).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_bind.c` (`vka_walk`), `dm/host/tests/t_android_shlib.c` | 1, 7 | a TEX_UBO texture with a SAMP_UBO sampler whose texture word has no texture field is the OR of both words; the test's reversed, standard, both-sampler-fields, two-full-handles, SAMP_RAW and NOSLOT cases; `test_walk_split_ubo_handle`, World War Z's words in both orders (from #663) | `// PEANUTS(upstream-candidate)` |
+| `docs/reference/shaders.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | inside `<!-- PEANUTS begin -->` / generated |
+
+Upstream candidate: yes (host only; a pair dev reads already is read the same).
+
+### Git tests leave the real repository alone under an inherited GIT_DIR (2026-11-29)
+
+A test that makes its own repository ran `git config user.name` in it. Under a GIT_DIR or GIT_WORK_TREE inherited from a hook or a tool, that wrote the
+test identity into the real repository's config. Every git call of the test now drops the GIT_* variables and takes the identity per call.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/tools/tests/test_pr_risk.py` | 3 | `import os` and `GIT_ENV`; `test_git_range_and_exit_codes` uses it, no `git config` | `# PEANUTS` |
+
+Peanuts' own files, no marker: `peanuts/tests/test_check_publish.py`, `peanuts/tests/test_upstream_check.py`, `peanuts/tests/test_git_env.py` (new).
+
+Upstream candidate: yes (the test is upstream's).
+
+### A type-2 handle's texture from its c2 word alone (2026-11-29, #772, Eduard-Golub)
+
+For handle type 2 (SeparateSamplerId) the texture half of a binding is taken from the first word (in c2) alone; the second word, the sampler ID's word in the game's own
+uniform buffer, landed on a combined texture row whenever its byte offset was 0x20 + 8 r. A Vulkan chain change (`DMSH_VK_CHAIN` 64c452c06378, ABI unchanged).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/vk_android_build.py` | 2 | `type2_texture`; `classify` takes it for type-2 bindings | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/nvn/dmsh_chain_vk.h` | 1 | regenerated (`vk_android_build.py --header`) | allow-listed (`peanuts/upstream-unmarked.txt`) |
+| `dm/tools/tests/test_vk_android_type2_sampler.py` | 2 | `test_texture_half` | `PEANUTS(upstream-candidate)` |
+| `docs/reference/shaders.md` | 1 | the type-2 entry's "Also" line | `PEANUTS(upstream-candidate)` |
+
+Upstream candidate: yes (the reflection is upstream's).
+
+### Round 65, one Trinity file the decoder refuses costs that file, not its range (2026-11-28, GitHub issue #462)
+
+Pokémon Violet 4.0.0 on a phone stopped at "Finding the shaders" on one 284517 → 1729136 byte stream of `arc/data.trpfs`. `trinity_shaders` read a range of packs
+(up to thousands of files) and `oodle()` ended the whole range on the first refused stream. Now a stream the decoder refuses (answer 0, the host goes on) leaves
+out that file only, with a line naming its pack, file hash, place in the file and a hash of its bytes, and scan_file returns the `('unreadable', why, count)` tuple
+that `ue_packages` returns; a host that is gone still ends the range. The phone's comparison with the profile's map decides as before.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 2 | `trinity_shaders` per-file decode failure; `scan_file_in` returns its tuple | `# PEANUTS` / `PEANUTS begin/end` |
+
+Peanuts' own file, no marker: `peanuts/tests/test_trinity_decode_isolation.py` (new).
+## Build kits: a release APK downloads each game's tables when it builds the game (2026-11-29)
+
+A release APK (`-PnxKits=remote`) carries no game's tables: each game's build kit, what a bundled APK carries for it at the same paths, comes from the app's own
+releases when the game is built, checked by SHA-256 (`peanuts/docs/BUILD-KITS.md`). Every other build stays `bundled`, as before.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/build.gradle` | 5 | `nxKits` and its checks; `NX_KITS`; the releases' signing key (`nxKitsKey`, `NX_KITS_KEY`); a remote `tools.zip` takes each game's `game.tsv` only; the `nxKits` task (no `.py` in a kit) and the manifest a remote APK carries | `// PEANUTS:`, `// PEANUTS begin`/`end` |
+| `android/app/src/ondevice/java/dev/nxnative/android/PackService.java` | 1 | before the job's steps: `Kits.place` (remote only) | `// PEANUTS:` |
+| `android/app/src/main/AndroidManifest.xml` | 2 | the `KitsAhead` job service; `ACCESS_NETWORK_STATE` (the job waits for Wi-Fi, a metered network asks first) | `<!-- PEANUTS -->` |
+| `android/app/src/main/java/dev/nxnative/android/Profile.java` | 2 | `all()` parses `kitIndex(...)`: a fix release's game index rows of the APK's games (`Kits.index`, by name); a result `parse` cannot take falls back to the APK's table | `// PEANUTS:`, `// PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/NxApp.java` | 1 | `Kits.attach(this)` in every process | `// PEANUTS:` |
+
+Peanuts' own: `dev/peanuts/build/Kits.java`, `KitsAhead.java`, `dev/peanuts/ui/KitsUi.java`, `KitImportUi.java` (new); `BuildService` (the kit first,
+Build all's kits in one go, the kit's play files kept in the pack), `Prepare` and `RuntimeShaders` (`Kits.tables`; a newer kit makes a pack not current),
+`GenericProfile` (the pack's kit files), `ModBuildService`, `Library` (the card's Try again and Use a kit file, the cover's fix question), `LibrarySettings`,
+`SettingsSections`, `SettingsHelp`, `PeanutsPrefs`; `peanuts/scripts/release-kits.sh` (new), `peanuts_build.py` (`<pack>/kit/pairs.bin`); tests
+`peanuts/tests/test_kits.py`, `KitsJvmTest.java` (new). Upstream candidate: no (it depends on Peanuts' releases).
+
+
+## CTGP Deluxe as a mod port, and mods for a 32-bit version (2026-11-29, #1135, davdxpx)
+
+A mod whose code is made for a 32-bit version of a game installed as a code mod and then failed at the build with mods. The importer now refuses it with that reason, unless the game's profile has a port for it (`dm/games/<title ID>/mod_ports/*.tsv`, `dev.peanuts.mods.ModPort`): rows that move, leave out and take the game's own files, and change texts and pictures in the game's own archives. Mario Kart 8 Deluxe's port installs CTGP Deluxe 1.1.1 (made for 3.0.3) on 4.0.1.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/GameFilesBridge.java` (new) | whole file | a file of the game's own RomFS (dump folder or .nup) for dev.peanuts.mods, as CheatsBridge | `PEANUTS:` in its class comment |
+| `dm/games/0100152000022000/mod_ports/ctgpdx.tsv` (new) | whole file | the CTGP Deluxe port: paths and text labels only | `# PEANUTS:` header |
+| `dm/games/0100152000022000/README.md` | 1 | the CTGP Deluxe section | `<!-- PEANUTS begin`/`end -->` |
+
+Peanuts-owned, no marker needed: `dev.peanuts.mods.ModPort`, `Sarc`, `Msbt`, `Bntx`, `ModImporter`, `ModImportUi`, `dev.peanuts.settings.ModsSection`, `peanuts/tests/test_mod_importer.py`, `test_mod_hardening.py`, `peanuts/docs/FAQ.md`.
+
+## Mods for a game's add-on content (2026-11-28, #633)
+
+A mod made for an add-on (its files in a folder named after the add-on's title ID, as Fire Emblem: Three Houses' outfit mods for `010055D009F79002`) was installed as files of the game itself and laid over the game's RomFS, and the game crashed at its start. The importer now takes such a folder (the "load" layout's wrapper or `atmosphere/contents/<add-on ID>/`) as files for that add-on (`<mod>/aoc/<index>/romfs`), the launcher passes them as `DM_AOC_OVERLAY_<index>`, and the add-on's mount reads them first, as the game's `rom` reads `DM_ROMFS_OVERLAY`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_fs.c` | 1 | `MountAddOnContent` attaches `DM_AOC_OVERLAY_<index>` to the mount it made | `// PEANUTS begin`/`end` |
+| `dm/host/tests/t_fs.c` | 1 | add-on 1 reads its mod's file first, and its own without the switch | `// PEANUTS: ...` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `start()` adds `ModRuntime.addOnOverlayEnv`'s lines after the mods' `DM_ROMFS_OVERLAY` | trailing `// PEANUTS: ...` |
+| `docs/env_switches.tsv` | 1 | the `DM_AOC_OVERLAY_<n>` row | `[PEANUTS]` in the row |
+
+Peanuts-owned, no marker needed: `dev.peanuts.mods.ModImporter`, `ModStore`, `ModRuntime`, `dev.peanuts.settings.ModsSection` (the row says "DLC 2 files"), `peanuts/tests/test_mod_importer.py`, `peanuts/docs/FAQ.md`. Not run: the host test (the host builds for Apple platforms and Android arm64 only) and a device run with a real add-on mod.
+
+## SD card files and plugins of mods with code (2026-11-29, #331)
+
+Cobalt for Fire Emblem Engage is one exlaunch module (its hooks: the hook modules' change, #1101) that reads its mods from `sd:/engage/mods`, writes `sd:/engage/config` and loads the plugins among those mods with `nn::ro`. The host had no SD card (`MountSdCardForDebug` was answered by the SDK's own code) and found only the NROs the game's NRRs list, rewritten at the build. A mod's folders beside `atmosphere/` are now its SD card files (`<mod>/sdcard/`), the card is the game's `sdcard` folder with the mods' files read first (`DM_SDCARD`, `DM_SDCARD_OVERLAY`), and the build with mods rewrites the `.nro` files among a mod's SD card files and in its `romfs/skyline/plugins` (`--mod-nro`), listed in the pack's `nro.tsv` by SHA-256, as the game's own.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_fs.c` | 3 | `mount_rom_ex`: `rom` 2 is the SD card and takes `DM_SDCARD_OVERLAY`; `MountSdCard` and `MountSdCardForDebug` mount `DM_SDCARD`, with the mods' folders made in it | trailing `// PEANUTS: ...`, `// PEANUTS begin`/`end` |
+| `scripts/pack_android.py` | 5 | `--mod-nro`; `mod_nros`; `place_nros` appends the mods' rows; the rewrite step and `--keep-code` take the mods' NROs | `# PEANUTS begin`/`end`, trailing `# PEANUTS: ...` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `start()` adds `ModRuntime.sdcardEnv`'s lines after the add-on ones | trailing `// PEANUTS: ...` |
+| `docs/env_switches.tsv` | 1 | the `DM_SDCARD` and `DM_SDCARD_OVERLAY` rows | `[PEANUTS]` in the rows |
+| `docs/advanced_settings.tsv` | 1 | their internal rows | none (a table without a comment column) |
+
+Peanuts-owned, no marker needed: `dev.peanuts.mods.ModImporter` (the folders beside `atmosphere/`, or a zip of nothing else), `ModStore` (`sdcard()`, `nros()`), `ModRuntime.sdcardEnv`, `dev.peanuts.build.ModBuild` and `ModdedBuild` (`Plan.nros`, `--mod-nro`), `dev.peanuts.settings.ModsSection` (**SD card files**), `peanuts/tests/test_mod_importer.py`, `test_modded_build.py`, `test_mod_nros.py`, `peanuts/docs/FAQ.md`. Not run: Cobalt on a device (no Fire Emblem Engage dump here) and the host tests (the host builds for Apple platforms and Android arm64 only).
+
+## Dead Cells on Android: the game note, Fast Prepare and zip_store (2026-11-28)
+
+The profile (`0100646009FBE000`, 1.25.0) from Banana Native, run on a Retroid Pocket Flip 2 (Turnip; its Qualcomm driver fails readiness) and an AYN Odin 2 (Qualcomm and Turnip). No `readiness.tsv` and no release-list rows: the maintainer adds those after their own device runs (`peanuts/docs/CONTRIBUTING.md`, "A new-game pull request").
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100646009FBE000/README.md` | 1 | "Tested on Android" (with frame rate, memory and Fast Prepare); the Mac's unconfirmed kill marked resolved on Android; two Open items for Android | `PEANUTS begin`/`end`, `<!-- PEANUTS -->` |
+| `dm/games/0100646009FBE000/game.tsv` | 1 | `zip_store .pak` (was `.pak:.metallib`): Android reads no `.metallib` | `# PEANUTS:` on the line above |
+| `dm/games/0100646009FBE000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: `res1.pak` | `# PEANUTS:` on its second line (build and version) |
+
+### EA BIG4 archives in the shader split, and SDK 3.4's longer compute control section (2026-11-29)
+
+`shader_split.py` reads EA's BIG4 archives by their table and only the members named `.big` or `.fxo`, through EASF and chunkzip, down to the GLSLC outputs of NXSHADER effects (FIFA 18: 330 shaders from `datax.big`). The Trails in the Sky rule for a compute output with a longer control section in its section header also takes one whose real code starts with a scheduling word (FIFA 18's `sh_irradiance_prefilter.cs`, SDK 3.4). [Reference](../docs/reference/shaders.md#nxshader-effects-in-ea-big4-archives-behind-easf-and-chunkzip).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/eabig.py` | new | BIG4 tables, chunkzip / chunzstd, EASF (the key found in `main`'s code, never stored) | Peanuts' own file (`# PEANUTS:` header) |
+| `dm/gfx/tools/shader_split.py` | 4 | `ea_big_shaders` / `ea_blob` and the `BIG4` case in `scan_file_in`; `DM_SPLIT_MAINS` in `main()`; `sched_word` and the widened Trails rule in `glslc_shaders` | `PEANUTS begin`/`end`, `PEANUTS`, `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_split_eabig.py` (new), `dm/tools/tests/test_unity_text_glslc.py` | new, 1 | the BIG4 / chunkzip test; the compute layout test's scheduling-word case | `PEANUTS` |
+| `docs/reference/shaders.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | `<!-- PEANUTS -->` / generated |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | `DM_SPLIT_MAINS` rows (internal: `shader_split.py` sets it) | `[PEANUTS]` / Peanuts' row |
+
+Upstream candidate: yes (the reader is general; the widened rule changes only outputs whose rule-read code area begins inside the header's control section).
+
+## Xenoblade Chronicles: Definitive Edition: raw uint views of packed formats, behind a profile option (2026-11-29, #640, tapionallanaire)
+
+Colony 9's roads read the game's A2B10G10R10 targets as uint shader images. `class_twin` gave packed 4-byte formats no integer twin (the images read as unbound), and with the twin
+Turnip on a7xx kept UBWC on the image, so the R32_UINT view read compressed blocks. The fix, as #640 proposed it: R32_UINT / R32_SINT twins for packed formats, and images whose format
+list holds a view of another texel layout made with `VK_IMAGE_COMPRESSION_DISABLED_EXT` (VK_EXT_image_compression_control). Narrowed so that every other game is unchanged: all of it,
+the twins, the uncompressed images and the device extension, is behind `DM_VK_UBWC_RAWVIEW` (default 0, restart), which this game's profile turns on with an `option` and `recommend any`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_tex.c` | 4 | `rawview_on()`; `class_twin` rows for packed 4-byte formats; the format list's `VkImageCompressionControlEXT` (`rawv`) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_dev.c` | 3 | the `VK_EXT_image_compression_control` extension and feature, only with `DM_VK_UBWC_RAWVIEW=1` | `PEANUTS` |
+| `dm/gfx/vk_android/vka.h` | 1 | `V.comp_ctl` | `PEANUTS` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_UBWC_RAWVIEW` in the restart-only table | `PEANUTS` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | the `DM_VK_UBWC_RAWVIEW` row | `[PEANUTS]` / Peanuts' row |
+
+Upstream candidate: no (Peanuts' Vulkan replay).
+
+### Profile key `image_raw32`: raw R32 views for integer shader images over 4-byte textures (2026-11-29)
+
+With `image_raw32 on`, an integer-class storage image over a colour texture of 4-byte texels of another class is viewed as `R32_UINT` / `R32_SINT`, the texel's raw bits, as a raw surface access (`SULD.D` / `SUST.D .B32`) takes it on the Switch, instead of the same-size view of the shader's class (`class_twin`), which returns only the red byte. Off by default; FIFA 18 (#98) is the first game to set it. [Reference](../docs/reference/shaders.md#raw-32-bit-loads-of-integer-storage-images-over-4-byte-textures-of-another-class).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_raw32.h`, `dm/host/tests/t_android_raw32.c` | new | `raw32_class` and its test | `PEANUTS` |
+| `dm/gfx/vk_android/vka_tex.c` | 2 | the include; `id_view` takes `raw32_class` (`DM_VK_RAW32` overrides the profile) | `PEANUTS` |
+| `dm/gfx/vk_android/vka_draw.c` | 1 | `DM_VK_RT_LOG`'s vertex-word line leaves room for a whole vertex (it overflowed at a 48-byte stride) | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/Makefile` | 2 | the `t_android_raw32` rule and its `run` line | `PEANUTS` |
+| `dm/games/game.py`, `dm/peanuts/profile/` (`profile_rt.h`, `gen_runtime_profile.py`, `game_profile_generic.h`, `test/dump_const.c`, `test/dump_runtime.c`) | 2, 1 each | `DM_GAME_IMAGE_RAW32`; the runtime profile's `image_raw32` field (appended: the schema changes) | `PEANUTS` |
+| `dm/tools/docs_patches.py` | 1 | the key's binding | `PEANUTS` |
+| `dm/games/README.md`, `docs/reference/shaders.md`, `docs/agents/symptoms.md`, `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | the key's row, the entry and its symptom line, `DM_VK_RAW32` rows | `<!-- PEANUTS -->` / `[PEANUTS]` / generated |
+
+Upstream candidate: yes, off by default (the profile mechanism is Peanuts' runtime profile; the rule itself is host-only).
+
+### Save commits keep the save folder itself (#485, PR #732; 2026-11-26)
+
+Android's `plat_rename_swap` no longer exchanges the save folder with `<id>.new` (`RENAME_EXCHANGE` gave it a new inode, and a sync tool watching it lost every commit):
+every commit brings the folder to the new version in place under the roll-forward journal that shared storage already used. After review: a failure after the journal
+marker returns -2 and keeps `<id>.new` (or `.work.re`) for the roll-forward, which the next commit or mount runs; stage 2 gives each folder the new version's mode and
+attributes; save sync's pull copies the local save to its backup first and stages the cloud's save as `<id>.new`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/plat/plat_android.c` | 4 | no `RENAME_EXCHANGE`; `swap_dir_meta`; stage 2 sets folders' mode and attributes; `plat_rename_swap` returns -2 after its marker | `PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/host/plat/plat.h` | 1 | the `plat_rename_swap` / `plat_swap_recover` contract on Apple and Android | `PEANUTS begin`/`end` |
+| `dm/host/hle_fs.c` | 5 | a commit finishes a pending journal first and refuses while one stays; -2 keeps `.new` / `.re`; a mount drops a stopped reclone's journal; a mount whose recovery leaves a marker keeps `.new` and mounts the save read-only (landing fix-up 2026-11-29) | `PEANUTS` |
+| `dm/host/save_sync.c` | 1 | `pull` on Android: backup copy, `<id>.new` staging, -2 kept; refused while a marker stays after recovery (landing fix-up 2026-11-29) | `PEANUTS begin`/`end` |
+| `dm/tools/tests/test_android_saves.py` | 3 | `swap_code` keeps `plat_rename_swap`; the harness stubs `swap_dir_meta` and exits 2 on -2; `HostSwap`'s three tests | `PEANUTS`, `PEANUTS begin`/`end` |
+| `docs/reference/services.md`, `docs/agents/symptoms.md` (generated) | 1 each | the entry "Commits keep the Android save folder itself" | `PEANUTS begin`/`end`, `(PEANUTS, Android)` |
+| `android/PORTING.md`, `dm/games/01006BB00C6F0000/README.md` | 1 each | the `plat_rename_swap` row; the game note's line | `<!-- PEANUTS -->` |
+
+### Save commits copy only what changed (#571, PR #733; 2026-11-26)
+
+On Android a commit copies into `<id>.new` only the files that changed since the save, with a `.dm-keep` list of everything the new version holds, and stage 1 removes
+from the save only what that list lacks; a mount brings `.work` up to the save in place instead of copying it again. A file is replaced by unlink and rename, so the
+media provider no longer restores the old date on shared storage. A folder whose mode or attributes changed goes into the copy, and folders made for a changed file
+carry their attributes. The Mac keeps its copy-on-write clone and swap.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/plat/plat_android.c` | 11 | `plat_clone_changed`, `plat_update_tree`; `.dm-keep` in stage 1; stage 2 replaces a file or folder of the other kind; `copy_file`'s `times` | `PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/host/plat/plat.h`, `dm/host/plat/plat_apple.h` | 1 each | the two functions; on the Mac a full clone and no update | `PEANUTS begin`/`end` |
+| `dm/host/hle_fs.c` | 2 | a commit copies what changed; a mount updates `.work` | `PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/SaveStore.java` | 6 | the launcher's journal reads `.dm-keep` and replaces as stage 2 does | `PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/tools/tests/test_android_saves.py` | 3 | the delta scenarios, checked on both sides; `HostDelta`: folder attributes and mode with real xattrs | `PEANUTS`, `PEANUTS begin`/`end` |
+
+### `DM_MEM_FILEBACK_RAM_GB` default threshold (9 GiB)
+
+| File | Hunks | Purpose | Marker |
+| :--- | :--- | :--- | :--- |
+| `dm/gfx/vk_android/vka_mem.c` | 2 | `fb_kinds()`: lower default `DM_MEM_FILEBACK_RAM_GB` threshold from `11` to `9` GiB so 12 GB Android phones (`MemTotal` ~10.95 GiB after OS/firmware reservations) do not auto-enable file-backed shader pools | `// PEANUTS` |
+| `docs/env_switches.tsv` | 2 | update `DM_MEM_FILEBACK` and `DM_MEM_FILEBACK_RAM_GB` rows from `11` to `9` GiB | `[PEANUTS]` (allow-listed) |
+| `docs/reference/memory.md` | 1 | the `DM_MEM_FILEBACK` entry's Open line: the shader kind's default follows the RAM rule (9 GiB) | inline `PEANUTS:` |
+
+### SHIN MEGAMI TENSEI V: Vengeance (010069C01AB82000): the Android status note (2026-11-30)
+
+The PC builder decodes the game's Oodle pak shaders with the `unoodle` worker (`PC_DECODE`, Peanuts-only `peanuts/scripts/peanuts_build.py`): a PC build of 1.0.3 split exactly the profile's 19,746 keys. The game note gains an Android section with the PC build's evidence and what a phone run still has to measure. The profile's `game.tsv` and tables are unchanged.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010069C01AB82000/README.md` | 1 | section "Android (Peanuts Native)" | `<!-- PEANUTS -->` |
+
+Upstream candidate: no (Peanuts' Android status).
+
+## Hollow Knight on Android: the game note, Fast Prepare and zip_store (2026-11-29)
+
+The profile (`0100633007D48000`, 1.5.12620) from Banana Native, run on a Retroid Pocket Flip 2 (Turnip) and an AYN Odin 2 (Qualcomm and Turnip). No `readiness.tsv` and no release-list rows: the maintainer adds those after their own device runs (`peanuts/docs/CONTRIBUTING.md`, "A new-game pull request").
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100633007D48000/README.md` | 2 | "Tested on Android" (with frame rate, memory and Fast Prepare); the Mac's sound and input item marked checked on Android; an Open item for Android | `PEANUTS begin`/`end`, `<!-- PEANUTS -->` |
+| `dm/games/0100633007D48000/game.tsv` | 1 | `zip_store .dat:.mp4:.resource:.ress` (was with `:.metallib`): Android reads no `.metallib` | `# PEANUTS:` on the line above |
+| `dm/games/0100633007D48000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: 12 RomFS files | `# PEANUTS:` on its second line (build and version) |
+
+## Hollow Knight: Silksong on Android: the game note, push_desc_qcom_old, Fast Prepare and zip_store (2026-11-29)
+
+The profile (`010013C00E930000`, 1.0.30000) from Banana Native, run on a Retroid Pocket Flip 2 (Turnip) and an AYN Odin 2 (Qualcomm and Turnip). No `readiness.tsv` and no release-list rows: the maintainer adds those after their own device runs (`peanuts/docs/CONTRIBUTING.md`, "A new-game pull request").
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010013C00E930000/README.md` | 3 | a "What it needs" row for `push_desc_qcom_old off`; "Tested on Android" (with the push-descriptor runs, frame rate, memory and Fast Prepare); the Mac's geometry-shader item noted for Android; an Open item for Android | `PEANUTS begin`/`end`, `<!-- PEANUTS -->` |
+| `dm/games/010013C00E930000/game.tsv` | 2 | `zip_store .assets:.bin:.bundle:.dat:.mp4:.ress` (was with `:.metallib`): Android reads no `.metallib`; `push_desc_qcom_old off` in a new Rendering section: lighting artefacts on Qualcomm's driver before 512.800 | `# PEANUTS:` on the line above each |
+| `dm/games/010013C00E930000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: 20 RomFS files | `# PEANUTS:` on its second line (build and version) |
+
+## A program with no vertex shader leaves the vertex stage bound (2026-11-30)
+
+Captain Tsubasa: Rise of New Champions (Tamsoft, SDK 9.3.0) drew nothing on Android: nn::gfx binds its one-stage programs (a vertex-only and a pixel-only one per BNSH, made without separation) with all graphics stage bits (0x1f), and the replay gave the vertex stage to the pixel program. On Maxwell the vertex stage cannot be disabled, so the vertex shader bound before stays: `vka_state_op` now leaves it when the new program is known to have no vertex shader (docs/reference/rendering.md, "A program with no vertex shader leaves the vertex stage bound"). Every game; programs with a vertex shader bind as before.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_draw.c` | 4 | include `vka_bindprog.h`; `prog_ps` (the serial cache lookup, taken out of `resolve`) with a forward declaration; `OP_BIND_PROGRAM` replaces the stages of `vka_bindprog_mask` | `PEANUTS` on each hunk |
+| `dm/gfx/vk_android/vka_bindprog.h` | new | `vka_bindprog_mask`: the graphics stages a bind replaces | `PEANUTS` header |
+| `dm/host/tests/t_android_bindprog.c` | new | the mask cases and the Tsubasa / Dread bind sequences | `PEANUTS` header |
+| `dm/host/tests/Makefile` | 2 | `t_android_bindprog` in `run` | `# PEANUTS:` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1 each | the section and its symptom line | docs |
+
+Not in the shader chain: no library rebuild. Upstream candidate: yes (a replay semantics fix for any nn::gfx game with one-stage shaders made without separation).
+
+### Shader members of Yacht Club Games' YCD containers in the shader split (2026-11-30)
+
+`shader_split.py` reads a file that starts with `YCD\0` by its member table (a `.pak.yc`; a YCD container with no member table goes on to the other readers): the `.vert.bin` / `.frag.bin` members are taken whole as `{control length, code length, control section, code area}` shaders, the `shaders/shader.db` member gives the vertex / pixel pairs, and every other member is scanned as a loose file (Mina the Hollower: 110 shaders, 120 pairs from `shaders.pak.yc`). [Reference](../docs/reference/shaders.md#shader-members-of-yacht-club-games-ycd-containers).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/ycd.py` | new | YCD headers, `.pak.yc` member tables, shader members, `shader.db` programs | Peanuts' own file (`# PEANUTS:` header) |
+| `dm/gfx/tools/shader_split.py` | 3 | the YCD source line in the header; `ycd_pak_table` / `ycd_shaders`; the `YCD\0` case in `scan_file_in` | `PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/tools/tests/test_split_ycd.py` | new | the member table, shader members and `shader.db` pairs, and a YCD file with no member table, on synthetic files | `PEANUTS` |
+| `docs/reference/shaders.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | `<!-- PEANUTS -->` / generated |
+
+Upstream candidate: yes (the reader is general; only files that start with `YCD\0` and parse as a member table change).
+
+### Unreal pak version 9 (frozen index) in the shader split (2026-11-30)
+
+One Piece Odyssey Deluxe Edition (UE 4.25) ships version 9 paks (`PakFile_Version_FrozenIndex`): the footer has one more byte than version 8, `bIndexIsFrozen`, between the SHA-1 and the compression names (magic 0xcd from the end), and all three of its paks have the index frozen (a memory image of `FPakFile`, UTF-16 names). `uepak.py` read only 4, 7, 8 and 11, and `unreal_paks` swallowed the footer error, so the split reported `shaders: 0` with no `[RED]`. With this change the split reads the two shader code archives in `pakchunk0` (36,338 shaders).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/uepak.py` | 8 | version 9 footer (`magic_back` 0xcd, `footer` names one byte later); `frozen()` and `frozen_index()` (the frozen index, layout as CUE4Parse reads it, every pointer and count checked); `Pak` reads a frozen index; `inline_shaders` returns False for a v9 pak whose index names `.ushaderbytecode`, None for one with no `.uexp`; `job(pak_decode=)` for archives the pak compressed with the game's codec (LZ5); `unreal_paks` prints `[RED]` for a file with the pak magic in its last 0x100 bytes whose footer is not read (`magic_near_end`) | `PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/gfx/tools/ue_ondevice.py` | 1 | `decode` passes a lazy `pak_decode` to `uepak.job`: the game host (or the `DM_OODLE_OOZ` worker) starts on the first such block only; a clear ValueError without a decoder | `PEANUTS` |
+| `dm/tools/tests/test_uepak_v9.py` | new | synthetic v9 paks, legacy and frozen index, stored / Zlib / stub-LZ5 entries, a v2 archive with LZ4 shaders: footer, frozen flag, `Pak.read`, `job` + `finish`, `ue_ondevice.decode` with a stub `DM_OODLE_OOZ` worker, the no-decoder error, movie paks, a damaged image, the new `[RED]` | `PEANUTS:` in the docstring |
+
+Not in the shader chain (`VK_FILES`): no library rebuild. Upstream candidate: yes (a reader gap any UE 4.25 title with a frozen index has).
+
+### On-device Build of an all-run-time-shader profile (The Binding of Isaac: Afterbirth+, 2026-11-30)
+
+The app's Build stopped at the first pass for a profile whose every shader is a GLSLC run-time capture (`emptySplit`, then the empty selection, then `vk_android_delta.py package_keys`), before Build's capture boot could run. Such a profile is now told from its map (`RuntimeShaderMap.allRuntime`: every `.bin` row `/glslc_capture/`, at least one; only `010021C000B6A000` among the shipped profiles): its empty first split passes, every key is validated absent (`missingRuntime`, unchanged), the first library is empty, the capture boot collects the shaders and the second pass builds the full library, which `BuildService.stepRuntimeShaders` still requires complete. FE3H's mixed path and every other game's are unchanged; an empty split of any other game is still refused.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/peanuts/build/RuntimeShaderMap.java` | 1 | `allRuntime(File)` | `PEANUTS begin`/`end` |
+| `android/app/src/ondevice/java/dev/nxnative/android/PackService.java` | 3 | `emptySplit` passes an all-run-time profile; the empty-selection stop skips its validated first pass; `allRuntime(Job)` helper | `PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/gfx/tools/vk_android_delta.py`, `dm/gfx/tools/vk_android_build.py`, `dm/gfx/tools/vk_android_same.tsv` | 1 each | `package_keys` runtime keys; see "Shader-chain exceptions" | `PEANUTS begin`/`end`, `# PEANUTS:`; the `.tsv` row allow-listed |
+| `peanuts/tests/test_runtime_shader_map.py`, `dm/tools/tests/test_android_shader_delta.py` | 1-2 each | `test_all_runtime_profiles`, `test_all_runtime_first_pass` | `PEANUTS`, `PEANUTS begin`/`end` |
+| `docs/reference/shaders.md`, `peanuts/docs/CONTRIBUTING.md` | 1 each | the first pass of an all-run-time profile | `**PEANUTS:**` |
+
+Upstream candidate: yes, with the phone's run-time shader capture.
+
+### Mega Man 11 (0100B0C0086B0000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for Mega Man 11 (1.0.1, `v65536`), Capcom's MT Framework on SDK 4.5.0. Packed on the PC, played on an AYN Thor (Turnip 27.0.0-R2).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100B0C0086B0000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Mega Man 11 (`1.0.1`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+
+Frame rate: no caps, only Game owned (MT Framework runs fixed frames; a 30 cap ran it slow on the AYN Thor, Turnip 27.0.0-R2, 2026-11-30); the reason is a comment block at the end of `game.tsv`.
+
+### Ori and the Will of the Wisps (01008DD013200000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for Ori and the Will of the Wisps (1.2.1, `v196608`), Unity 2018.4.24f1 on SDK 9.4.0. Packed on the PC, played on an AYN Thor (Turnip 27.0.0-R2). Uses #914's program keys by serial.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01008DD013200000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Ori and the Will of the Wisps (`1.2.1`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `present_interval display`, caps 30 to 120 fps (`fps_limit 60`, `fps_limit_max 120`, `fps_limit_min 30`). 30 to 120 kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30); 20 ran slow.
+
+### Europa (0100C8E01DD16000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for Europa (1.4.0, `v262144`), Unreal Engine 4.26 / 4.27 on SDK 17.5.3. Packed on the PC (split with the ooz worker, `DM_OODLE_OOZ`), played on an AYN Thor (Turnip 27.0.0-R2) with `recommend any pso_async=off`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100C8E01DD16000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Europa (`1.4.0`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `fps_target 60`, `present_interval display`, caps 20 to 120 fps and the two FPSLocker Warehouse rows for 1.4.0 (`t.MaxFPS`, `r.VSync`). Every cap kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30).
+
+### No More Heroes 3 (01007C600EB42000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for No More Heroes 3 (1.1.1, `v262144`), Unreal Engine 4.26 / 4.27 on SDK 10.4.1. Provisional: packed on the PC (Unreal shader code archives, LZ4, decoded by the split with `DM_UE_DECODE`), played on an AYN Thor (Turnip 27.0.0-R2) through the prologue with `recommend any pso_async=off`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01007C600EB42000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for No More Heroes 3 (`1.1.1`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `fps_target 60`, `present_interval display`, caps 20 to 120 fps and two reviewed rows of our own for 1.1.1 (`t.MaxFPS`, `r.VSync`; the Warehouse has no config for this game). Every cap kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30).
+
+### Master Detective Archives: RAIN CODE (0100149019460000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for Master Detective Archives: RAIN CODE (1.4.0, `v458752`), Unreal Engine 4 (IoStore) on SDK 14.3.0. Provisional: packed on the PC (shaders inline in the cooked IoStore packages, Oodle, decoded by the split with the ooz worker), played on an AYN Thor (Turnip 27.0.0-R2) through the prologue with `recommend any pso_async=off`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100149019460000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Master Detective Archives: RAIN CODE (`1.4.0`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `fps_target 60`, `present_interval display`, caps 20 to 120 fps and the two FPSLocker Warehouse rows for 1.4.0 (`t.MaxFPS`, `r.VSync`). Every cap kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30).
+
+### Captain Tsubasa: Rise of New Champions (0100EAE010560000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for Captain Tsubasa: Rise of New Champions (update `v1048576`), Tamsoft's in-house engine on SDK 9.3.0. Provisional: packed on the PC (523 plain NVN shaders in `tam_sys/Shader`, read by the split directly), played on an AYN Thor (Turnip 27.0.0-R2) with the host fix for programs with no vertex shader.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100EAE010560000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Captain Tsubasa: Rise of New Champions (`v1048576`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `fps_limit 60` (caps up to 60, the game keeps its own present interval). 60 kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30); 20 and 30 not measured.
+
+### Mina the Hollower (0100DCD01F306000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for Mina the Hollower (1.0.0, `v0`), Yacht Club Games' engine on SDK 21.4.3. Provisional: packed on the PC through the YCD reader. It plays on the AYN Thor into the prologue with a 32 GB alias region: SDK 21 keeps the 1 GB node area, and the game takes 16 GB + 2 × 4 GB of address regions.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100DCD01F306000/` (new: `game.tsv`, `README.md`, shader tables, `shader_files.tsv`) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for Mina the Hollower (`1.0.0`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/reference/memory.md` | 1 | Mina the Hollower in the SDK 21 node-area entry | `<!-- PEANUTS -->` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `present_interval display`, caps 30 to 60 fps (`fps_limit 60`, `fps_limit_min 30`). 30 and 60 kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30); 20 ran at about 2/3.
+
+### One Piece Odyssey Deluxe Edition (0100D9601A994000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for One Piece Odyssey Deluxe Edition (1.0.0, `v0`), Unreal Engine 4.25 on SDK 15.3.0. Provisional: packed on the PC (36,338 shaders from the two shader code archives in pakchunk0, read with the version 9 frozen-index reader of #1176; no LZ5 needed), played on an AYN Thor (Turnip 27.0.0-R2) to free control in the first area.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100D9601A994000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for One Piece Odyssey Deluxe Edition (`1.0.0`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: `fps_target 60`, `present_interval display`, caps 20 to 120 fps and three rows from the FPSLocker Warehouse config for 1.0.0, with its `t.MaxFPS` and `r.VSync` addresses swapped back (checked on the device). Every cap kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30).
+
+Upstream candidate: yes (the game profile).
+
+### AI: THE SOMNIUM FILES - nirvanA Initiative (0100713016CCC000) memory layout for Android (2026-11-30)
+
+With the host's map limit, the profile's 1 GB pool ran out right after the opening movies of a new game on Android (MapPhysicalMemory refused at 0.94 GB mapped, then SIGSEGV at `main+0x986548`). Advance Wars 1+2: Re-Boot Camp's layout (16 GB alias region, retail pool) fixed it; 1.26 GB mapped into the first investigation. AYN Thor, Turnip 27.0.0-R2.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100713016CCC000/game.tsv` | 2 | `mem_reserve 0x428000000`, `mem_alias 0x400000000`, `app_pool 0xCD500000` (were `0x140000000`, `0x118000000`, `0x40000000`); the frame rate block at the end (`fps_modes 60`, `fps_limit 60`) | `# PEANUTS:` on the lines above |
+| `dm/games/0100713016CCC000/README.md` | 3 | the layout's row in the table, a Memory bullet (the crash, the fix, what was measured) and a Rendering bullet (Android frame rate: 60 only) | `PEANUTS`, `<!-- PEANUTS -->` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Frame rate: only 60 and Game owned are offered (`fps_modes 60`, 60 by default). On the AYN Thor (Turnip 27.0.0-R2, 2026-11-30) the camera turn scaled with the frame rate: about 1/3, 1/2 and 2 times the 60 fps turn at 20, 30 and 120.
+
+Upstream candidate: no (Android address space only; the frame rate rows are Android launcher keys).
+
+### DRAGON QUEST XI S (01006C300E9F0000) frame rate caps on Android (2026-11-30)
+
+Caps from 20 to 120 fps on Android with the six FPSLocker Warehouse rows for 1.0.4: `t.MaxFPS` follows the cap, `r.VSync` off, and the four dynamic-resolution time budgets scale with the cap. `fps_target 60` stays. Every cap kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30); the field stayed GPU-bound at 48-49 fps at caps of 60 and above.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01006C300E9F0000/game.tsv` | 1 | `present_interval display`, `fps_limit 60`, `fps_limit_max 120` and six `fpslocker` rows at the end | `# PEANUTS:` on the lines above |
+| `dm/games/01006C300E9F0000/README.md` | 1 | a Frame rate bullet: the Android caps, the rows and the Thor results | `<!-- PEANUTS -->` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+
+Upstream candidate: no (Android launcher keys and build-bound rows).
+
+### The Binding of Isaac: Afterbirth+ (010021C000B6A000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for The Binding of Isaac: Afterbirth+ (1.7.9b, `v524288`, with the Repentance DLC), Nicalis' KAGE engine on SDK 13.3.5. The game compiles all its shaders at run time with GLSLC; the tables come from a device capture (`DM_GLSLC_CAPTURE`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010021C000B6A000/` (new: `game.tsv`, `README.md`, shader tables) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for The Binding of Isaac: Afterbirth+ (`1.7.9b`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | generated | `dm/tools/docs_patches.py` | (generated) |
+| `dm/tools/tests/test_android_stats_cap.py` | 1 | `010021C000B6A000` in `OWNED_BEFORE`: it joins the 60 fps default (`fps_limit_present 1`, no `fps_limit`) | `# PEANUTS:` |
+
+Frame rate: `fps_limit_present 1`, `fps_modes 20,30,60`. With Repentance, 20, 30 and 60 kept game speed on the AYN Thor (Turnip 27.0.0-R2, 2026-11-30); 45 ran about 1.5 times fast.
+
+Upstream candidate: yes (the game profile).
+
+## shader_split: KTGL LINKDATA with its index inside (`.lnk`) (2026-11-29)
+
+The split's reader of KTGL LINKDATA archives that carry their index inside (`data_NN.lnk`), needed by DEAD OR ALIVE Xtreme 3 Scarlet's profile (#941). The shader reader is not a shader-cache input (`dmsh_chain.py` `FILES`), so no library version moves.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/shader_split.py` | 3 | `lnk_entries`, `kt_lnk`, `linkdata_entries` and their use in `linkdata_jobs` / `linkdata_shaders`, plus a header line: LINKDATA archives that carry their index inside (`data_NN.lnk`), whose compressed entries are 0x10-aligned chunks of a `u32` (`0x8000 |` zlib length, or plain length) and its bytes. `linkdata_entries` tries the index beside the archive first (`linkdata_index`: Three Houses' `DATA0.bin`, Pokopia's `LI_*.IDX`; the same tuples as before) and reads the index inside a `.lnk` only when there is none; both callers take its entries. The game's split went from 23 shaders to 544. Checked on all 7,873 compressed entries of the game's update and add-on archives. Upstream candidate: yes | `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_split_linkdata.py` | new | synthetic `.lnk` (compressed and plain chunks, cut, broken zlib, size mismatch) and a `DATA0.bin` / `DATA1.bin` pair, through `linkdata_jobs` and `linkdata_shaders`; it passes on the reader before and after the change | `PEANUTS` |
+| `docs/reference/shaders.md`, `docs/agents/01-extract.md` | 1 each | the `.lnk` form under SPKG packages in KTGL LINKDATA, and beside Three Houses' LINKDATA | `PEANUTS` |
+## Broforce on Android: a new profile (2026-11-30)
+
+A new profile, `dm/games/010060A00B53C000/` (1.1.3167, v327680), made from the NSP script's provisional one and run on an AYN Odin 2 (Qualcomm and Turnip). Banana Native and nxnative have no profile for it. No `readiness.tsv` and no release-list rows: the maintainer adds those after their own device runs (`peanuts/docs/CONTRIBUTING.md`, "A new-game pull request").
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010060A00B53C000/game.tsv`, `README.md` | new | the profile (provisional, with `mem_used 0x5a00000`) and the note | `# PEANUTS:` in the header and above the line set by hand; `<!-- PEANUTS -->` first in the note |
+| `dm/games/010060A00B53C000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: 15 RomFS files | `# PEANUTS:` on its second line (build and version) |
+| `dm/games/010060A00B53C000/` generated tables (`shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`) | new | as the NSP script and `shader_split.py` wrote them | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 1 | the game's row | `<!-- PEANUTS -->` in its last cell |
+
+Upstream candidate: could be (Banana Native has no profile for Broforce; it was not run on the Mac).
+### Shader images viewed in the format the shader declares (2026-11-29)
+
+Kirby Star Allies' fire, ice and freeze marks drew black: the decal shaders load the G-buffer through images declared `r32ui` / `rg32ui`, and the replay viewed them in the texture's own channels. `vka_imgdecl.h` reads each set-0 shader image's declared format; such a binding is viewed in it when the texel size matches. Off on Qualcomm's driver (`VK_DRIVER_ID_QUALCOMM_PROPRIETARY`, `DM_VK_IMG_DECL`): without UBWC its G-buffer draws in vertical strips (cause open, docs/reference/rendering.md).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_imgdecl.h` | new | the declared-format reader | `// PEANUTS:` |
+| `dm/gfx/vk_android/vka.h`, `vka_draw.c`, `vka_shader.c`, `vka_tex.c`, `vka_ctl.c` | several | the view in the declared format, the Qualcomm gate, the log line with the count of shaders that declare a format (file-scope counter and `vka_shader_imgdecl_count`), the `ctl stats` line with the exact total, the fallback to the texture's own view when the declared one cannot be made | `// PEANUTS` |
+| `dm/gfx/vk_android/vka_auto.h` | 1 | the `[auto]` rule: `DM_VK_IMG_DECL=0` on Qualcomm's driver | `(PEANUTS)` |
+| `dm/host/tests/t_android_auto.c`, `Makefile`; `t_android_imgdecl.c` (new) | 3 | the rule counts on Qualcomm's driver; the scan's test | `// PEANUTS` / `# PEANUTS` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | the `DM_VK_IMG_DECL` rows | generated rows |
+
+Upstream candidate: yes.
+
+## BALL x PIT on Android: update 1.308, the game note, Fast Prepare, zip_store and pad_layout (2026-11-29)
+
+The profile (`010086A022444000`) from Banana Native, made on the Mac for 1.293; 1.308 (v524288) added, its tables remade, and run on an AYN Odin 2 (Turnip and Qualcomm). No `readiness.tsv` and no release-list rows: the maintainer adds those after their own device runs (`peanuts/docs/CONTRIBUTING.md`, "A new-game pull request").
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/010086A022444000/game.tsv` | 2 | a `build` row for 1.308 (only `main` changed), `package` and `shader_versions` v524288; `zip_store` without `:.metallib`; the 1.308 shader count; no `pad_layout` (Android reads neither) | `# PEANUTS:` on the line above each |
+| `dm/games/010086A022444000/README.md` | 2 | the header's 1.308 pointer; "Tested on Android" (1.308, the runs, the Qualcomm block artefacts, frame rate, memory and Fast Prepare); an Open section | `<!-- PEANUTS -->`, `PEANUTS begin`/`end` |
+| `dm/games/010086A022444000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: 20 RomFS files | `# PEANUTS:` on its second line (build and version) |
+| `dm/games/010086A022444000/shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` | whole | remade by `shader_split.py` from 1.308: 45,595 shaders (1.293: 38,099) | `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 1 | BALL x PIT's version 1.293 → 1.308 | `<!-- PEANUTS -->` in the row's last cell |
+
+## Pepper Grinder on Android: a new profile (2026-11-29)
+
+A new profile, `dm/games/0100B98019068000/` (1.0.4, v262144), made from the NSP script's provisional one and run on an AYN Odin 2 (Qualcomm and Turnip). Banana Native and nxnative have no profile for it. No `readiness.tsv` and no release-list rows: the maintainer adds those after their own device runs (`peanuts/docs/CONTRIBUTING.md`, "A new-game pull request").
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100B98019068000/game.tsv`, `README.md` | new | the profile (provisional, with `shader_groups /Assets.dat=assets` and `mem_used 0x54f4000`) and the note | `# PEANUTS:` in the header and above each line set by hand; `<!-- PEANUTS -->` first in the note |
+| `dm/games/0100B98019068000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: `Assets.dat` | `# PEANUTS:` on its second line (build and version) |
+| `dm/games/0100B98019068000/` generated tables (`shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`) | new | as the NSP script and `shader_split.py` wrote them | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 1 | the game's row | `<!-- PEANUTS -->` in its last cell |
+| `docs/agents/game-patches.md` | 2 | regenerated by `dm/tools/docs_patches.py`: Pepper Grinder 1.0.4 among the games of `sdk` `12f16103…`, and that row's game count | generated (`docs_patches.py`) |
+
+Upstream candidate: could be (Banana Native has no profile for Pepper Grinder; it was not run on the Mac).
+
+## Companions without a second screen: a TV either way, and the in-game menu (2026-11-29, #1013)
+
+A game's companion only loaded on a device with a second screen of its own: elsewhere its Second screen was Off by default and the build did not even install it.
+Now it installs and loads on every device. A second screen shows it as before; while Play on the TV has the game on a TV, the device's own screen shows it instead
+of going black, as #774 asks (its AYN Odin 2 kept Home in front of the companion with Second screen On: not reproduced here); Settings › Screens has a switch, Companion on a TV, which keeps the game on the device and puts the companion on a TV or monitor (#1087;
+Play on the TV comes first); on a device with one screen the in-game menu has a Companion row that opens the page over the game until Back or B. The game runs on behind it:
+the companion runtime only ticks while the game does (`dm/peanuts/peanuts.c` `rt_thread`), so a page over a paused game would stand still.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 0 | the `Companion.env` hook's comment: Off is no longer the default without a second display | trailing `// PEANUTS: ...` |
+| `android/app/src/main/java/dev/nxnative/android/InGamePanel.java` | 3 | `attach`: the Companion row after Pause when `Companion.inMenu`; its field; `reset` clears it | `// PEANUTS` |
+
+Peanuts' own: `dev.peanuts.Companion` (`companionDisplay`, `inMenu`, `notHere`, `openHere`), `CompanionDialog` (new), `PeanutsPrefs` (`tvCompanion`, `installCompanion`'s
+default), `settings.CompanionSection` (the default and the row's text), `ui.LibrarySettings` (the switch), `ui.SettingsSections`,
+`ui.SettingsHelp`.
+Tests: `peanuts/tests/test_tv_screens.py`, `peanuts/tests/test_ingame_menus.py`. Upstream candidate: no (it is Peanuts' companion).
+
+## The companion beside the game on one screen, with a controller (2026-11-29, #1013)
+
+On a device without a second screen of its own, while a controller is connected, the game and its companion share the screen: the game's surface and its
+touch layer take the game's area, the companion's page the rest of the window in a SurfaceView of its own (so a new frame of the page does not make the
+game's window draw again). Side by side or stacked, whichever leaves both bigger (`BesideLayout.auto`); Arrange screens in the in-game menu moves and
+resizes the two and keeps the arrangement per game and screen shape. Without a controller the touch controls need the whole screen, so the game keeps it,
+as on #1134. Settings › Screens › Companion beside the game turns it off. The runtime's `@screen.mode` stays "physical": the page is drawn and its touches
+are mapped as on the second screen.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 3 | `onCreate` after the touch layer: `CompanionBeside.attach(this, root, surface, controls)`; `padConnected` and `onInputDeviceRemoved` beside `controls.setGamepad`: `CompanionBeside.gamepad(this, connected)` | trailing `// PEANUTS: ...` |
+| `android/app/src/main/java/dev/nxnative/android/InGamePanel.java` | 2 | `attach`: the Arrange screens row after Companion; its field and `reset` | `// PEANUTS` |
+
+Peanuts' own: `dev.peanuts.CompanionBeside`, `BesideLayout`, `ArrangeScreens` (new), `CompanionPage` (`PageSurface`, the page in the game's own window, the
+count of pages that show), `Companion` (`besideFree`, the calls that tell `CompanionBeside`), `PeanutsPrefs` (`beside`; `besideLayout` in a file of its own, `peanuts_beside`, which only the game process writes), `ui.LibrarySettings`,
+`ui.SettingsSections`, `ui.SettingsHelp`. Tests: `peanuts/tests/test_companion_beside.py` (`BesideLayoutJvmTest`), `peanuts/tests/test_ingame_menus.py`.
+Upstream candidate: no (it is Peanuts' companion).
+
+## The shaders a files mod brings (2026-11-29)
+
+A files mod with models of its own brings shaders the game's library lacks, and the host left their draws out. Each mod with files now gets a library of those
+shaders beside its files (`dm/peanuts/mods/mod_shaders.py`: `shader_split.py`'s scan of the mod's files, the game's keys left out, `vk_android_build.py` on the
+rest), made by the packer after the install and before a start, and the host searches it after the game's. [Shaders a mod brings](../android/SHADERS.md#shaders-a-mod-brings).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_shader.c` | 6 | `mod_libs_load` / `lib_find` (one span) and its call in `lib_load`; `vka_shader_by_key`, `vka_shader_lib_has`, `vka_shaders_by_keys` and `vka_prog_shaders` look a key up through `lib_find` | `// PEANUTS begin`/`end`, `// PEANUTS:` |
+| `android/app/src/ondevice/java/dev/nxnative/android/PackService.java` | 3 | `MSG_MOD_SHADERS*`; their cases in `handle`; `modShaders` / `modShadersDone` (one span) | `/** PEANUTS: */`, `// PEANUTS:`, `// PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 | `launch` goes on through `launchModShaders` (in the upgrade's span) | `PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | the `DM_VK_SHLIB_MODS` line after the mods' `DM_ROMFS_OVERLAY` | `// PEANUTS:` |
+| `android/app/build.gradle` | 1 | `dm/peanuts/mods/*.py` into `tools.zip` | `// PEANUTS:` |
+| `android/SHADERS.md`, `docs/reference/shaders.md`, `docs/agents/symptoms.md`, `dm/games/0100152000022000/README.md` | 1 each | the section, the entry, its symptom line, the game note's line | `<!-- PEANUTS -->` spans / generated |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | the `DM_VK_SHLIB_MODS` row (internal: the launcher sets it) | `[PEANUTS]` / Peanuts' row |
+
+Peanuts' own files: `dm/peanuts/mods/mod_shaders.py`, `dev.peanuts.mods.ModShaders`, `dev.peanuts.build.ModShadersUi`, `ModRuntime.shadersTodo` / `shadersEnv`,
+the install's question in `ModsSection.importDone`, `peanuts/tests/test_mod_shaders.py`, `test_mod_shaders_java.py`, `ModShadersJvmTest`.
+
+Upstream candidate: no (Peanuts' mods).
+
+### amiibo: a virtual stand the app places amiibo on (2026-11-24, GitHub issue #582, Part A: engine and store)
+### amiibo: a virtual stand the app places amiibo on (2026-11-24, GitHub issue #582, Part A: engine and store; opt-in since 2026-11-26)
+
+Games read amiibo through `nn::nfp`, which upstream's `hle_sdk16.c` takes over with one NFC device that never finds a tag. The take-over sits above
+the SDK's NFC service and above the figures' encryption, so a game asks for plain TagInfo, ModelInfo, CommonInfo, RegisterInfo and application area
+bytes: a virtual tag needs no amiibo keys. `dm/peanuts/peanuts_amiibo.c` takes over the same nfc and nfp symbols, only in a game the player turned
+amiibo on for (2026-11-26, igawa6's review of #711: an opt-in, not a replacement for every game). Settings › Users › amiibo (off by default) and the
+game's own amiibo switch in its Game options (`dev.peanuts.amiibo.AmiiboSwitch`) start the game with `PN_AMIIBO=1`; the loader's `force_lookup` asks
+`peanuts_amiibo_force` before its own table, which answers only then. Its take-overs sit in a table of their own (the section `pnamiibo`, as
+`HLE_FORCE` builds `swforce`), so `hle_sdk16.c`'s block stays unchanged and every other game gets it as before. With amiibo on:
+the app places an amiibo (`Bridge.amiiboPlace`, the amiibo's ID, the tag's UID, the nickname, the player's Mii as owner, the dates and the games' data it
+keeps), the activate event is signalled, the game mounts and reads it, its writes (Flush, Create and Recreate of its area) go to the amiibo's folder from a
+helper thread, and a second after the game unmounted it the tag leaves the stand on its own (the deactivate event), as Breath of the Wild expects. An
+amiibo placed in advance is found 0.3 s after the game's next search. Areas are kept per access ID, so one amiibo serves every game. `nn::nfc::IsNfcEnabled`
+answers on now (upstream's open note: nfp and nfc agree). The amiibo settings applets end at once (already registered, nothing to erase or restore).
+`Bridge.amiiboStatus` tells the app whether the game searches and what lies on the stand. The app's side, `dev.peanuts.amiibo`: AmiiboAPI's table
+(MIT) offline (`peanuts/scripts/amiibo-db.py` makes `android/app/src/peanuts/res/raw/amiibo_db.tsv`), the player's own amiibo (`files/amiibo/own`), imports
+of .bin files, folders and ZIP packs (ID and UID only, no keys), pictures loaded on demand, and the adb control's `game do=amiibo`. The pictures are
+downloaded from AmiiboAPI's images on GitHub only once the player turns them on, and only while amiibo is on in Settings or for a game
+(`AmiiboSwitch.picturesOn`; the pictures off by default, 2026-11-26 and 2026-11-28: igawa6's review of #711, strictly opt-in; Part B has the row);
+otherwise nothing is downloaded and Peanuts' own card stands in. A download that gets no answer at all pauses every download for five minutes
+(igawa6's review of #711, 2026-11-29: a slow or captive network). See `peanuts/docs/AMIIBO.md`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/loader.c` | 1 | `force_lookup`: `peanuts_amiibo_force(name)` first, under `#ifdef PN_AMIIBO` (NULL unless the game started with `PN_AMIIBO=1`) | `// PEANUTS:` |
+| `android/host/CMakeLists.txt` | 3 | `dm/peanuts/peanuts_amiibo.c` in `HOST_C`; `PN_AMIIBO` in both kinds of host's definitions (on the marked lines of `DM_NSP_DIRECT`) | `# PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `settingsEnv`: `AmiiboSwitch.env` after `Companion.env` | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/GameSettings.java` | 1 | Game options: the game's amiibo switch after Time of day, above Mods & Cheats, for a game that uses amiibo (`AmiiboSwitch.offered`) | `// PEANUTS:` |
+| `android/NOTICE.md` | 1 | AmiiboAPI's table (MIT) and its pictures (once turned on) | `<!-- PEANUTS -->` |
+| `dm/tools/tests/test_wiki.py` | 1 | amiibo (the game's switch) in `UNDOCUMENTED`: Peanuts Native's row, described in `peanuts/docs/AMIIBO.md` | inside its `PEANUTS` span |
+| `docs/agents/game-patches.md` | 1 | generated again (`dm/tools/docs_patches.py`): two of `loader.c`'s line numbers move with the hook | generated, allow-listed |
+
+Peanuts-owned: `dm/peanuts/peanuts_amiibo.c`, `dev.peanuts.amiibo` (`AmiiboDb`, `AmiiboBin`, `AmiiboStore`, `AmiiboTag`, `AmiiboImport`, `AmiiboFiles`,
+`AmiiboStand`, `AmiiboSwitch`, `AmiiboPictures`), `Bridge.amiibo*`, AmiiboAPI's line in `AboutData`, Settings' amiibo row (`LibrarySettings`, `SettingsSections`,
+`SettingsHelp`; `SettingsPage` hands Users' amiibo group to `UsersPage`, which draws it under the users) and the game's (`GameAreas`, `GameHelp`), the `amiibo` action of `dev.peanuts.ctl.GameLive` and `GameLink`, `peanuts/scripts/amiibo-db.py`,
+`amiibo_db.tsv`. Tests: `peanuts/tests/test_amiibo_host.py` (the stand in C with made-up IDs, off without `PN_AMIIBO=1`, and that its symbols are
+the upstream block's, which stays whole),
+`peanuts/tests/test_amiibo.py` (`AmiiboJvmTest`: the table, dumps made in the test, imports, the store, the host's description; no keys or dumps in the
+repository; `AmiiboPicturesJvmTest`: no connection and no cache folder while the pictures or amiibo are off), `peanuts/tests/test_ctl.py`. `upstream-update.sh --check` counts `android/app/src/jvmtest/java/dev/peanuts/` (the JVM tests of
+Peanuts' own classes) as Peanuts-owned.
+
+### amiibo Part B: a game's amiibo on its page (2026-11-24, GitHub issue #582, on Part A)
+
+A game that uses amiibo (AmiiboAPI's table lists it, or it was seen initializing nfp) gets an amiibo tile after Controls. Its area
+(`dev.peanuts.amiibo.AmiiboPage`): the game's amiibo switch (`AmiiboSwitch`, the same as the one in its Game options; 2026-11-26), the player's own amiibo
+that fit the game (the last placed in it first), then every amiibo that fits it, as square pictures with their names; a search over all of them (name, series, game series); Import of .bin files or ZIP packs, or a folder (the system's picker,
+`LibrarySettings.result`, codes 87 and 88). An amiibo opens its page in the area: the picture, series and type, what it does in this game, the game's data on
+it with Reset game data (that game's area only), where it came from and how often it was placed, the other games that use it, and Remove from yours. B goes
+back from the page or the search to the pictures (`GamePage.onBack`). Pictures load when the area shows them (`AmiiboPictures`), once the player has
+turned them on: Settings › Users › amiibo pictures (`LibrarySettings`, `SettingsSections`, `SettingsHelp`), off by default, says that turning it on
+downloads them from AmiiboAPI on GitHub (raw.githubusercontent.com) (2026-11-26 and 2026-11-28, igawa6's review of #711 and #712: strictly opt-in), and
+only while amiibo is on (`AmiiboSwitch.picturesOn`). Peanuts' own card (the stand icon, `pi_amiibo`) stands in until then, while they are off, offline, or when
+there is none. The tile says "Off for this game" while amiibo is off for it. No upstream file changes.
+
+Peanuts-owned: `AmiiboPage`, `GameAreas.AMIIBO`, its lines in `GamePage` and `LibrarySettings`, `pi_amiibo` (`peanuts/scripts/icons.py`). Tests:
+`peanuts/tests/test_amiibo.py` (Page: the wiring, the switch, the pictures' row, pictures only on demand, the words),
+`peanuts/tests/test_settings_search.py` ("mii" finds both amiibo rows), `peanuts/tests/test_game_page.py` (`GameAreasJvmTest`: the ten areas).
+
+### amiibo Part C: the game asks, the player places (2026-11-24, GitHub issue #582, on Part B and the in-game menus)
+
+In a game amiibo is on for (Part A's switch) and that uses amiibo the quick menu has an amiibo tab (between Mods and Controls, the new solid icon `pis_amiibo`: the stand, its waves, the figure
+as the kernel). It shows what the stand has, a search, the player's own amiibo that fit and every one that fits, and "When a game looks for an amiibo":
+Suggest one of mine (the default), Only light up this tab, Place my last one at once (`PeanutsPrefs.amiiboWhen`). While the game looks, the tab's rail item
+lights up with a slowly breathing banana ring (`Rail.lit`). After 0.4 s of looking, once per search, a small card slides in at the bottom of the game's
+screen (`AmiiboCard`): one of the player's own (or the last placed in this game) with A Place and B Not now, a short row when several fit (the last placed
+first, left and right pick), or Choose an amiibo, which opens the quick menu on the amiibo tab. The quick menu never opens unasked. While the card shows it
+has the controller; B closes it and the game goes on looking. A placed amiibo comes with a short show (`dev.peanuts.ui.AmiiboShow`,
+about 2.3 s, any button skips it): the stand's ring pulses, the About peanut (PeanutArt) drops onto it, one firm haptic tick, the peanut cracks and
+the amiibo's picture (Peanuts' own card offline or for none) rises out of the kernel, then stands with the line "On the stand"
+and the amiibo's name; the game gets the tag at the crack. With the pictures off there is no show: the game gets the tag at once (no picture to rise out of the peanut). No title names the app beside amiibo (2026-11-26, igawa6's review of #713: it read like a joint
+product). One picked from the list becomes the player's own copy (with its data for each
+game). Placed from the tab while the game does not look, it is ready for the game's next search, and the show plays when the game takes it.
+
+The stand is watched only while the game has its amiibo library open (2026-11-26, igawa6's review of #713: a game without amiibo pays nothing).
+`AmiiboWatch.attach` starts nothing in a game amiibo is off for. In one it is on for, a thread sleeps in the host (`nxhost_peanuts_amiibo_wait_lib`,
+`Bridge.amiiboWaitLib`: woken by nfp's Initialize and Finalize, 30 s at most), and the 150 ms reads of the stand run only while the library is open and
+the game is in front.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/ModsPanel.java` | 5 | the amiibo tab in `opening`'s names; `openOn` around the tab to open on; its `build` line; `host()` for it; `padKey`: the controller's X (Take off) on the amiibo tab | `// PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/InGamePanel.java` | 3 | `AmiiboWatch.attach` in `attach`; `AmiiboWatch.key` first in `backKey` and `menuKey` (the in-game menus shipped in 0.1.9, so these are marked) | `// PEANUTS` |
+
+Peanuts-owned: `AmiiboTab`, `AmiiboCard`, `AmiiboWatch`, `dev.peanuts.ui.AmiiboShow`, `Rail.lit` and its `amiibo` icon, `PeanutsPrefs.amiiboWhen`,
+`pis_amiibo.xml` (design icons.py, SOLID). Tests: `peanuts/tests/test_amiibo.py` (InGame: the tab's and the watch's wiring with their markers, the watch only while
+the library is open, the menu never opens unasked, 0.4 s and once per search, Suggest by default, the show without a title beside amiibo, the words),
+`peanuts/tests/test_amiibo_host.py` (the wait).
+
+### Smoother next start: what a game's runs used is made before the next start (2026-11-24, the Peanuts tab's contract `dev.peanuts.shaders.ShaderWatch`; off by default)
+
+The host already learns while a game runs: every pipeline it makes goes into the game's prewarm list (`vk_pipelines.keys`), and the next start makes the
+list ahead. On Qualcomm's driver before 512.800 (the AYN Thor's own, 512.676) that is off by default, because the driver keeps about 6 MB outside the process
+for each pipeline and the whole list made ahead ran games out of memory; every start there made its pipelines again while it played and skipped their draws
+meanwhile (2,300-2,700 draws in each of eight runs of Tomodachi Life: Living the Dream with the pipeline cache warm). The Peanuts tab's switch, Learn shaders
+while playing, turns on for one game (`PN_SHADERWATCH=1`, `dev.peanuts.shaders.HostWatch.env`): each run keeps the list's records it used, made while it
+played or made ahead and then used, in a file of the game and the driver beside the list (`<list>.<driver tag or system>.hot`, `dm/peanuts/peanuts_swhot.h`:
+hashes and the runs since each was used, at most 4,096 entries and 64 KB, an entry unused for 8 runs dropped). The next start makes those first and waits for
+them before the game starts, behind Preparing shaders; the rest of the list follows in the background where the driver prewarms it, and where it does not only
+those are made, by two threads that stop when less than `DM_VK_PREWARM_MEM_MB` is available. A record a game update or another shader library no longer has,
+or another driver's, matches nothing and ages out. Transform feedback capture pipelines, which the list never holds (their variant's modules carry the layout
+the game's program declares while it runs), are kept apart with that layout (`<list>.<driver>.tf`, `dm/peanuts/peanuts_swtf.h`, at most 64, aged out with the
+`.hot` file) and made first too (`vka_tf_learned`); a draw's first use checks this run's layout. Off, nothing of it is read or written, and an explicit `DM_VK_PREWARM=0` still turns every prewarm off. The
+tab's numbers come from the list (`vka_pso_watch`, `Bridge.shaderWatch`); turning the switch while the game runs takes effect at once for what this run keeps
+(`Bridge.shaderWatchLearn`). [Pipelines made again while playing at every start (Android)](../docs/reference/rendering.md#pipelines-made-again-while-playing-at-every-start-android).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_pso.c` | 3 blocks, a span in `pw_start`, one-line hooks | the `sw_*` block (after `pw_mark_bad`, with `sw_tf_*`), `vka_pso_watch` and `sw_tf_make` (before `pw_main`); the includes of `peanuts_swhot.h` and `peanuts_swtf.h`; the declarations; `sw_path` and `sw_load` in `pc_open_once`, the list read flag after `pw_start`; `sw_save` in `save_now`; `g_sw_dirty` in `vka_pso_save`'s early return; `vka_pso_prepare_launch` enters the startup phase for learning on too (no seed needed; on Qualcomm's driver before 512.800 too) and waits for those records only (`sw_wait_hot`); `nxhost_prewarm_progress` counts them; `pw_note` notes the record this run made, and hands a capture variant's pipeline to `sw_tf_note`; `pw_main` counts the records done (`sw_step`; the start's progress only while the start waits for the threads, `g_pw_counting`, so `pp_prepare`'s count after it is its own), stops every thread below the memory floor where the driver does not prewarm before the old wait for memory (which it skips there: it waited for a thread that had stopped), and hands the record it makes to the entry (`t_sw_h`), and takes the capture pipelines first (`sw_tf_make`); `pw_start` orders every record before the cap (`sw_order`), two threads where the driver does not prewarm, joinable while the start waits; `gfx_obtain` and `cs_obtain` note a first use of an entry made ahead (`sw_used`, one field test) and keep the record in a new entry; `gval.swh` | `PEANUTS`; a `PEANUTS begin`/`PEANUTS end` block |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `settingsEnv`: `HostWatch.env` after `Companion.env` | `// PEANUTS` |
+| `android/host/CMakeLists.txt` | 1 | `dm/peanuts/peanuts_shaderwatch.c` in the host | `# PEANUTS` |
+| `dm/host/tests/Makefile` | 1 | `peanuts-swhot`, `peanuts-swtf` (in the Peanuts block) | inside `# PEANUTS begin` / `end` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line | `<!-- PEANUTS: an entry of this fork. -->`; generated |
+| `dm/games/0100F43008C44000/README.md` | 1 | the Found on this game line | `PEANUTS` |
+
+Peanuts-owned: `dev.peanuts.shaders.HostWatch`, `HostCounts`, `dev.peanuts.Bridge.shaderWatch` / `shaderWatchLearn`, `dm/peanuts/peanuts_shaderwatch.c`,
+`dm/peanuts/peanuts_swhot.h`, `dm/peanuts/peanuts_swtf.h`, `dm/gfx/vk_android/vka_tf.c` and `vka_tf.h` (Peanuts' transform feedback: `vka_tf_learned`,
+`vka_tf_layout_of`, `vka_tf_is_variant`, the first-draw check `learned_holds` through `peanuts_swtf.h` `pn_swtf_holds`), the Found on line of `dm/games/010051F0207B2000/README.md`. Tests:
+`peanuts/tests/test_shader_watch.py` (with `HostCountsJvmTest`, `dm/host/tests/t_peanuts_swhot.c` and `t_peanuts_swtf.c`).
+
+## Peanuts Local, host side (2026-11-30)
+
+Local wireless between devices on the same network through the co-op module upstream's host is already wired for (`dm/host/hle_coop.c`, `android/host/CMakeLists.txt`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/host/CMakeLists.txt`, `dm/host/tests/Makefile` | 1, 1 | the co-op module's default folder (CMake's `NX_COOP_VENDOR_DIR`, the host tests' `COOP_DIR`): `dm/peanuts/coop`, Peanuts Co-op (its README: the files, how the host and Peanuts Local use it, the protocol, the passphrase hash); a build tree configured with an earlier default takes it | `PEANUTS` |
+| `dm/host/tests/Makefile`, `dm/host/tests/t_coop_sec_hash.c` (new) | 2 | `coop-sec-hash` in `run` where the module is: same passphrase with other leftovers hashes the same, another passphrase, mode or length does not, zero leftovers and sizes over 64 as before | `PEANUTS`, `begin`/`end` |
+| `dm/host/hle_net.c` | 3 | H6: the socket error code in Linux numbers, as Horizon's bsd service numbers them (`SK_ENETDOWN` 100, `SK_EAGAIN` 11; they were FreeBSD's 50 and 35, Linux's ENOCSI and EDEADLK); `dm_sk_seterr` also sets the game's C errno, as the eventfds do | `PEANUTS(upstream-candidate)` |
+| `dm/host/hle_offline.c` | 1 | H6: its `SK_ENETDOWN` 100 | `PEANUTS(upstream-candidate)` |
+| `dm/host/hle_coop.c`, `dm/host/hle_coop.h` | 1, 2 | H6: `dm_coop_ret` turns the module's FreeBSD numbers into Linux's (`bsd_to_linux`, 35..65) | `PEANUTS(upstream-candidate)` (`begin`/`end` in `hle_coop.c`) |
+| `dm/host/tests/t_net_coop.c`, `dm/host/tests/t_net_eventfd.c` | 3, 1 | H6: an empty receive reports 11 as the socket code and the C errno, a send without a destination 89 (the module's 39); both constants checked | `PEANUTS(upstream-candidate)` |
+| `dm/host/hle_net.c`, `dm/host/hle_offline.c` | 5, 2 | H6 only with a co-op node (#1222): without one every game keeps FreeBSD's `ENETDOWN` 50 and `EAGAIN` 35 as before (`SK_ENETDOWN_OFF`, `SK_EAGAIN_OFF`, `sk_enetdown()` through `dm_coop_node_made`, which never makes the node; the C errno stays 11), until a separate change tested for regressions | `PEANUTS` (`begin`/`end` in `hle_net.c`) |
+| `dm/host/tests/t_net_coop.c`, `dm/host/tests/t_net_eventfd.c`, `docs/reference/services.md` | 2, 2, 1 | the no-node expectations back to 50 and 35 (and GetLastErrno's 50); the Linux numbers checked with a node; H6's entry says so | `PEANUTS` |
+| `dm/host/hle_offline.c`, `dm/host/hle_misc.c` | 1, 1 | H7: the seven `nn::err` Show stand-ins (`ShowError` with an ErrorCode, an ErrorResultVariant and a Result, the two version-mismatch errors, `ShowApplicationError`, `ShowNetworkServiceError`) as `HLE_FORCE_BIG`: MK8D shows its errors from a 4 KiB thread stack, and the log line overflowed it | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/t_net_coop.c` | 1 | H7: `HLE_FORCE_BIG` as a plain function too, where it includes `hle_offline.c` | `PEANUTS(upstream-candidate)` |
+| `dm/host/hle_friends.c`, `dm/host/hle_offline.c`, `dm/host/hle_coop.h` | 2, 1, 1 | H8: while a co-op node exists, `GetPlayHistoryRegistrationKey` makes a local key (type 0x101, the bool, a UUID from the Uid and `DM_UID`, zero HMAC; Ryujinx's layout) and both `AddPlayHistory` overloads succeed; without a node both fail as before. `coop_env_uid` stands in as 0 without the module | `PEANUTS(upstream-candidate)` (`begin`/`end` in `hle_friends.c`) |
+| `dm/host/tests/t_net_coop.c` | 3 | H8: includes `hle_friends.c`; the key's layout, a UUID per player ID and user, the invalid Uid refused, no key and no AddPlayHistory without a node | `PEANUTS(upstream-candidate)` |
+| `dm/host/hle_coop.c` | 1 | H2: `c_mods` returns the launcher's mods fingerprint, `DM_COOP_MODS=<16 hex>` (0 when missing or not 16 hex digits); it was always 0 | `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/t_net_coop.c` | 1 | H2: missing, valid, zero and six malformed values | `PEANUTS(upstream-candidate)` `begin`/`end` |
+| `android/host/CMakeLists.txt` | 1 | compiles `dm/peanuts/peanuts_local.c` (the room's lines and the host's kick for `Bridge.localRoom` / `localKick`; read under the node's lock without `coop_ldn_network_info`'s "read by the game" mark, which would release a held ACCEPT) | `PEANUTS` |
+| `dm/host/tests/Makefile`, `dm/host/tests/t_peanuts_local.c` (new) | 1 | `peanuts-local` in `run` where the module is: names, UTF-16, no node, a host and a station on 127.0.0.1, the mark left alone, the kick and its refusals | `PEANUTS begin`/`end`, `PEANUTS` |
+| `docs/reference/services.md`, `docs/agents/symptoms.md` | 4, 3 | entries for H6 ("Socket error numbers are Linux's"), H7 ("Error applet stand-ins on a small guest stack"), H8 ("The play history key in local play"); the LDN entry's Dependency line names the vendored module; the symptom index regenerated (`docs_symptoms.py`) | `<!-- PEANUTS(upstream-candidate) -->`, `<!-- PEANUTS -->`; `symptoms.md` generated (allow-listed) |
+| `dm/host/hle_coop.c` | 2 | the co-op log lines without the devices' own network addresses: `c_log` writes the line in pieces as `LOG` does and puts `<lan>` for each address `pn_local_ipv4_at` (`dm/peanuts/peanuts_local.h`) finds (not loopback, not the room's 169.254, not 0.0.0.0); run logs are shared on issues. No buffer of its own on a guest thread's stack | `PEANUTS`, `begin`/`end` |
+| `android/app/src/main/cpp/nxlaunch.c` | 3 | the start lines in the run log (`[nxlaunch] env`) through `log_env`, with `<lan>` for each address `pn_local_ipv4_at` finds: a Peanuts Local join starts with `DM_COOP=join:<address>:<port>`; `peanuts_local.h` included for it | `PEANUTS`, `begin`/`end` |
+| `wiki/Multiplayer.md` | 1 | Peanuts Local's section before Link Play's (what it is, the buttons, the tested game, a link to `peanuts/docs/multiplayer/local/README.md`) (no heading over the Link Play part: Pokémon Pokopia is a Switch 2 game, #1226) | `<!-- PEANUTS -->` |
+| `wiki/Side-Panel-In-Game.md` | 1 | the quick menu's Players tab | `<!-- PEANUTS -->` |
+| `dm/host/hle_coop.c`, `dm/host/hle_coop.h` | 3, 2 | `dm_coop_node_made()`: the node if the host made it, never making it, for `dm/peanuts/peanuts_local.c` (the app may read the room before the start's environment holds `DM_COOP`; `dm_coop_node()`'s `pthread_once` would then leave the run without a node) | `PEANUTS` |
+| `dm/host/hle_net.c`, `dm/host/hle_offline.c`, `dm/host/hle_coop.h`, `dm/host/tests/t_net_coop.c` | 5, 7, 2, 1 | what games ask of Peanuts Co-op beyond the first set: `Connect` and `GetPeerName` on a co-op datagram socket (both overloads and the C names; the default destination, and only its datagrams are received), `Ioctl` (both overloads, new: `FIONREAD`, the next datagram's size, which Unreal Engine's socket layer asks before it reads, and `FIONBIO`; offline as every cut socket call), `ScanPrivate`, `CreateNetworkPrivate` and `ConnectPrivate` (a session the stations know in advance) and `AddAcceptFilterEntry` (BlackList / WhiteList) to the module, which answered them as cut; `nnsocketShutdown` succeeds on a co-op socket, as `nn::socket::Shutdown` does; `hle_coop.h`'s stand-ins for a host built without it; `t_net_coop.c`: Connect without an address on a virtual socket is EINVAL now | `PEANUTS`, `begin`/`end` |
+| `dm/host/hle_coop.c`, `dm/host/hle_coop.h` | 3, 1 | the co-op log keeps a red line red (`[RED]` first, as every red line), `c_state` logs nothing (the module logs its state changes), and `dm_coop_trace` logs a call when its answer changes, at most 16 times (a game asks GetState every frame, and its answer changes several times a second while it looks for rooms: one call used up the 400 lines before the calls that matter) | `PEANUTS`, `begin`/`end` |
+| `dm/host/hle_net.c`, `dm/host/hle_offline.c`, `dm/host/hle_coop.h`, `dm/host/tests/t_net_coop.c` | 1, 1, 1, 2 | nifm's local network mode: `SetLocalNetworkMode` is kept, and with a co-op node a request in local mode settles as available (`IsNetworkAvailable`), as a console's local communication request does without an access point; offline and outside local mode unavailable as before; `t_net_coop.c` checks both | `PEANUTS`, `begin`/`end` |
+| `dm/tools/tests/test_android_hud.py` | 1 | the android.jar compile of `Bridge.java` takes `dev/peanuts/local/RoomState.java` along (`Bridge.localRoomSafe` parses with it) | `PEANUTS` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 5, 5 | the switches Peanuts Co-op reads that the tables did not list (the scan covers `dm/peanuts`): `DM_COOP_JOIN`, `DM_COOP_RELAY` and `DM_COOP_TCP` (tier `developer`, as `DM_COOP_INTERNET`), `DM_COOP_DISCOVERY` and `DM_UID` (tier `internal`, "set by Play together") | `[PEANUTS]` in the env rows and in the reason of the internal rows |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1, 1 | `DM_COOP_MODS` (the host's `c_mods`, H2; tier `internal`, "set by Play together") | `[PEANUTS]` in the row and in the reason |
+| `docs/advanced_settings.tsv` | 2 | `DM_COOP_INTERNET` and `DM_COOP_RELAY` tier `internal` ("LAN-only build: needs COOP_INTERNET_PLAY"): Peanuts Co-op ignores both unless built with `COOP_INTERNET_PLAY` (#1221) | `[PEANUTS]` in the reason |
+| `dm/games/0100152000022000/README.md` | 1 | "Found on this game": the three entries above, with the race between two devices | `<!-- PEANUTS -->` |
+| `android/NOTICE.md` | 1 | Peanuts Co-op's licence | `<!-- PEANUTS -->` |
+
+Upstream candidates: H6 (socket error numbers), H7 (error applet stack), H8 (play history key) and H2 (`DM_COOP_MODS`) are general fixes for Banana Native's host.
+
+### Peanuts Local: rooms nearby (2026-11-30)
+
+The room beacon (`dev.peanuts.local.RoomBeacon`, the host's `:game` process) and the rooms list (`RoomBrowser`, the launcher) find rooms through NsdManager.
+On Android 12, and on Android 13 before T extensions 7, apps must hold a Wi-Fi multicast lock themselves to receive mDNS (NsdManager reference, "Wi-Fi
+Multicast Lock"); both take one there while they run.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/AndroidManifest.xml` | 1 line | `CHANGE_WIFI_MULTICAST_STATE` (a normal permission, granted at install) | trailing `<!-- PEANUTS: ... -->` |
+
+Peanuts' own files, no marker: `android/app/src/main/java/dev/peanuts/local/` (`RoomTxt.java`, `RoomCompat.java`, `RoomBrowser.java`, `RoomBeacon.java`,
+`RoomsView.java`), their JVM tests in `android/app/src/jvmtest/java/dev/peanuts/local/`, `peanuts/tests/test_local_rooms.py`.
+
+Upstream candidate: no (Peanuts Local).
+
+## Peanuts Local: the start lines of Play together (2026-11-30)
+
+A start from Play together (`dev.peanuts.local`, CONTRACT C1 of the Peanuts Local design) passes the co-op module its lines in place of Link Play's:
+`DM_COOP=auto` or `join:<a.b.c.d>:<port>`, `DM_COOP_DISCOVERY=0`, `DM_UID` (the player ID), `DM_COOP_MODS` (the mods value), `DM_COOP_INTERNET=0`,
+`DM_COOP_ROOM=`. The launcher arms the start in a file in its own storage (`LocalStart.arm`); the game's process takes it before
+`start()` sets anything up, deletes it and reads the mods' files in the background (a RomFS mod may be gigabytes; on the UI thread Android says the app
+isn't responding). The mods value is known only once the start has installed its cheats and chosen its variant, so a second line puts it in just before the
+player's lines join the environment; the player's typed lines still win. A start that is not Local gets exactly the lines it got before.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 5 | `start()`: after the readiness check `LocalStart.hold` waits while a Local start's mods are read in the background; the Link Play line goes through `LocalStart.lines`; `LocalStart.complete` before `env.addAll(user)`; the two pause-on-return checks (`attach`, `onStart`): not in a local room (`LocalStart.active`), where waiting for a tap would cost the connection | trailing `// PEANUTS: ...` |
+
+`DM_COOP_MODS` is read by the host's `c_mods` (`hle_coop.c`, H2 above). Peanuts-owned, no marker needed: `dev.peanuts.local.LocalStart`, `ArmedStart`, `PlayerId`, `ModsFingerprint`, `RoomCode` (new),
+`dev.peanuts.ui.GamePage` (Play clears an armed start); tests `peanuts/tests/test_local_start.py`, `ArmedStartJvmTest.java` (new). Upstream candidate: no.
+
+### Peanuts Local: which games get Play together, from the profile (2026-12-01, #1225)
+
+The per-game facts of `dev.peanuts.local.LdnGames` (Hogwarts Legacy left out, Mario Kart 8 Deluxe Tested and its words) were title IDs in the app's
+code; they are the profile key `local_play` now, the same way as `link_play`: game.tsv row, `build.gradle` column, `Profile` field, read by reflection.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/build.gradle` | 2 | `localPlayOf` (game.tsv `local_play`: its fields after the key, ' ' between them) and the profile line's column 45 after option groups | `PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/Profile.java` | 2 | `localPlay` and its parse from column 45 | `PEANUTS` |
+| `dm/games/0100152000022000/game.tsv` | 1 | `local_play tested Mario Kart\|Wireless Play\|race` | `# PEANUTS begin`/`end` |
+| `dm/games/README.md` | 1 | the `local_play` key's row | `PEANUTS:` in the row |
+| `dm/tools/tests/test_android_profile_options.py` | 1 | the profile line's last columns: `optionGroupsOf(g), localPlayOf(g)` | `PEANUTS` |
+
+Peanuts-owned, no marker needed: `LdnGames.java`, `dm/games/0100F7E00C70E000/game.tsv` (`local_play 0`), `LdnGamesJvmTest.java`, `LocalTextJvmTest.java`,
+`peanuts/tests/test_local_ldn_games.py`.
+
+### Background pipelines: a small layered target waits for its pipeline (2026-11-26, GitHub issue #578)
+
+Every game with `DM_VK_PSO_ASYNC` on (the launcher's default). Round 10's rule (`vka_psosync.h` `vkps_why`) gets a missing pipeline on the frame path for a draw
+into a target of at most 64x64; a layered target (more than one layer: a cube map or an array) now counts as small up to 128x128 a layer. Crisis Core Reunion's
+first run drew its station white for the whole session: its capture cubes (two 128x128x6 RGBA16F, drawn once at the level load) were skipped while their
+pipelines were made and stayed undefined. 2D targets keep the 64 limit. Verified on the AYN Thor (Turnip R1 and R2, cold).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_psosync.h` | Peanuts-owned | `VKPS_LAYERED_PX`, `vkps_draw.layers`, the layered limit in `vkps_why`, the header comment | (Peanuts-owned file) |
+| `dm/gfx/vk_android/vka_draw.c` | 1 | `draw_body`: the pass's layers (`R.layers`) go into `vkps_draw`; the comment names the layered limit | inside Round 10's `// PEANUTS begin`/`end` |
+| `dm/host/tests/t_android_psosync.c` | Peanuts-owned | the layered cases and their edges | (Peanuts-owned file) |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md` | 1 entry, generated | "A capture cube map skipped for its pipeline stayed undefined: the scene white for the session (Android)"; Round 10's entry points to it | `PEANUTS` in the Symptom text (the index copies it) |
+
+Upstream candidate: yes, with Round 10.
+
+### Vulkan replay optimizations and profile key `tbuf_copy` (2026-11-30)
+
+Eliminates multi-second scratch-memory freezes and cuts CPU/GPU overhead in dense UE4 scenes on Android Vulkan (`vka_*`): expands texel-buffer caches (`g_tbc[1024]`, `g_tbv[2048]`) with `vka_tex_id_tbuf_rec`, adds opt-in profile key `tbuf_copy` (`on`/`off`, default `on`), adds lock-free GPU-write filtering (`gw_filt`), batched UBO handle-table reads (`vka_tabpool_ids`), per-submission premake memo (`vka_tex_id_premake_rec`), and subregion dirty-rect BC alias sync (`bc_rect` / `bc_ent`).
 
 | File | Hunks | Change | Marker |
 |---|---|---|---|
 | `dm/gfx/vk_android/vka.h` | 1 | declarations for `vka_tex_id_premake_rec`, `vka_tex_id_tbuf_rec`, `vka_tex_gw_has`, `vka_tex_gw_overlay`, `vka_img_written_rect*`, `vka_img_color_written_nobc*`, `vka_tex_bc_sync_queue_rect`/`full` | `// PEANUTS:` |
-| `dm/gfx/vk_android/vka_tex.c` | 10 | lock-free `g_gwseq_atom`/`g_ngw_atom` mirrors and 64 KiB chunk bloom filter (`gw_filt`) with wide-range overflow fallback; per-submission premake memo (`vka_tex_id_premake_rec`); recording-thread texel-buffer memo (`vka_tex_id_tbuf_rec`); dirty-rect BC alias sync (`bc_rect` / `bc_ent`, up to 8 rects with full fallback) | `// PEANUTS:` / `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_tex.c` | 12 | lock-free `g_gwseq_atom`/`g_ngw_atom` mirrors and 64 KiB chunk bloom filter (`gw_filt`) with wide-range overflow fallback; `vka_tex_id_premake_rec`; `vka_tex_id_tbuf_rec`; dirty-rect BC alias sync (`bc_rect` / `bc_ent`, up to 8 rects with full fallback) | `// PEANUTS:` / `// PEANUTS begin`/`end` |
 | `dm/gfx/vk_android/vka_bind.c` | 1 | batched 64-handle UBO reads in `vka_tabpool_ids()` with per-element `ubo_word` fallback | `// PEANUTS begin`/`end` |
-| `dm/gfx/vk_android/vka_draw.c` | 10 | `rd_cb` uses `vka_tex_gw_has` + `vka_tex_gw_overlay`; open-addressed `g_tbc[1024]` and `g_tbv[2048]`; `tbuf_view` honors `tbuf_copy` (`DM_GAME_TBUF_COPY_OFF`) and `vka_tex_id_tbuf_rec`; `make_images` uses `vka_tex_id_premake_rec`; render-pass dirty write box (`R.bc_full`/`R.bc_x0..y1`) for BC alias sync | `// PEANUTS:` / `// PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_draw.c` | 10 | `rd_cb` uses `vka_tex_gw_has` + single read + `vka_tex_gw_overlay`; open-addressed `g_tbc[1024]` and `g_tbv[2048]`; `tbuf_view` honors `tbuf_copy` (`DM_GAME_TBUF_COPY_OFF`) and `vka_tex_id_tbuf_rec`; `make_images` uses `vka_tex_id_premake_rec`; render-pass dirty write box (`R.bc_full`/`R.bc_x0..y1`) for BC alias sync | `// PEANUTS:` / `// PEANUTS begin`/`end` |
 | `dm/gfx/vk_android/vka_exec.c` | 1 | `copy_t2t` queues destination subrect via `vka_img_written_rect` | `// PEANUTS:` |
-| `dm/games/game.py` | 2 | `tbuf_copy` (`on`/`off`, default `on`) -> `DM_GAME_TBUF_COPY_OFF` | `# PEANUTS` |
-| `dm/games/0100F7E00C70E000/game.tsv` | 1 | `tbuf_copy off` | `# PEANUTS:` |
-| `dm/games/0100F7E00C70E000/README.md` | 1 | Hogsmeade performance fix and ROG Phone 9 FE measurements | `<!-- PEANUTS -->` |
-| `dm/games/README.md` | 1 | `tbuf_copy` key description | `<!-- PEANUTS -->` |
-| `dm/tools/docs_patches.py` | 1 | `tbuf_copy` entry in `SWITCH_BINDING` | `# PEANUTS` |
-| `docs/env_switches.tsv`, `docs/advanced_settings.tsv`, `docs/agents/game-patches.md` | 4 | `DM_VK_TBUF_COPY` default notes and generated profile key docs | `[PEANUTS]` / generated |
+| `dm/games/game.py`, `dm/peanuts/profile/` (`profile_rt.h`, `gen_runtime_profile.py`, `game_profile_generic.h`, `test/dump_const.c`, `test/dump_runtime.c`) | 2, 1 each | `tbuf_copy` (`on`/`off`, default `on`) -> `DM_GAME_TBUF_COPY_OFF`, `tbuf_copy_off` appended to `dm_game_profile_t` | `# PEANUTS` / `// PEANUTS` |
+| `dm/tools/docs_patches.py`, `dm/games/README.md`, `docs/reference/rendering.md`, `docs/agents/symptoms.md`, `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | `tbuf_copy` docs, rendering entry, symptom index, `DM_VK_TBUF_COPY` rows | `# PEANUTS` / `<!-- PEANUTS -->` / `[PEANUTS]` / generated |
 
-Peanuts-owned, no marker needed: `dm/peanuts/profile/profile_rt.h`, `game_profile_generic.h`, `gen_runtime_profile.py`, `test/dump_const.c`, `test/dump_runtime.c`. Upstream candidate: yes (all four Vulkan replay optimizations are general; `tbuf_copy` is opt-in per profile).
+Upstream candidate: yes (all four Vulkan replay optimizations are general; `tbuf_copy` is opt-in per profile and defaults to `on`).
+
+### Hogwarts Legacy (`0100F7E00C70E000`): set `tbuf_copy off` and note Hogsmeade 60 fps fix (2026-11-30)
+
+Sets `tbuf_copy off` for Hogwarts Legacy (`0100F7E00C70E000`, update `1.0.5` / `v327680`) and records the ROG Phone 9 FE Hogsmeade 60 fps before/after measurements. Depends on the `vka_*` / `tbuf_copy` PR.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100F7E00C70E000/game.tsv` | 1 | `tbuf_copy off` | `# PEANUTS:` |
+| `dm/games/0100F7E00C70E000/README.md` | 1 | Hogsmeade 60 fps performance fix and measurements | `<!-- PEANUTS -->` |
+
+Upstream candidate: yes (per-game profile opt-in).
+
+### UE 4.20 FMallocBinned3 layout and NVN empty-pool command-segment reuse (2026-11-30)
+
+Adds the Unreal Engine 4.20 `FMallocBinned3` vtable layout (`GetDescriptiveName` at slot 17, without `TryMalloc` / `TryRealloc`) in `hle_uemalloc.c` and `ue_malloc.py`, and reuses originless empty-pool NVN command segments (`!org_lo && !org_hi`) once they are more than 8 frames old in `hle_nvn.c` (`hostseg_take`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_uemalloc.c`, `dm/tools/ue_malloc.py` | 2, 1 | `UE4_20` vtable layout (slot 17) | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/nvn/hle_nvn.c` | 1 | `hostseg_take` reuses originless segments older than 8 frames | `PEANUTS` |
+
+Upstream candidate: yes (general UE 4.20 allocator layout and NVN host-segment reuse).
+
+### Profile key `sparse_plain_all`: track uncompressed SPARSE plain-pool textures and mirror 2D_ARRAY / SPARSE plain mip copies (2026-11-30)
+
+With `sparse_plain_all on` (off by default; `DM_VK_SPARSE_PLAIN_ALL` overrides), `vka_tex.c` extends `DM_VK_SPARSE_PLAIN_TRACK` to uncompressed non-`IMAGE`, non-`COMPRESSIBLE` `SPARSE` textures in CPU-accessible plain pools (`storage_mode`) and mirrors `NVN_TEXTURE_TARGET_2D_ARRAY` layers and `SPARSE` plain-pool destinations in `mirror_mip_storage` / `vka_tex_mirror_mip` without requiring `tex_flush_upload`. Off by default so every existing game keeps block-compressed-only tracking and 2D-only mip mirroring. Borderlands 3 Ultimate Edition (`01009970122E4000`, #1110) is the first profile to set it.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_sparse_plain.h`, `dm/host/tests/t_android_sparse_plain.c` | new | `sparse_plain_track_format`, `sparse_plain_mirror_target`, `sparse_plain_mirror_dst` and unit test | `PEANUTS` |
+| `dm/gfx/vk_android/vka_tex.c` | 3 | include `vka_sparse_plain.h`; gate uncompressed `SPARSE` tracking and `2D_ARRAY` / `SPARSE` plain mip mirroring behind `DM_VK_SPARSE_PLAIN_ALL` / `DM_GAME_SPARSE_PLAIN_ALL` | `PEANUTS` / `PEANUTS(upstream-candidate)` |
+| `dm/host/tests/Makefile` | 2 | `t_android_sparse_plain` rule and `run` entry | `PEANUTS` |
+| `dm/games/game.py`, `dm/peanuts/profile/` (`profile_rt.h`, `gen_runtime_profile.py`, `game_profile_generic.h`, `test/dump_const.c`, `test/dump_runtime.c`) | 2, 1 each | `DM_GAME_SPARSE_PLAIN_ALL`; `sparse_plain_all` appended to `dm_game_profile_t` (schema changes) | `PEANUTS` |
+| `dm/tools/docs_patches.py` | 1 | `sparse_plain_all` binding | `PEANUTS` |
+| `dm/games/README.md`, `docs/reference/rendering.md`, `docs/agents/symptoms.md`, `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | key row, rendering reference entry, symptom line, `DM_VK_SPARSE_PLAIN_ALL` rows | `<!-- PEANUTS -->` / `[PEANUTS]` / generated |
+
+Upstream candidate: yes, off by default (the profile mechanism is Peanuts' runtime profile; the rule itself is host-only).
+
+### Unreal PAK v6 compact entries, UE 4.20 inline Oodle LSLG shaders, and targeted pak member scan (2026-11-30)
+
+Adds PAK version 6 compact 18-byte entry parsing (no SHA-1, fixed 64 KiB Oodle blocks) and `.ushaderbytecode` index detection in `uepak.py`, plus UE 4.20 inline `{u64 raw_size, u32 comp_size, Oodle}` `LSLG` scanning, ooz guard-page worker recovery (`oodle_close`), non-shader extension filtering (`UE_LEGACY_SKIP_EXTS`), and targeted legacy pak member filtering (`ue_map_entries`) in `shader_split.py`.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/tools/uepak.py` | 3 | PAK v6 compact entry reader, serialized entry header size, `.ushaderbytecode` check in `inline_shaders` | `PEANUTS(upstream-candidate)` |
+| `dm/gfx/tools/shader_split.py` | 5 | `oodle_close` worker recovery, `UE_LEGACY_SKIP_EXTS`, `ue_map_entries`, `ue_inline_shaders`, targeted `ue_legacy_jobs` | `PEANUTS(upstream-candidate)` |
+| `dm/tools/tests/test_uepak_v7.py` | 1 | `test_pak_v6_compact_entries` | `PEANUTS` |
+
+Upstream candidate: yes (general UE 4.20 / PAK v6 shader split support).
+
+### 0.1.10 release list: ten more games (2026-12-01)
+
+The owner put ten more games on the release list (2026-12-01): Metroid Prime Remastered (#924, raptaml), GrimGrimoire OnceMore (#1155, ydorb-design),
+Broforce (#1242, rossmessing), Mario & Luigi: Brothership (#755, aaron4567891-prog), BALL x PIT (#1178, rossmessing), Dispatch (#1220, delusional-png),
+Donkey Kong Country Returns HD (#999, aaron4567891-prog), FINAL FANTASY RESONANCE (Asian release) (#1117, joonhyuk), Pepper Grinder (#1154, rossmessing) and
+Mighty Morphin Power Rangers: Rita's Rewind (#1209, Filip722). All of them play on Turnip; nine have no frame rate rows and offer the default caps. ANIMAL WELL
+stays off (a `.nup` with an empty RomFS cannot start). No readiness rows are added.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (136) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the ten games' pinned caps, from their `game.tsv` frame rows | `# PEANUTS:` comment line above the rows |
+| `dm/games/<title ID>/README.md` (ten) | 1 each | on the release list | `<!-- PEANUTS: ... -->` |
+
+### Paper Mario: The Thousand-Year Door (0100ECD018EBE000) on Android
+
+| File | Change | Marker |
+|---|---|---|
+| `dm/games/0100ECD018EBE000/game.tsv` | Limit the Android menu to the 30 and 60 fps targets of the existing frame-step patch | `# PEANUTS:` |
+| `dm/games/0100ECD018EBE000/README.md` | Android play and frame-pacing evidence for 1.0.1 | `<!-- PEANUTS -->` |
+| `dm/games/0100ECD018EBE000/shader_files.tsv` | Generated Fast Prepare inventory | allow-listed |
+| `docs/agents/game-patches.md` | Regenerated profile index | generated |
+
+### TRIANGLE STRATEGY 1.1.1 on Android: its caps, push descriptors on old Qualcomm drivers, and an Android section of its note (2026-11-29)
+
+TRIANGLE STRATEGY (`0100CC80140F8000`) keeps Banana Native's profile and shader tables. Runs on an AYN Thor (Adreno 740): Turnip 27.0.0-R2 from an empty
+pipeline cache through the first battle (19 minutes, 60 fps), every offered cap measured, and Qualcomm's 512.676.53 driver with and without push descriptors.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100CC80140F8000/game.tsv` | 1 | `fps_modes 20,30,60` (45 and 40 are not whole vsyncs of `rhi.SyncInterval` and were not held) and `push_desc_qcom_old off` (a SIGSEGV in Qualcomm 512.676's descriptor writes in 5 of 5 runs with push descriptors, none in 11.5 minutes without) | `# PEANUTS:` |
+| `dm/games/0100CC80140F8000/README.md` | 1 | an `## Android` section: Tested on, Frame rate, Open (the white opening map of a cold start, the Qualcomm crash, the Qualcomm driver's missing sprites and trees) | `PEANUTS:` in its first line |
+| `dm/games/0100CC80140F8000/shader_files.tsv` | new | the split's file list (header only: the shaders come from `/ue_shaders/`) | `peanuts/upstream-unmarked.txt` |
+| `docs/agents/game-patches.md` | 2 | regenerated by `dm/tools/docs_patches.py` | generated |
+
+### DEAD OR ALIVE Xtreme 3 Scarlet (01009CC00C97C000) game profile (2026-11-30)
+
+Adds the Android game profile and generated shader tables for DEAD OR ALIVE Xtreme 3 Scarlet, the free-to-play edition (update 1.0.6, `v393216`), Koei Tecmo's KTGL engine on SDK 6.4.2. Its shader tables need the split's `.lnk` reader (#1244); 7 of its shaders are run-time GLSLC compiles captured on the phone (`DM_GLSLC_CAPTURE`).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/01009CC00C97C000/` (new: `game.tsv`, `README.md`, shader tables, `shader_files.tsv`) + its row in `dm/games/README.md` | 1 | Peanuts-only profile for DEAD OR ALIVE Xtreme 3 Scarlet (`1.0.6`) | marked (`game.tsv`, `README.md`, row); generated tables allow-listed in `peanuts/upstream-unmarked.txt` |
+
+Upstream candidate: yes (the game profile).
+
+## PICROSS S2: provisional profile for 1.5.3 (2026-11-28)
+## PICROSS S: provisional profile for 1.6.2 (2026-11-28)
+## PICROSS S3: provisional profile for 1.5.3 (2026-11-28)
+## PICROSS S GENESIS & Master System edition: provisional profile for 1.1.0 (2026-11-28)
+
+Jupiter's PICROSS game on Unity 2019.4 IL2CPP and NVN. The profile was first made with nx2android's experimental port, its shader tables written again by this tree's `shader_split.py`, and the game run on an AYN Thor MAX through its first two puzzles.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100C9600A88E000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/0100C9600A88E000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+## PICROSS S5: provisional profile for 1.3.2 (2026-11-28)
+## PICROSS S8: provisional profile for 1.0.0 (2026-11-28)
+## PICROSS S4: provisional profile for 1.4.2 (2026-11-28)
+## PICROSS S6: provisional profile for 1.3.0 (2026-11-28)
+## PICROSS S7: provisional profile for 1.2.0 (2026-11-28)
+## PICROSS S9: provisional profile for 1.0.0 (2026-11-28)
+
+Jupiter's PICROSS game on Unity 2019.4 IL2CPP and NVN. The profile was first made with nx2android's experimental port, its shader tables written again by this tree's `shader_split.py`, and the game run on an AYN Thor MAX through its first two puzzles with the `pdm` hook for the play statistics without a user.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/games/0100AC30133EC000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/0100AC30133EC000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/01002CE017D26000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/01002CE017D26000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/0100BA0003EEA000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/0100BA0003EEA000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/0100C250115DC000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/0100C250115DC000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/010025901432A000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/010025901432A000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 1 | the table row | `<!-- PEANUTS: ... -->` in the row's last cell |
+
+### 0.1.10 release list: ten more games, Paper Mario to PICROSS (2026-12-01)
+
+The owner put ten more games on the release list (2026-12-01), on Tier A or Tier B evidence: Paper Mario: The Thousand-Year Door (#1271, Filip722), TRIANGLE STRATEGY
+(#1153, zelkibuilds), DEAD OR ALIVE Xtreme 3 Scarlet (#941, marojiro), K-Pop Rising - Dream to Shine (#1227, Filip722) and PICROSS S2, S5, S8, S, S4 and S6 (#1066, #1069, #1072,
+#1065, #1068, #1070, zeedif). No readiness rows are added. TRIANGLE STRATEGY and K-Pop Rising get `recommend driver.id=8 driver=18`, since their notes report Qualcomm's own driver
+drawing them wrong.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (146) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the ten games' pinned caps, from the module's own harness | `# PEANUTS:` comment line above the rows |
+| `dm/games/<title ID>/README.md` (ten) | 1 each | on the release list | `<!-- PEANUTS: ... -->` |
+| `dm/games/0100CC80140F8000/game.tsv`, `dm/games/0100C9302832C000/game.tsv` | 1 each | `recommend driver.id=8 driver=18` | `# PEANUTS:` |
+
+| `dm/games/010079200D330000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/010079200D330000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/01009B2016104000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/01009B2016104000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/010021A0197BA000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/010021A0197BA000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/010089701567A000/game.tsv`, `README.md` | new | the profile and its note | `PEANUTS` in the first lines |
+| `dm/games/010089701567A000/shader_map.tsv`, `shader_map.tsv.conflicts.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`, `pso_manifest.tsv`, `bf_want.tsv`, `shader_files.tsv` | new | the generated tables | allow-listed in `peanuts/upstream-unmarked.txt` |
+| `dm/games/README.md` | 1 | the table row | `<!-- PEANUTS: ... -->` in the row's last cell |
+
+### 0.1.10 release list: five more games, PICROSS S3 to ASTLIBRA Revision (2026-12-01)
+
+The owner put five more games on the release list (2026-12-01), on Tier A evidence: PICROSS S3 (#1067), PICROSS S7 (#1071), PICROSS S9 (#1073) and PICROSS S GENESIS & Master System edition (#1074), all zeedif, and ASTLIBRA Revision (#896, ydorb-design). No readiness rows are added and no `recommend` rows (no note reports a Qualcomm draw or crash problem).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/gradle.properties` | 1 | `nxGames` = the release titles (151) | `# PEANUTS:` comment line above the row |
+| `dm/tools/tests/test_android_frame_rate_games.py` | 1 | the five games' pinned caps, from the module's own harness | `# PEANUTS:` comment line above the rows |
+| `dm/games/<title ID>/README.md` (five) | 1 each | on the release list | `<!-- PEANUTS: ... -->` |
+### Frame generation: generated frames wait for their game frame's fence at the present (2026-11-25, AYN Thor test build)
+
+`present_main` queued each generated frame with `gi.fence = 0`, so `present_one` skipped the CPU pre-wait (`DM_VK_PRESENT_PREWAIT`) and the copy's
+timeline wait for it: with host-signalled timelines (`DM_VK_TL_HOST`) the driver could hold a generated frame's copy back while Android already showed the
+image (black bands on the AYN Thor, gone with `DM_VK_TL_HOST=0`). `DM_LSFG_GEN_PREWAIT` (live, default 1) gives each generated frame the game frame's fence;
+`0` keeps fence 0. Generated frames keep ticket 0, so `pres_note`, `g_pq_done`, the `DM_VK_TEST_HANG` ticket and the screenshot (`!it->src`) are
+unchanged; the fence is one `vka_fence_queued()` took, so the `tl_queued` clamp does not apply to it.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_present.c` | 1 | `present_main`: `gi.fence = it.fence` while `DM_LSFG_GEN_PREWAIT` is non-zero (`VKA_ENV`, read once per game frame that generated) | `// PEANUTS` |
+| `docs/env_switches.tsv` | 1 row | `DM_LSFG_GEN_PREWAIT` | `[PEANUTS]` |
+| `docs/advanced_settings.tsv` | 1 row | `DM_LSFG_GEN_PREWAIT`, tier `developer` (as `advanced_switches.py` writes it) | generated table, in `peanuts/upstream-unmarked.txt` |
+### vk_android: unplace() sparse copy-back and single-pass read (2026-11-30)
+
+`unplace()` in `dm/gfx/vk_android/vka_mem.c` previously scanned each placed-memory page word-by-word, re-read non-zero pages a second time into the temporary buffer, and then `memcpy`'d the entire `n`-byte range back into fresh anonymous memory, faulting in every zero page. Staging each 4 KiB page on the stack once while recording a non-zero page bitmap and copying only non-zero pages back skips zero-page anonymous faults (52-65% skipped on Sea of Stars, cutting pure give-back stall time by 40.9-55.9% and minor faults by 61.5-63.3% across Turnip T30 and Qualcomm 512.762.41).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_mem.c` | 3 | stage each page once into `pg[512]` with a non-zero bitmap, copy only non-zero pages back to `dst`, and log sparse give-back stats | `// PEANUTS` / `// PEANUTS begin`/`end` |
+
+Upstream candidate: yes (general `unplace()` give-back speedup for every game).
+## Touch screen states fill every entry asked for (2026-11-30)
+
+`GetTouchScreenStates` fills every entry the game asks for (at most 16) from the last 16 reads, newest first, instead of entry 0 only. Brotato read 16 entries whatever the count and spun on stale stack bytes after its logos. [Reference](../docs/reference/services.md#touch-screen-states-fill-every-entry-asked-for).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/hle_touch.c` | 1 | `touch_history`: the ring of the last 16 reads | `PEANUTS begin`/`end` |
+| `dm/host/hle_hid.c` | 2 | `touch_states` calls `touch_history`; the `GetTouchScreenStates` overloads call `touch_states` | `PEANUTS` |
+| `dm/host/tests/t_touch_hist.c`, `dm/host/tests/Makefile` | new, 2 | the unit test; its rule and a marked `run:` prerequisite line | `PEANUTS` |
+| `docs/reference/services.md`, `docs/agents/symptoms.md` | 1 each | the entry and its symptom line (generated) | `<!-- PEANUTS -->` |
+
+Upstream candidate: yes (a host fix true for every game).
+
+### Play with other apps' sound (2026-11-27, PR #819)
+
+With a game running, other apps' sound stopped: a video in picture-in-picture or music paused when the game started (its `AUDIOFOCUS_GAIN` request), and
+when that app played again it took the focus back and the game's focus listener silenced the game (`Native.audioInterrupt`). Settings › App › Extras ›
+**Play with other apps' sound** (`PeanutsPrefs.mixAudio`, off by default, read at the game's start) asks for no focus, so the game plays beside them; no
+focus loss reaches it for a phone call then either, so the audio mode stands in (`AudioManager.OnModeChangedListener`, API 31): ringing, in call, call
+screening and call redirect interrupt the sound, normal mode ends it, and the return to the game follows the mode as it is then. A voice chat
+(`MODE_IN_COMMUNICATION`) plays beside the game, as media does. Off, the focus request and its handling are upstream's, unchanged (the request asked for
+again on the return after a permanent loss).
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 4 | the `audioMode` field; `onDestroy` removes the mode listener; `hostSetup`: the mode listener with the setting on, upstream's focus request in the `else`; `onStart`: the sound follows the mode on the return | `// PEANUTS:`, `PEANUTS begin`/`end` |
+| `android/app/src/main/java/dev/nxnative/android/AudioFocus.java` | 3 | the class comment's last lines; the `MODE_*` values; `interrupts(mode)` | `PEANUTS:`, `PEANUTS begin`/`end` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/AudioFocusJvmTest.java` | 1 | which audio modes interrupt | `PEANUTS begin`/`end` |
+| `dm/tools/tests/test_android_audiofocus.py` | 3 | the setting's wiring both ways and its default; the `MODE_*` values against `android.jar` | `# PEANUTS`, `# PEANUTS begin`/`end` |
+| `android/README.md` | 1 | `nxhost_audio_interrupt` with the setting on | `<!-- PEANUTS: #819 -->` |
+
+Peanuts' own files, no marker: `android/app/src/main/java/dev/peanuts/PeanutsPrefs.java` (`mixAudio`), `ui/LibrarySettings.java` (the row),
+`ui/SettingsSections.java` (its place under Extras, the App section's line), `ui/SettingsHelp.java` (its explanation), `jvmtest/.../SettingsSectionsJvmTest.java`,
+`peanuts/scripts/icons.py` and `android/app/src/peanuts/res/drawable/pi_audio.xml` (its icon), `peanuts/tests/test_smooth_experience.py` (Extras' rows).

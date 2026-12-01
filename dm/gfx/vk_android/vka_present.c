@@ -33,7 +33,7 @@ __attribute__((weak)) void peanuts_tick(void);   // PEANUTS: absent in a build w
 __attribute__((weak)) int peanuts_ovl_corner(int slot, int dflt);   // PEANUTS: the stats block's corner chosen in the launcher (dm/peanuts/peanuts_graph.c); absent in a build without dm/peanuts
 
 // ---------- The window ----------
-#include "vka_guest_wsi.h"
+#include "vka_guest_wsi.h"  // PEANUTS: the guest swapchain may reference the window without an NVN present thread.
 static guest_window_state g_guest_window;
 static pthread_mutex_t g_pmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_pcv = PTHREAD_COND_INITIALIZER;
@@ -50,7 +50,7 @@ void nxhost_set_window(ANativeWindow *w) {
     // (issue 251: Exynos Xclipse RADV, ioctl in vkCreateDevice), which Android reports as an ANR. The host thread's first Vulkan call makes the device; the present
     // thread starts with it and takes the window from g_win_new (window_take), so a window that came first waits there.
     pthread_mutex_lock(&g_pmu);
-    if (w != g_win_new) {
+    if (w != g_win_new) {  // PEANUTS: never submit against a replaced guest window.
         guest_window_invalidate(&g_guest_window);
         while (g_guest_window.users) pthread_cond_wait(&g_pcv, &g_pmu);
         g_guest_window.available = w != NULL;
@@ -69,7 +69,7 @@ void nxhost_set_window(ANativeWindow *w) {
     if (w) first = 0;
 }
 
-// PEANUTS: the direct Vulkan guest creates its own VkSurfaceKHR instead of starting the NVN present thread.
+// PEANUTS: guest WSI borrows the window only while NVN does not own presentation.
 ANativeWindow *vka_guest_acquire_window(uint64_t *epoch) {
     pthread_mutex_lock(&g_pmu);
     *epoch = g_guest_window.epoch;
@@ -1101,7 +1101,11 @@ static void *present_main(void *arg) {
         g_fg_on = out_period > 0;
         if (out_period > 0) it.period = out_period;
         g_fg_acq_ns = 0; g_fg_gpu_ns = 0;   // PEANUTS(upstream-candidate)
-        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.has_crop = 0; gi.ticket = 0; gi.fence = 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }
+        // PEANUTS: DM_LSFG_GEN_PREWAIT (live, default 1): a generated frame's copy carries the game frame's fence, so present_one gives it the CPU pre-wait (DM_VK_PRESENT_PREWAIT)
+        // and its submission waits for that timeline value as the game frame's does. With fence 0 the copy went to the queue at once, and with host-signalled timelines the
+        // driver could hold it back while Android already showed the image (black bands on the AYN Thor, gone with DM_VK_TL_HOST=0). 0: fence 0, as before
+        int gen_pw = ng ? VKA_ENV("DM_LSFG_GEN_PREWAIT", 1) : 0;   // PEANUTS
+        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_pw ? it.fence : 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }   // PEANUTS: gi.fence (DM_LSFG_GEN_PREWAIT)
         it.hold = ng ? hold : game_period;
         int shown = present_one(&it);
         prev_acq_ns = g_fg_acq_ns; prev_gpu_ns = g_fg_gpu_ns;   // PEANUTS(upstream-candidate)

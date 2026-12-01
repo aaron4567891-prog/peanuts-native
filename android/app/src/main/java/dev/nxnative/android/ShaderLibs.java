@@ -11,9 +11,13 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -331,20 +335,68 @@ final class ShaderLibs {
         return out;
     }
 
+    private static Map<String, String> shaderSets(String game) {
+        Map<String, String> sets = new LinkedHashMap<>(), aliases = new LinkedHashMap<>();
+        for (String line : game.split("\n")) {
+            String[] c = line.trim().split("\t");
+            if (c.length == 2 && c[0].equals("shader_versions"))
+                for (String v : c[1].trim().split("\\s+")) if (v.matches("v[0-9]+")) sets.put(v, v);
+            if (c.length == 3 && c[0].equals("shader_set_alias")) aliases.put(c[1], c[2]);
+        }
+        aliases.forEach((a, s) -> { if (sets.containsKey(a) && sets.containsKey(s)) sets.put(a, s); });
+        return sets;
+    }
+
+    private static List<String> otherVersionsFromSets(Map<String, String> sets, String version) {
+        String selected = sets.get(version);
+        if (selected == null) return new ArrayList<>();
+        Set<String> others = new LinkedHashSet<>(sets.values());
+        others.remove(selected);
+        return new ArrayList<>(others);
+    }
+
     /** The listed versions other than the dump's, when the dump's version is listed; else none (a single-version profile, a version the tables were not made from) */
     static List<String> otherVersions(File profile, long version) {
         try {
-            return dev.peanuts.build.RuntimeShaderMap.otherVersions(
-                    new String(Files.readAllBytes(new File(profile, "game.tsv").toPath()), StandardCharsets.UTF_8), version);
+            String game = new String(Files.readAllBytes(new File(profile, "game.tsv").toPath()), StandardCharsets.UTF_8);
+            return otherVersionsFromSets(shaderSets(game), "v" + version);
         } catch (IOException e) { return new ArrayList<>(); }
     }
 
     /** The keys of the profile's map whose source is tagged with a listed version other than the dump's: shaders only those versions have */
     static Set<String> otherVersionKeys(File profile, long version) throws IOException {
-        if (otherVersions(profile, version).isEmpty()) return new HashSet<>();
-        return dev.peanuts.build.RuntimeShaderMap.otherVersionKeys(
-                new String(Files.readAllBytes(new File(profile, "shader_map.tsv").toPath()), StandardCharsets.UTF_8),
-                new String(Files.readAllBytes(new File(profile, "game.tsv").toPath()), StandardCharsets.UTF_8), version);
+        File gameFile = new File(profile, "game.tsv");
+        if (!gameFile.isFile()) return new HashSet<>();
+        String game = new String(Files.readAllBytes(gameFile.toPath()), StandardCharsets.UTF_8);
+        String ver = "v" + version;
+        List<String> others = otherVersionsFromSets(shaderSets(game), ver);
+        Set<String> keys = new HashSet<>(), applicable = new HashSet<>();
+        if (others.isEmpty()) return keys;
+        Map<String, Boolean> membership = new HashMap<>();
+        for (String line : game.split("\n")) {
+            if (!line.startsWith("shader_key_versions\t")) continue;
+            String[] c = line.trim().split("\t");
+            if (c.length < 4) continue;
+            boolean belongs = false;
+            for (int i = 2; i < c.length; i++) if (c[i].equals(ver)) belongs = true;
+            membership.put(c[1], belongs);
+        }
+        String map = new String(Files.readAllBytes(new File(profile, "shader_map.tsv").toPath()), StandardCharsets.UTF_8);
+        for (String line : map.split("\n")) {
+            String[] c = line.split("\t", 6);
+            if (c.length <= 4 || !c[0].endsWith(".bin")) continue;
+            Boolean belongs = membership.get(c[3]);
+            boolean other = belongs != null && !belongs;
+            if (belongs == null) for (String v : others) {
+                int at = c[4].indexOf("@" + v), end = at + v.length() + 1;
+                if (c[4].startsWith("/" + v + "/") || at >= 0 && (end >= c[4].length() || !Character.isDigit(c[4].charAt(end)))) {
+                    other = true; break;
+                }
+            }
+            if (other) keys.add(c[3]); else applicable.add(c[3]);
+        }
+        keys.removeAll(applicable);
+        return keys;
     }
 
     /** The one line for the log when a dump lacks only what other listed versions have (PackService), as scripts/pack_android.py prints it */
