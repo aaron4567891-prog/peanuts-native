@@ -1,0 +1,179 @@
+package dev.peanuts.ui;
+
+import android.app.Activity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.Collection;
+
+import dev.peanuts.PeanutsPrefs;
+import dev.peanuts.build.BuildLogBundle;
+import dev.peanuts.build.Kits;
+import dev.peanuts.build.KitsAhead;
+
+/**
+ * Settings › App › Updates › Build kits (peanuts/docs/BUILD-KITS.md): which kits the phone keeps ready ahead (KitsAhead), whether that may use mobile data,
+ * a check now, and Use a kit file… for a phone without internet. Only an APK that downloads kits (Kits.remote) has the row.
+ */
+final class KitsUi {
+    private KitsUi() {}
+
+    private static final String[] MODES = {"mine", "all", "build"};
+    private static final String[] LABELS = {"For my games", "For all games", "Only when I build"};
+
+    static View row(Activity a) {
+        PUi.Setting r = new PUi.Setting(a, "", "Build kits", null).chevron(a);
+        r.value(line(a));
+        r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> sheet(a, () -> r.value(line(a)))));
+        return r.view;
+    }
+
+    /** The row's value: the choice, and where it downloads */
+    private static String line(Activity a) {
+        if (!Kits.allowed(a)) return "Off, nothing is downloaded";
+        String m = PeanutsPrefs.kitsAhead(a);
+        if (m.equals("build")) return "Each game's kit when you build it";
+        return LABELS[m.equals("all") ? 1 : 0] + (PeanutsPrefs.kitsMobile(a) ? ", on Wi-Fi or mobile data" : ", on Wi-Fi");
+    }
+
+    /**
+     * The game sheet's row (GameSheet): which build kit the game builds with and, when its pack was built with an older one, that a newer one is there;
+     * a tap shows What's new. null in a bundled APK and for a game with no kit
+     */
+    static View sheetRow(Activity a, String titleId, String name, java.io.File pack) {
+        if (!Kits.remote()) return null;
+        int now = Kits.rev(a, titleId);
+        if (now == 0) return null;
+        int built = Kits.keptRev(pack);
+        java.util.List<Kits.Change> h = Kits.history(a, titleId);
+        String date = h.isEmpty() ? null : day(h.get(0).date);
+        String value = built > 0 && built < now ? "Built with build kit " + built + ". Build kit " + now + " is ready, rebuild to use it."
+                : "Build kit " + now + (date == null ? "" : ", " + date) + (h.isEmpty() ? "" : ". What's new");
+        PUi.Setting r = new PUi.Setting(a, "", "Build kit", null).value(value);
+        if (!h.isEmpty()) { r.chevron(a); r.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> history(a, titleId, name, built))); }
+        Icons.tile((TextView) r.view.getChildAt(0), "kit");
+        return r.view;
+    }
+
+    /** What's new in the build kit: the game's kit history, newest first, the rev its pack was built with marked In use */
+    static void history(Activity a, String titleId, String name, int inUse) {
+        java.util.List<Kits.Change> h = Kits.history(a, titleId);
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(wrap, PUi.body(a, name), 0);
+        int shown = -1;
+        LinearLayout entry = null;
+        for (Kits.Change ch : h) {
+            if (ch.rev != shown) {
+                shown = ch.rev;
+                entry = new LinearLayout(a);
+                entry.setOrientation(LinearLayout.VERTICAL);
+                entry.setBackground(PUi.round(PUi.col(a, dev.nxnative.android.R.color.bn_tint), PUi.dp(a, 16), 0, 0));
+                entry.setPadding(PUi.dp(a, 16), PUi.dp(a, 12), PUi.dp(a, 16), PUi.dp(a, 12));
+                TextView t = PUi.text(a, "Build kit " + ch.rev + (ch.rev == inUse ? ", in use" : ""), 15, dev.nxnative.android.R.color.bn_text, 700);
+                entry.addView(t, PUi.wrap());
+                String d = day(ch.date);
+                if (d != null) entry.addView(PUi.small(a, d), PUi.wrap());
+                PUi.add(wrap, entry, 10);
+            }
+            PUi.add(entry, PUi.body(a, ch.line), 4);
+        }
+        if (h.isEmpty()) PUi.add(wrap, PUi.body(a, "No history for this game's build kit yet."), 10);
+        PUi.sheet(a, "What's new in the build kit", wrap).setPositiveButton("Close", null).show();
+    }
+
+    /** "2026-11-30" as "30 November" (this year) or "30 November 2025" */
+    static String day(String iso) {
+        try {
+            java.time.LocalDate d = java.time.LocalDate.parse(iso);
+            String f = d.getYear() == java.time.LocalDate.now().getYear() ? "d MMMM" : "d MMMM yyyy";
+            return d.format(java.time.format.DateTimeFormatter.ofPattern(f, java.util.Locale.ENGLISH));
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private static void sheet(Activity a, Runnable changed) {
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(wrap, PUi.body(a, "A game's build kit holds its shader list and fixes. Kept on the phone, a build starts at once and works without internet."), 0);
+        android.widget.Switch allow = new android.widget.Switch(a);
+        allow.setText(PUi.joined("Download build kits", "From Peanuts Native's releases on GitHub. Off, nothing is downloaded, and a game builds only with a kit already here or a kit file"));
+        allow.setChecked(Kits.allowed(a));
+        allow.setMinHeight(PUi.dp(a, 48));
+        PUi.add(wrap, allow, 8);
+        long[] every = Kits.status(a, Kits.all(a));
+        String[] hints = {"The games in your library, kept up to date", "All " + every[1] + " games, " + BuildLogBundle.size(every[3]) + " once", "A game's kit downloads when you build it"};
+        android.widget.RadioGroup g = new android.widget.RadioGroup(a);
+        String cur = PeanutsPrefs.kitsAhead(a);
+        for (int i = 0; i < MODES.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(a);
+            rb.setId(View.generateViewId());
+            rb.setText(PUi.joined(LABELS[i], hints[i]));
+            rb.setMinHeight(PUi.dp(a, 48));
+            rb.setTag(MODES[i]);
+            g.addView(rb);
+            if (MODES[i].equals(cur)) rb.setChecked(true);
+        }
+        PUi.add(wrap, g, 8);
+        android.widget.Switch mobile = new android.widget.Switch(a);
+        mobile.setText("Use mobile data");
+        mobile.setChecked(PeanutsPrefs.kitsMobile(a));
+        mobile.setMinHeight(PUi.dp(a, 48));
+        PUi.add(wrap, mobile, 8);
+        TextView state = PUi.body(a, "");
+        PUi.add(wrap, state, 8);
+        PUi.Setting check = new PUi.Setting(a, "", "Check now", Haptics.on(Haptics.Word.TICK, v -> {
+            KitsAhead.now(a);
+            state.setText("Checking. Build kits download in the background" + (PeanutsPrefs.kitsMobile(a) ? "." : " on Wi-Fi."));
+            state.setVisibility(View.VISIBLE);
+        })).chevron(a);
+        Runnable show = () -> {
+            boolean on = Kits.allowed(a);
+            Collection<String> want = KitsAhead.wanted(a);
+            long[] s = Kits.status(a, want);
+            state.setText(!on ? "Nothing is downloaded until you turn on Download build kits." : PeanutsPrefs.kitsAhead(a).equals("build") || s[1] == 0 ? ""
+                    : s[0] == 0 ? "None of these " + s[1] + " build kits is on this phone yet." : s[0] + " of " + s[1] + " build kits on this phone, " + BuildLogBundle.size(s[2]) + ".");
+            state.setVisibility(state.length() == 0 ? View.GONE : View.VISIBLE);
+            for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setEnabled(on);
+            mobile.setEnabled(on && !PeanutsPrefs.kitsAhead(a).equals("build"));
+            check.view.setEnabled(on);
+            check.view.setAlpha(on ? 1f : 0.4f);
+        };
+        show.run();
+        allow.setOnCheckedChangeListener((x, on) -> {
+            Haptics.play(x, Haptics.Word.CLICK);
+            if (Kits.allow(a, on)) { KitsAhead.schedule(a); KitsAhead.now(a); } else KitsAhead.schedule(a);   // off: schedule cancels the checks
+            show.run(); changed.run();
+        });
+        g.setOnCheckedChangeListener((x, id) -> {
+            View v = g.findViewById(id);
+            if (v == null) return;
+            Haptics.play(v, Haptics.Word.CLICK);
+            PeanutsPrefs.kitsAhead(a, (String) v.getTag());
+            KitsAhead.schedule(a);
+            KitsAhead.now(a);
+            show.run(); changed.run();
+        });
+        mobile.setOnCheckedChangeListener((x, on) -> {
+            Haptics.play(x, Haptics.Word.CLICK);
+            PeanutsPrefs.kitsMobile(a, on);
+            KitsAhead.schedule(a);
+            KitsAhead.now(a);
+            show.run(); changed.run();
+        });
+        Icons.tile((TextView) check.view.getChildAt(0), "update");
+        PUi.add(wrap, check.view, 8);
+        PUi.Setting file = new PUi.Setting(a, "", "Use a kit file…", Haptics.on(Haptics.Word.TICK, v -> KitImportUi.pick(a, show)))
+                .value("A kit downloaded on another device, for building without internet").chevron(a);
+        Icons.tile((TextView) file.view.getChildAt(0), "folder");
+        PUi.add(wrap, file.view, 4);
+        if (Kits.uncheckedCount(a) > 0) {
+            PUi.Setting stop = new PUi.Setting(a, "", "Stop using kit files that are not checked", null).chevron(a)
+                    .value(Kits.uncheckedCount(a) == 1 ? "1 game builds with one" : Kits.uncheckedCount(a) + " games build with one");
+            Icons.tile((TextView) stop.view.getChildAt(0), "close");
+            stop.view.setOnClickListener(Haptics.on(Haptics.Word.TICK, v -> { Kits.removeUnchecked(a); stop.view.setVisibility(View.GONE); show.run(); }));
+            PUi.add(wrap, stop.view, 4);
+        }
+        PUi.sheet(a, "Build kits", wrap).setPositiveButton("Done", null).show();
+    }
+}

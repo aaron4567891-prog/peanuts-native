@@ -65,6 +65,9 @@ public final class ModRuntime {
         return ModStore.contributing(mods, ModStore.playsVariant(titleId, ModStore.enabledCodeMods(mods), packDir));
     }
 
+    /** The enabled mods' romfs folders for a start of packDir, first wins: what a frame rate variant's own files are merged with (VariantMerge) */
+    public static List<File> romfsDirs(File gameHome, String titleId, File packDir) { return ModStore.enabledRomfsDirs(forStart(gameHome, titleId, packDir)); }
+
     /** As above for a start of packDir (GameActivity.start's pack folder): see {@link #forStart} */
     public static String romfsOverlayEnv(Context c, File gameHome, String titleId, File sceneOverlayDirOrNull, File packDir) {
         List<File> dirs = ModStore.enabledRomfsDirs(forStart(gameHome, titleId, packDir));
@@ -73,6 +76,36 @@ public final class ModRuntime {
         for (File d : dirs) { if (b.length() > 0) b.append(':'); b.append(d.getPath()); }
         if (sceneOverlayDirOrNull != null) { if (b.length() > 0) b.append(':'); b.append(sceneOverlayDirOrNull.getPath()); }
         return "DM_ROMFS_OVERLAY=" + b;
+    }
+
+    /** The mods a start of packDir takes files from whose own shaders are not translated for this shader version yet (ModShaders.todo), first mod first */
+    public static List<ModStore.Mod> shadersTodo(File gameHome, String titleId, File packDir, String chain) { return ModShaders.todo(forStart(gameHome, titleId, packDir), chain); }
+
+    /** The {@code DM_VK_SHLIB_MODS} line for a start of packDir: the own shaders of the mods it takes files from (ModShaders.envLine); null when none has any */
+    public static String shadersEnv(File gameHome, String titleId, File packDir, String chain) { return ModShaders.envLine(forStart(gameHome, titleId, packDir), chain); }
+
+    /** The {@code DM_AOC_OVERLAY_<index>} lines for a start of packDir: each add-on's files from the mods of this start ({@link #forStart}), first mod first
+     *  (hle_fs.c MountAddOnContent reads them before the add-on's own, #633); empty when no mod has files for an add-on */
+    public static List<String> addOnOverlayEnv(File gameHome, String titleId, File packDir) {
+        List<String> out = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<Integer, List<File>> e : ModStore.enabledAddOnRomfsDirs(forStart(gameHome, titleId, packDir)).entrySet()) {
+            StringBuilder b = new StringBuilder();
+            for (File d : e.getValue()) { if (b.length() > 0) b.append(':'); b.append(d.getPath()); }
+            out.add("DM_AOC_OVERLAY_" + e.getKey() + "=" + b);
+        }
+        return out;
+    }
+
+    /** The SD card's lines for a start of packDir: DM_SDCARD, the game's own {@code sdcard} folder beside its mods (the game's writes), and DM_SDCARD_OVERLAY, the SD card
+     *  files of the mods of this start ({@link #forStart}), first mod first, read before it (hle_fs.c MountSdCard). The folder is made when the game mounts the card */
+    public static List<String> sdcardEnv(File gameHome, String titleId, File packDir) {
+        List<String> out = new java.util.ArrayList<>();
+        if (gameHome == null) return out;
+        out.add("DM_SDCARD=" + new File(gameHome, "sdcard").getPath());
+        StringBuilder b = new StringBuilder();
+        for (File d : ModStore.enabledSdcardDirs(forStart(gameHome, titleId, packDir))) { if (b.length() > 0) b.append(':'); b.append(d.getPath()); }
+        if (b.length() > 0) out.add("DM_SDCARD_OVERLAY=" + b);
+        return out;
     }
 
     /**
@@ -92,7 +125,7 @@ public final class ModRuntime {
         if (dirs.isEmpty()) return null;
         File stage = new File(new File(c.getFilesDir(), "mods_stage"), titleId.toUpperCase(java.util.Locale.ROOT) + "/cheats");
         try {
-            deleteTree(stage);
+            ModImporter.deleteTree(stage);
             stage.mkdirs();
             for (File dir : dirs) {
                 File[] files = dir.listFiles();
@@ -108,12 +141,5 @@ public final class ModRuntime {
             return null;   // staging failed: play with the host's own default cheats folder rather than fail the launch over cosmetic cheats
         }
         return "DM_CHEATS=" + stage.getPath();
-    }
-
-    private static void deleteTree(File f) {
-        if (f == null || !f.exists()) return;
-        File[] kids = f.listFiles();
-        if (kids != null) for (File k : kids) deleteTree(k);
-        f.delete();
     }
 }

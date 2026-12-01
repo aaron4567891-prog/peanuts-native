@@ -1,1 +1,1 @@
-AGENTS.md
+peanuts/docs/AGENTS.md

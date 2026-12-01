@@ -25,10 +25,3 @@ sys_resource	0x1000000
 
 shader_groups	/asset/=asset /pac/=pac /system_nx/=systemnx
 shader_note	Trails through Daybreak II 1.0.0 NVN shaders
-
-# Five water TES keys verified against the guest GLSL and the translated SPIR-V: triangles, equal spacing, guest CCW.
-vk_tess_triangles	f20f62a0ebfb	51a44657479cba16
-vk_tess_triangles	f20f62a0ebfb	61e8167ca3bf77c1
-vk_tess_triangles	f20f62a0ebfb	a4eb919039b092ad
-vk_tess_triangles	f20f62a0ebfb	e7eb85fa66388170
-vk_tess_triangles	f20f62a0ebfb	eaa228108a2b677e

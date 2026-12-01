@@ -2,13 +2,13 @@
 
 Stage 1 and Stage 2 are implemented. The launcher, on-device packer, and host can prepare and play a game straight from the player's uncompressed NSP or XCI dumps (with optional updates and add-on DLCs) without creating a multi-GB `.nup` copy. Only ExeFS (tens of megabytes) and `control.nacp` are extracted once into `<game home>/direct/` alongside `nsp-direct.tsv`; zero RomFS bytes are copied to disk, and RomFS data is decrypted, patched (BKTR), and decompressed (LZ4) on the fly.
 
-Compressed dumps (`.nsz` / `.xcz`) still import to `.nup` automatically, and players can toggle **Settings > Library > Load NSP / XCI directly** (on by default) to switch between direct mode and `.nup` import at any time.
+Compressed dumps (`.nsz` / `.xcz`, or an `.nsp`/`.xci` holding `.ncz` entries) fall back to `.nup` import automatically. In 0.1.10, **Settings › Library › Space › Load NSP / XCI directly** is **off by default** so players opt in knowing that direct builds require the original NSP/XCI files to stay in place and `prod.keys` to stay in the app at every start.
 
 ## Architecture (Stage 1 + Stage 2)
 
 ### Native C layer (`dm/peanuts/import/` + `dm/peanuts/peanuts_nsp.c`)
 - **`nximport_extract_exefs()` (`dm/peanuts/import/nx_direct.c`, JNI `Native.extractExefs`, CLI `nximport_cli exefs`):**
-  Validates keys, rejects NSZ/XCZ (`.ncz`), personalized tickets, AES-XTS sections, missing BKTR base dumps, sparse bases without updates, and forbidden path characters (`|`, tab, newline). Verifies ExeFS hash layers (`nx_sec_verify`), verifies the RomFS tree and every add-on DLC RomFS tree open cleanly, clears stale `base/` and `updates/` directories in the target folder, extracts only `base/exefs/` or `updates/<version>/exefs/` plus optional `control/control.nacp`, and atomically writes `nsp-direct.tsv`.
+  Validates keys, rejects NSZ/XCZ (`.ncz`), personalized tickets, AES-XTS sections, missing BKTR base dumps, sparse bases without updates, and forbidden path characters (`|`, tab, newline). Verifies ExeFS hash layers (`nx_sec_verify`), verifies the RomFS tree and every add-on DLC RomFS tree open cleanly, extracts only `base/exefs/` or `updates/<version>/exefs/` plus optional `control/control.nacp` into `<folder>/.staging/` first, and only once that is complete replaces the earlier version's `base/` and `updates/` with it and atomically writes `nsp-direct.tsv` (a failed or stopped extract leaves the earlier version as it was).
 - **Direct RomFS reader (`nximport_romfs_*` in `nx_direct.c`, JNI `Native.readRomfsFile`):**
   Opens `nsp:<base>[|<update>]` or `nsp:<dlc>|aoc/<index>` using hardware-accelerated AES-CTR (`aesni` on x86-64, ARMv8 Crypto Extensions on arm64-v8a) and `nx_sec_share` for lock-free concurrent reads across threads. Exposes a flat sorted BFS entry table, binary-search lookup, range reads, and a one-shot `read_file` for `RomfsCheck`.
 - **Host + companion shared live image (`dm/peanuts/peanuts_nsp.c`, `dm/host/romfs_image.h`):**
@@ -35,15 +35,18 @@ aoc	1	01006AE02236D001	/path/to/game_dlc1.nsp
 
 ### Android launcher, Prepare, and runtime launch
 - **`dev.peanuts.build.NspDirect`:** Pure-Java manifest reader, input eligibility check (`canDirect`), staleness check (`upToDate`), missing-file diagnostics, `Free up space` path protection (`referencedFiles`), and `RomfsCheck` bridge (`readRomfsFile`).
-- **`BuildService`:** When **Load NSP / XCI directly** is on and all selected inputs are uncompressed NSP/XCI files, extracts ExeFS into `<game home>/direct/` (~1-2 s, ~50-90 MB) instead of writing a `.nup`, then hands `<game home>/direct/` to on-device Prepare. Rebuilding an existing direct title automatically refreshes ExeFS and `nsp-direct.tsv` when the chosen update or DLC set changes.
+- **`BuildService`:** When **Load NSP / XCI directly** is on and all selected inputs are uncompressed NSP/XCI files, extracts ExeFS into `<game home>/direct/` (~1-2 s, ~50-90 MB) instead of writing a `.nup`, then hands `<game home>/direct/` to on-device Prepare. If an `.nsp`/`.xci` actually contains `.ncz` entries (such as a renamed NSZ/XCZ), `NspDirect.canDirect` and `BuildService` fall back cleanly to the `.nup` import. Rebuilding an existing direct title refreshes ExeFS and `nsp-direct.tsv` when uncompressed updates or DLCs change, or converts the game and its update/DLCs to a `.nup` (removing `direct/` once complete) if a compressed update/DLC is added.
+- **The game page's choice:** direct takes the newest update and every DLC in its files, so a build goes direct only when that is what the game page's Build area chose (`FileChoice.asAll`: nothing picked, or the newest update, none when the files hold none, with no DLC of the files left out). Any other choice (an older update, no update, DLC left out), or files that cannot be read with a choice, imports a `.nup` that honours it; rebuilding a direct game with such a choice converts it to a `.nup` and removes `direct/`. The Build area says direct only for the same choices.
+- **Turning the setting off** changes only new builds: a game already built direct stays direct when it is rebuilt (only a choice direct does not give, or a compressed update/DLC, converts it to a `.nup`, as above).
 - **`DumpLayout`, `RomfsCheck`, `Pack`, `PackService`, `GameActivity`:**
   - `DumpLayout` resolves `romfs` to `.../nsp-direct.tsv:romfs` for Python tools and `RomfsCheck`, reports missing source NSP/XCI files clearly, and counts DLCs from `nsp-direct.tsv`.
   - `PackService` passes `DM_NXIMPORT_LIB`, `DM_NX_KEYS`, and `\x1f`-joined add-on roots (`nsp-direct.tsv:aoc/<index>`) to `shader_split.py`.
   - `Pack.romfsPath` returns `nsp:<base>[|<update>]` (or throws a clear missing-file error), and `Pack.aocLinks` maps `<index>.nsp` -> `<dlc.nsp>` in `DM_AOC_DIR`.
   - `GameActivity.start` checks `files/keys/prod.keys`, passes `DM_NX_KEYS`, and routes mods to `<game home>/mods` (`NspDirect.gameHome`).
-- **`LibraryScanner`, `GameSheet`, `LibrarySettings`:**
+- **`LibraryScanner`, `Library`, `GameSheet`, `LibrarySettings`:**
   - Direct folders show as `"direct NSP/XCI"`, omit multi-GB `.nup` copy space warnings, and extract cover icons from the referenced dumps.
-  - **Settings > Library > Free up space** never lists or deletes any NSP/XCI referenced by a direct build.
+  - When a direct build's original NSP/XCI file is moved or missing, the library and `GameSheet` report `"File gone"` / missing original via `NspDirect.missingFiles` before Play is pressed.
+  - **Settings › Library › Free up space** never lists or deletes any NSP/XCI referenced by a direct build.
 
 ## The forms
 
@@ -84,7 +87,7 @@ Direct mode refuses (with an actionable error message; use `.nup` import instead
 
 Verified end-to-end on **AYN Odin 2** (Snapdragon 8 Gen 2, Adreno 740, Qualcomm system driver `0x802a4000`, 16 GB RAM, Android 13 SDK 33) with *NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS* (`01005A20190A6000`, 16.6 GB uncompressed base + `v655360` update NSPs on SD card):
 
-- **UI and safety checks:** `GameSheet` displayed direct-NSP messaging and `direct` badge; **Settings > Library > Load NSP / XCI directly** toggled cleanly; **Free up space** reported nothing to free (source NSP files protected).
+- **UI and safety checks:** `GameSheet` displayed direct-NSP messaging and `direct` badge; **Settings › Library › Space › Load NSP / XCI directly** toggled cleanly; **Free up space** reported nothing to free (source NSP files protected).
 - **Full on-device direct-NSP Prepare (39 s total, zero `.nup` copy):**
   - ExeFS extraction: **4.17 s**, **45 MB** in `direct/` (total build folder **149 MB** vs **18.1 GB** `.nup` build; **99.2% / 17.9 GB saved**).
   - 4-worker `split` (`nxpack_worker` reading encrypted NSPs via `libnximport.so` + `nsp_romfs.py`): **2 s**, `targeted split: its tables are the profile's, byte for byte` (570/570 shaders, 0 missing).

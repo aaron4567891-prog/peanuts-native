@@ -2,7 +2,7 @@
 #include "hle.h"
 #include <dlfcn.h>
 #include <time.h>
-#ifdef __ANDROID__
+#ifdef __ANDROID__  // PEANUTS: direct guest Vulkan imports
 #include "../gfx/vk_android/vk_android.h"
 #endif
 
@@ -50,9 +50,9 @@ static const hle_ent *hle_find(const char *name) {
 }
 
 uint64_t resolve_import(module_t *m, const char *name) {
-#ifdef __ANDROID__
-    void *guest_vk = vka_guest_import(name);
-    if (guest_vk) return (uint64_t)guest_vk;
+#ifdef __ANDROID__  // PEANUTS: the verified profile selects a separate guest Vulkan dispatch table.
+    void *vk = vka_guest_import(name);
+    if (vk) return (uint64_t)vk;
 #endif
     const hle_ent *e = hle_find(name);
     if (e) {
@@ -85,7 +85,7 @@ uint64_t resolve_import(module_t *m, const char *name) {
 
 // The host implements this import (the swhle table), without allocating a stub for it
 int hle_implements(const char *name) {
-#ifdef __ANDROID__
+#ifdef __ANDROID__  // PEANUTS: weak imports use the same dispatch as strong ones.
     if (vka_guest_import(name)) return 1;
 #endif
     return hle_find(name) != NULL;

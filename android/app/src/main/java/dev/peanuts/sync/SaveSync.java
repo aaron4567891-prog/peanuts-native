@@ -585,7 +585,7 @@ final class SaveSync {
     }
 
     private static String side(String name, long at, File f, boolean newer, DateFormat fmt) {
-        return name + (newer ? " (newer)" : "") + "\n" + (at > 0 ? fmt.format(new Date(at)) : "Date unknown") + " · " + size(f);
+        return name + (newer ? " (newer)" : "") + "\n" + (at > 0 ? fmt.format(new Date(at)) : "Date unknown") + ", " + size(f);
     }
 
     private void resolveThen(Activity activity, Conflict c, boolean keepLocal, Runnable then) {
@@ -806,7 +806,7 @@ final class SaveSync {
         if (hub() == null) return "Off. Sync saves with Syncthing on your PC, and through it with Calamansi and Duet Plus";
         long last = 0;
         for (Db.Counts c : db.perConsole().values()) last = Math.max(last, c.last);
-        return "With " + hubName() + (last > 0 ? " · last synced " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(last)) : " · not synced yet");
+        return "With " + hubName() + (last > 0 ? ", last synced " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(new Date(last)) : ", not synced yet");
     }
 
     /** A dialog with an indeterminate progress bar under its message, for waits the user sits through. */

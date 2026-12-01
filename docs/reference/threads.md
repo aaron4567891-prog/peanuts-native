@@ -72,6 +72,15 @@ Guest threads, their synchronization and how the host schedules them. Each entry
   peer joins it, then checks completion, the join result and nested host work.
 - **Scope:** these are cooperative thread-SVC handoffs, not a complete asynchronous guest scheduler. The optional `core_preempt` profile key (`DM_PREEMPT=0` / `1` overrides it) additionally checks already-runnable peers after every thread SVC; it defaults off. Historically that broader policy moved [Super Mario Bros. Wonder](../../dm/games/010015100B514000/README.md)'s first frame from 0.6 s to 2.9 s by waiting for busy decompression threads. Wake-triggered handoffs apply with either setting.
 
+### Guest main-thread handoff polling during frame pacing
+
+<!-- PEANUTS begin -->
+- **Symptom:** a movement and camera route drops frames while the guest main thread spends time in same-core handoff waits and the GPU has headroom.
+- **Cause:** a host sleep between scheduler predicate checks can delay guest main after a higher-priority peer has stopped holding the handoff.
+- **Fix:** with `DM_MAIN_HANDOFF_NOTIFY=1`, the peer signals on leave or exit under the scheduler mutex. The waiter still checks the same runnable and priority predicates. A timed recheck covers asynchronous state changes. The Android launcher enables this for reviewed `android_thread_tuning` model and main-build pairs with host-managed pacing.
+- **Check:** run `peanuts-sync` with notifications enabled and `SYNC_ARGS=--stops` to exercise pause and resume while a handoff is in progress.
+<!-- PEANUTS end -->
+
 ### A same-core handoff holds only a waker pinned to that core
 
 - **Symptom:** the picture stops for good while sound goes on; the main thread spins in the game's own wait loop (a `sample` of the process shows it in guest code, no SVC), the other guest threads wait, and the job workers it waits for sit in `svc_thread` → `dm_yield_to_core_peers` → `nanosleep`.
@@ -270,10 +279,19 @@ The yield back-off (`DM_YIELD_BACKOFF`) and the rewriter's spin waits (`patch_ns
 
 - **Symptom:** a companion's load plan is never installed: `main could not be patched with the game's threads stopped (40 tries: 40 times they did not all stop, …)`, every launch, with frame generation off. Its writes "with the game stopped" time out the same way. A `DM_CTL` `dump` line shows one game thread `waits:running/not waiting` with a host pc, almost no CPU and a handful of SVCs in minutes.
 - **Cause:** `dm_guest_stop_all` counts a thread as stopped when its pause signal finds it in game code, when it is inside an SVC, or when it is in a native HLE wait. The socket Poll and Select HLEs (`hle_net.c` `dm_sk_poll`) wait in host code: `efd_wait`, a plain `pthread_cond_timedwait` on the eventfd table, or `sk_idle`'s `dm_guest_sleep_ns` when no descriptor is an eventfd. Neither is a native wait. A thread that polls in a loop spends its 100 ms slices there and only microseconds in game code between calls. The stop re-sends its signal every 100 µs for at most 25 ms a try, so it never finds the thread in game code.
-- **Fix:** the three socket waits (`efd_wait`, `sk_idle`, the co-op mixed poll's 2 ms sleep) are bracketed with `dm_thread_native_wait`, as the pacing sleep (`hle_nvn.c` `sleep_until_ns`) and `dm_host_lock` already are. While a stop holds `G` the thread cannot leave the wait back into game code, so the stop need not catch it there. `efd_wait` keeps `g_efd_mu` across the bracket. That is safe because `g_efd_mu` is taken only in `hle_net.c` and never while `G` is held, and the threads that would take it are the stopped game threads.
+- **Fix:** the three socket waits (`efd_wait`, `sk_idle`, the co-op mixed poll's 2 ms sleep) are bracketed with `dm_thread_native_wait`, as the pacing sleep (`hle_nvn.c` `sleep_until_ns`) and `dm_host_lock` already are. While a stop holds `G` the thread cannot leave the wait back into game code, so the stop need not catch it there. `efd_wait` unlocks `g_efd_mu` around `dm_thread_native_wait(0)` and reacquires it afterward so a pause wait cannot block other eventfd callers.
 - **Found on:** [FINAL FANTASY RESONANCE](../../dm/games/0100606026F12000/README.md#found-on-this-game): the Unreal `HttpManagerThread` polls its wakeup eventfd every 100 ms from boot (the call at `main+0x5e541f0`), and its companion's load plan failed all 40 tries on 0.1.8 ([issue #610](https://github.com/igawa6/peanuts-native/issues/610)).
 - **Check:** `make -C dm/host/tests GAME=<id> net-eventfd`: an eventfd Poll that waits, and a Poll with nothing to wait on, both enter a native wait and leave it again. Both checks fail without the fix.
 <!-- PEANUTS end -->
+
+<!-- PEANUTS(upstream-candidate) begin: pausing a guest thread blocked in a native HLE wait -->
+### Pausing a guest thread blocked in a native HLE wait
+
+- **Symptom:** `[RED] thread 0x... still not suspended after more than 1 second (stuck in host code?)` followed by a permanent stall at startup or during garbage collection.
+- **Cause:** `SetThreadActivity` (SVC `0x32`, used by IL2CPP's Boehm GC to stop the world) only counted a thread as paused when it was inside an SVC or caught in guest code by `SIGUSR2`. A guest thread blocked in a native HLE wait (such as `oe::PopNotificationMessage` waiting in `pthread_cond_wait` on an empty notification queue, or `dm_host_lock`) is neither, so `on_pause_sig` declines it as host code and `SetThreadActivity` waits forever.
+- **Fix:** `SetThreadActivity` and `dm_guest_stop_all` treat a thread in a native HLE wait as paused when the wait was entered on the host big stack (an `HLE_FORCE_BIG` call such as `PopNotificationMessage`), and `dm_thread_native_wait(1)` acknowledges a pause already requested for such a wait. On outermost native-wait entry, `dm_bigstack_guest_ctx` (`hle_bigstack.c`) gives the guest stack pointer, frame pointer, return address and the callee-saved `x19..x28` that `dm_bigstack_enter` saved at the guest call, plus `x18` from the thread slot (`nat_ctx_ok`), so `GetThreadContext3` hands the collector exact roots. A native wait off the big stack is not reported paused: registers read inside the host's C code would no longer be the guest's by the time the collector reads them, and a pointer held only in a callee-saved register could be missed, so the pause signal is sent as before and stops the thread back in guest code (`dm_guest_stop_all`, which needs no registers, still skips every native wait). On leaving an outermost big-stack native wait, `dm_thread_native_wait(0)` parks on `pcv` until any active pause ends; callers (`hle_oe.c` `h_oe_PopMsg`, `hle_net.c` `efd_wait`, `hle_thread.c` `dm_host_lock`) drop their host mutex around that leave so pausing cannot deadlock other threads.
+- **Check:** `make -C dm/host/tests GAME=<id> pause-native-wait` (`t_pause_native_wait.c`: fails with the 1 s stall and watchdog timeout before the fix; passes all checks after, including `GetThreadContext3` returning the saved big-stack registers, a wait off the big stack not reported paused, notification arrival while paused without deadlocking `g_mq_lock`, `dm_host_lock` contention, and `dm_guest_stop_all` interaction) and `t_bigstack.c` (`dm_bigstack_guest_ctx` arm64 register/stack recovery).
+<!-- PEANUTS(upstream-candidate) end -->
 
 ### File system calls are service requests
 

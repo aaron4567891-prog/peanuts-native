@@ -64,6 +64,18 @@ The game builds Mii heads from the console's MiiModel system data, starting at b
 
 <!-- PEANUTS end -->
 
+<!-- PEANUTS begin: CTGP Deluxe -->
+## CTGP Deluxe (Android)
+
+CTGP Deluxe support in Peanuts Native: davdxpx.
+
+CTGP Deluxe 1.1.1 is made for 3.0.3, a 32-bit build, and its own code (a Skyline module and its plugin) is 32-bit too, so neither runs here. Its tracks do: the track files of 3.0.3 have 4.0.1's format, and a track races in another track's place without code. The player adds the download as it comes from ctgpdx.com in Mods & Cheats, and the mod port [`mod_ports/ctgpdx.tsv`](mod_ports/ctgpdx.tsv) (`dev.peanuts.mods.ModPort`) installs it as a files mod: CTGP's cups 1 to 12 in the 12 base cups, its cups 13 to 16 in the Booster Course Pass's first four cups, each track with its music, picture, minimap, names in the game's 15 languages and its cup's pictures. Each track gets the sound bank its objects need: CTGP's own where it brings one, else the bank of the track CTGP's plugin names, from the game. CTGP's menus and race layouts are 3.0.3's and stay out; the names and pictures go into the game's own `message.sarc` and `menu.sarc`. Its title and loading screen pictures (`UI/cmn/menu_title/`, `UI/cmn/boot/`) have 4.0.1's file names and come along; the game's own title layout draws them. The dual-screen companion shows the tracks too: it reads the same files through the mods' overlay.
+
+- Checked on an AYN Thor (Turnip T30, 4.0.1 with the Booster Course Pass, 2026-11-29): the cup select screen with CTGP's 16 cups, GPDX Omatsuri Circuit for three laps at 60 fps, then SNES Vanilla Lake 1; the companion's loading card and map. 2026-11-30: GPDX Tropical Coast and DKR Haunted Woods with their sound banks at 60 fps; CTGP's title screen and the main menu on its background.
+- Open: Waluigi Pinball (`Cnsw_24`) has no music stream of its own; the game plays DS Wario Stadium's there, so CTGP's track in that place plays the music of the CTGP track in Wario Stadium's place (the game picks it in its code: a stream under `Cnsw_24`'s name is not read). On the title screen the game's small picture of Link, the Villager and the Inklings at the top is drawn for 4.0.1's background with its rainbow road and stays on CTGP's, which has none; CTGP's logo has another size than the game's and stays out. More cups than the game has, CTGP's race layouts (speedometer, music player) and its second music tracks need code in the game.
+
+<!-- PEANUTS end -->
+
 ## Mac routes
 
 - The work folder's `run/ctl.sh` drives a run started with `DM_CTL`.
@@ -74,6 +86,8 @@ The game builds Mii heads from the console's MiiModel system data, starting at b
 ## Found on this game
 
 - [Version-specific pixel shaders in an Android build](../../../docs/reference/shaders.md#other-versions-pixel-shaders-return-during-android-translation). <!-- PEANUTS -->
+- A custom-track files mod's own effects drew without the shaders they bring (a run logged 20 different keys not in the library, every one held only by the tracks' `course.ptcl`; its files hold 1,170 shaders the game's library lacks, of 11,997; with the mod's own library none was missing in the races driven on an AYN Thor): [The models a files mod brings draw incompletely](../../../docs/reference/shaders.md#the-models-a-files-mod-brings-draw-incompletely-android). <!-- PEANUTS -->
+- **Local wireless play between two devices (Peanuts Local, 2026-11-29):** Wireless Play's room needed [Socket error numbers are Linux's](../../../docs/reference/services.md#socket-error-numbers-are-linuxs), [Error applet stand-ins on a small guest stack](../../../docs/reference/services.md#error-applet-stand-ins-on-a-small-guest-stack) and [The play history key in local play](../../../docs/reference/services.md#the-play-history-key-in-local-play); with them a race runs between two Android devices, each as host once. <!-- PEANUTS -->
 
 - **Android title-screen NULL texture registration:** `treg` cleared the entry and then dereferenced the NULL texture while updating its buffer flag (SIGSEGV read at `0x4`). The flag now clears without reading the texture; the production registration regression passes under UBSan. A 90-second Turnip run reaches the title and menus at about 60 fps, including a NULL registration, with no recorded crash; a race remains unchecked. See [Clearing a Vulkan texture registration](../../../docs/reference/rendering.md#clearing-a-vulkan-texture-registration).
 

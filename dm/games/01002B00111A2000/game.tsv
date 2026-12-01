@@ -1,4 +1,4 @@
-# Hyrule Warriors: Age of Calamity (Koei Tecmo's KTGL engine on NVN, SDK 9.6.0).
+# Hyrule Warriors: Age of Calamity (Koei Tecmo's KTGL engine on NVN, SDK 9.6.0), update v327680 = 1.3.0.
 # Started from the NSP script's provisional profile; values marked "Mario's" are not measured for this game yet.
 # RomFS: Koei Tecmo RDB archives (asset/*.rdb index + asset/*.rdb.bin* data, asset/data/*.file), a run of IDRK entries with zlib in chunks.
 # The shaders are GLSLC compiler outputs: 118 in main and the rest in KTGL's G2S containers inside the RDB data files (shader_split.py idrk_shaders).
@@ -16,9 +16,8 @@ pad_layout	full
 
 # ---- Versions ----
 build	v327680	1.3.0	main=c3cf52bf2b05d7310884971b50bcccb8	subsdk0=3ab92c3444d4ece2f52417b5d8ee86eb	sdk=95832210b36121e88b4f9b7b66239dad
-build	v0	1.0.0	main=935ebe83c4a0658348a8a1c05cf8dac3	subsdk0=3ab92c3444d4ece2f52417b5d8ee86eb	sdk=95832210b36121e88b4f9b7b66239dad
 package	v327680
-shader_versions	v0 v327680
+shader_versions	v327680
 
 # ---- Files ----
 # subsdk0 is Nintendo's movie library (NintendoSDK_movie, as in Metroid Dread)
@@ -52,13 +51,19 @@ fps_target	60
 # The iPhone battle's GPU going from 10 to 41 ms a frame was first read as its GPU clock following the hold; the same rise came with no hold at all: the battle runs about 1,000 to
 # 2,800 compute dispatches a frame after its first cutscene, which each had an encoder of their own (nvn_mtl.m dispatch_enc)
 fps_hold	off
-# Android offers Game owned, 30 and 60 only; only the 1.3.0 main has the frame-step stubs.
+# PEANUTS: Android offers Game owned, 30 and 60 only: the frame step takes DM_FPS_TARGET 0, 30 or 60 (20 and 15 fell back to the game's own 30). Thor, Turnip:
+# the stubs' vsync counter gave game speed 0.99 at the 60 cap (59.5 updates a second while battle presents ran 46-56 fps) and 1.00 at the 30 cap
+# PEANUTS: measured before the clock stub stepped by the measured time (2026-11-25); that counter now follows wall time and reads about 1.00 by construction, so it is no speed check
 fps_limit	60
 fps_modes	30,60
 # KTGL binds whole mesh pools (up to ~590,000 vertices) and its soldiers' Half2 / Short2 attributes feed integer shader inputs, which the replay converts on the CPU:
 # over the bound ranges that was millions of vertices a frame in battle (26 fps at any target on the Mac); only over the vertices each draw reads. Shadow vertex inputs
 # (nvn_mtl.m vin_on) now take those attributes on the GPU; this still serves the draws that keep the CPU conversion (transform feedback, DM_NVN_VCONV_CPU=1)
 vconv_range	on
+# PEANUTS: Android: the clustered lighting stores its light list (a 4 MB buffer texture the lit draws read through an image binding) from a dispatch through a storage
+# buffer bound with a size, in the same submission. Read as the row image of the CPU's bytes, it held leftover memory in the save menu's first frame and the GPU timed out
+# at 60 fps on an AYN Thor with Turnip (7 of 12 quick entries to the menu on dev; 0 of 12 with the key; README.md). DM_VK_SB_GW still overrides it
+sb_gw	on
 
 # ---- Shader split ----
 shader_groups	/asset/system.rdb=system /asset/MaterialEditor.rdb=material /asset/FieldEditor4.rdb=field /asset/CharacterEditor.rdb=character /asset/EventMaker3.rdb=event /asset/ScreenLayout.rdb=layout /asset/RRPreview.rdb=preview /asset/KIDSSystemResource.rdb=kids
