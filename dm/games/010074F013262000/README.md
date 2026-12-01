@@ -12,6 +12,16 @@ opening movies, the first enemy defeat, destination tutorials, walking and the
 engagement-area collision boundary work. All 27,055 base/update shaders compile
 for Mac and iOS. The unsigned IPA is built and its archive checks pass.
 
+<!-- PEANUTS begin: Android -->
+On Android the compact layout crashes during boot, at a Wwise asset that never
+reaches the loaded state (`main+0x10141ac`, just after `audio #0 Start`). An
+Android pack therefore keeps the original six instructions. The profile's
+4.375 GB alias cannot hold the original 60 GB reservation, so the launch sets
+`DM_ALIAS_SIZE=0x1008000000` (64.125 GB). On an AYN Thor (Adreno 740, Turnip)
+that layout gets past the crash and holds 30 fps at the title. The system
+driver was not tried with this layout.
+<!-- PEANUTS end -->
+
 iOS runtime testing, DLC gameplay and later-game allocation peaks remain open.
 The supplied four DLC packs are included; their additional shaders have not been
 integrated into the base/update shader census, so DLC rendering is unvalidated.
