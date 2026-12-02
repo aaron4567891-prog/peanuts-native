@@ -907,9 +907,16 @@ static void frame_rate(double period) {
     }
     if (fps == g_fps_set) return;
     static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
-    if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
-    int r = set_rate ? set_rate(g_win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
-    VLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
+    // PEANUTS: with its change strategy ALWAYS (API 31): ANativeWindow_setFrameRate is the same call with ONLY_IF_SEAMLESS, and the AYN Thor's 120 <-> 60 Hz switch
+    // is not seamless, so the panel kept the mode it had when the game started until the window was made again: Crash Bandicoot 4 asked for 60 for an hour on a
+    // 120 Hz panel (1 in 5 to 10 frames shown for 1 or 3 refreshes), and went to 60 Hz, every frame for one refresh, only after the window came back; Mario Kart 8
+    // Deluxe at 60 and Mario & Luigi: Brothership at 30 also stayed at 120 Hz. The switch may blank the screen for a moment; the hold above keeps switches rare
+    static int (*set_rate_cs)(ANativeWindow *, float, int8_t, int8_t);
+    if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) { set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate");
+        set_rate_cs = (int (*)(ANativeWindow *, float, int8_t, int8_t))dlsym(h, "ANativeWindow_setFrameRateWithChangeStrategy"); } }
+    int r = set_rate_cs ? set_rate_cs(g_win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, 1 /* ANATIVEWINDOW_CHANGE_FRAME_RATE_ALWAYS */)
+          : set_rate ? set_rate(g_win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
+    VLOG("window frame rate %d fps%s%s", fps, set_rate_cs ? "" : " (only if seamless)", r ? " (not taken)" : "");
     g_fps_set = fps; g_refresh_n = 1;   // the panel may switch within a few frames
 }
 void vka_present_rates(int *fps, double *hz) { if (fps) *fps = g_fps_set; if (hz) *hz = g_refresh_ns ? 1e9 / (double)g_refresh_ns : 0; }   // the pace line (vka_perf.c)
