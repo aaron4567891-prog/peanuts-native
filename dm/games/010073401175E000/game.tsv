@@ -36,14 +36,3 @@ sys_resource	0x5000000
 # the decoded shader code archives: the engine's global shaders and the game's material shaders
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
 shader_note	Crash Bandicoot 4: It's About Time shaders (provisional profile)
-
-# ---- Frame rate ----
-# PEANUTS: Unreal's frame limit and present interval found by name (peanuts/docs/FPS-METHODS.md method C), as DRAGON QUEST III HD-2D and No More Heroes 3: fps_target 60
-# PEANUTS: makes the host write 1 into rhi.SyncInterval (the game's own is 2, 30 fps), and the frame limit list (fps_limit) takes the caps above 60 that the fps_target list
-# PEANUTS: does not. Before these rows, the launcher's 60 (rhi.SyncInterval 1) ran steady on an AYN Thor (Turnip T30, 2026-12-02: every frame on screen for one refresh
-# PEANUTS: at 60 Hz, full clocks); these rows, 90 and 120 are not yet measured. A heavy level (about 1,600 draws a frame) took about 10 ms of GPU and 8 ms of recording a
-# PEANUTS: frame there, so 120 can hold only in lighter scenes
-present_interval	display
-fps_target	60
-fps_limit	60
-fps_limit_max	120
