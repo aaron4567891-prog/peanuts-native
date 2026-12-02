@@ -264,6 +264,7 @@ PC_DECODE = {
     '010069C01AB82000': True,    # PEANUTS: SHIN MEGAMI TENSEI V: Vengeance 1.0.3 (inline Unreal cooked packages in paks, Oodle): a PC build's targeted split had all 19,746 of the profile's keys and no other, its tables the profile's byte for byte (2026-11-30)
     '01005270232F2000': True,    # OCTOPATH TRAVELER 0 (Unreal pak, Oodle Mermaid): its streams and keys were checked, a build from its game files was not run
     '01003E601E324000': False,   # DRAGON QUEST III HD-2D Remake (Unreal pak, LZ4)
+    '0100B1A00D8CE000': True,    # DOOM Eternal 1.15 (IDCL v12 .resources renderProgResource, Oodle Kraken): 8,409 shaders, 12,256 SPIR-V modules valid for spirv-val
 }
 
 # The games whose shaders sit in Oodle-compressed archives this computer has no checked decoder for: refused before the import (check_device_steps) unless a decoder
