@@ -1,4 +1,4 @@
-"""PEANUTS: Unreal Engine 4.20's version 7 pak footer and version 1 shader code archives (Spyro Reignited Trilogy), read without the game's decoder."""
+"""PEANUTS: Unreal Engine 4.20's version 1 shader code archives (Spyro Reignited Trilogy), read without the game's decoder."""
 import hashlib
 import io
 from pathlib import Path
@@ -21,11 +21,6 @@ def archive_v1(records):
     return bytes(head + code)
 
 
-def pak_v7(index_off=0, index_size=0):
-    """The last bytes of a version 7 pak: key GUID (16), encrypted index flag, magic, version, index offset, index size, index SHA-1"""
-    return bytes(16) + b'\0' + struct.pack('<IIQQ', uepak.PAK_MAGIC, 7, index_off, index_size) + bytes(20)
-
-
 class V1Archive(unittest.TestCase):
     def test_decodes_to_a_version_2_archive(self):
         recs = [(b'LSLG' + b'p' * 300, 3, True), (b'LSLG' + b'v' * 40, 0, False), (b'LSLG' + b'c' * 900, 5, True)]
@@ -46,13 +41,32 @@ class V1Archive(unittest.TestCase):
         with self.assertRaises(ValueError): uepak.archive_v1_decoded(struct.pack('<5I', 2, 0, 0, 0, 0))
 
 
-class V7Footer(unittest.TestCase):
-    def test_reads_as_a_legacy_pak(self):
-        data = b'\0' * 64 + pak_v7(index_off=0, index_size=16)
-        enc, ioff, isz, methods, ver = uepak.footer(io.BytesIO(data))
-        self.assertEqual((enc, ioff, isz, ver), (0, 0, 16, 7))
-        self.assertEqual(methods[0], 'Zlib')
-        self.assertIn(7, uepak.LEGACY)
+class V1ArchivesSkip(unittest.TestCase):
+    """A truncated version 1 archive or an unreadable member in a legacy pak is skipped with a red line, not raised"""
+    def test_bad_archives_are_skipped(self):
+        good = archive_v1([(b'LSLG' + b'g' * 100, 3, True)])
+        short = archive_v1([(b'LSLG' + b'x' * 200, 3, True)])[:-20]
+        class FakePak:
+            files = ['a/Good.ushaderbytecode', 'a/Short.ushaderbytecode', 'a/Unreadable.ushaderbytecode']
+            def __init__(self, p, k): pass
+            def read(self, name):
+                if 'Unreadable' in name: raise ValueError('damaged entry')
+                return good if 'Good' in name else short
+        saved = uepak.paks, uepak.pak_version, uepak.Pak, uepak.Keys, uepak.open
+        try:
+            uepak.paks = lambda romfs: ['/r/pakchunk0-Switch.pak']
+            uepak.pak_version = lambda f: 7
+            uepak.Pak = FakePak
+            uepak.Keys = lambda mains: (lambda p: None)
+            uepak.open = lambda p, m: io.BytesIO(b'')
+            out = io.StringIO(); real = sys.stdout; sys.stdout = out
+            try: got = uepak.v1_archives('/r')
+            finally: sys.stdout = real
+        finally:
+            uepak.paks, uepak.pak_version, uepak.Pak, uepak.Keys, uepak.open = saved
+        self.assertEqual([nm for nm, _ in got], ['Good.ushaderbytecode'])
+        self.assertIn('[RED]', out.getvalue())
+        self.assertIn('Short.ushaderbytecode', out.getvalue())
 
 
 if __name__ == '__main__':

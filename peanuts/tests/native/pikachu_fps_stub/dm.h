@@ -5,7 +5,7 @@
 typedef struct { const char *name, *build_id; void *base; } module_t;
 extern module_t g_mod[1];
 extern int g_nmod;
-enum { OBS_LGP_FPS = 35 };
+enum { OBS_LGP_FPS = 37 };
 int gate_obs_present(int id);
 void gate_obs_set(int id, void (*fn)(uint64_t *, int));
 int plat_mem_read(uint64_t address, void *out, size_t size);

@@ -29,11 +29,10 @@ zip_store	.bk2:.pak:.ucas:.utoc
 # ---- Graphics ----
 # The game sets near-zero NVN depth (nvnDeviceSetDepthMode); offline pipeline bases use main0_z.
 depth_mode	zero
-# With frame generation (30 fps x2 on a 60 Hz panel): generated frames and the game frame after them on the panel's refresh grid (8.5 % of game frames held 1 or 3
-# refreshes without it, 0.4 % with it on an AYN Thor, Turnip)
+# With frame generation (30 fps x2 on a 60 Hz panel), generated frames and the game frame after them on the panel's refresh grid (fg_grid, PR #961; README.md, Frame rate)
 fg_grid	on
-# With frame generation the compositor turns the picture to the panel (a landscape swapchain): drawn pre-rotated, a black bar flashed along the picture's left edge (the
-# panel's first scanned rows) on an AYN Thor while a new image came every refresh, though the generated frames, screen recordings and screenshots had none
+# With frame generation the compositor turns the picture to the panel (fg_compositor_rotate, PR #961; README.md, Frame rate): drawn pre-rotated, a black bar flashed
+# along the picture's left edge on an AYN Thor
 fg_compositor_rotate	on
 
 # ---- Memory ----
@@ -52,3 +51,7 @@ sys_resource	0x5000000
 # Each material's shaders inline in its cooked package, the packages in the IoStore container (Vermillion-Switch.utoc), the global shaders in the pak: shader_split.py ue_legacy_jobs
 shader_groups	GlobalShaderCache=global #Engine/=engine #Vermillion/=game
 shader_note	Mario & Luigi: Brothership shaders
+
+# ---- Graphics ----
+# PEANUTS: Qualcomm's own driver crashes or draws this game wrong (README.md); the launcher suggests Turnip there
+recommend	driver.id=8	driver=18

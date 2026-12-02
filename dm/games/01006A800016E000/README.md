@@ -69,6 +69,10 @@ General host changes first needed here; each applies to every game:
 - **A crash in the game's sort of command buffers at the menus** (`main+0x385201c`, its comparator calls `GetCommandMemorySize` while other threads record): [`GetCommandMemorySize` read while another thread records](../../../docs/reference/nvn-objects.md#getcommandmemorysize-read-while-another-thread-records).
 - **Online play on Nextendo Network (13.0.5)**: its game server's own pinned key and the id_token's installed version (`tv`), without which its login was refused as `ApplicationVersionIsOld` (2306-0819): [dm/peanuts/net, Status](../../peanuts/net/README.md#status). Its BCAT data is not served yet (open).
 
+## Android
+
+On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+
 ## Open
 
 - Android (AYN Thor, Adreno 740, a Turnip build: PurpleVK, Mesa 26.3.0-devel, git `62ac221a33`): the first launch ran about 227 s through the first launch's DLC unlocks and Challenges board (21 save commits), then crashed reading NULL + 0x50 at `main+0x385201c` (lr `main+0x3852038`; bt `main+0x3851b1c` `main+0x384fdc0` `main+0x38168cc` `main+0x35a4418`). The next launch played about 80 s at 60 fps with no red line. Not reproduced and not investigated: the cause is open. The system driver is not tried yet. <!-- PEANUTS -->
