@@ -1071,6 +1071,20 @@ static int texstats_table(const vka_bstate *s, uint64_t fs, const vka_res *r, in
     return m;
 }
 int vka_mesh_on(void) { return V.mesh && !V.memu; }
+// PEANUTS begin: clamp a CBUF's effective range to the shader's constant read extent (vka_spv_cbuf_extents) so ubo_desc shadows only bytes the shader can read
+static inline uint64_t ubo_bound_size(const vka_shader *sh, uint32_t binding, uint64_t size) {
+    static int ext_on = -1;
+    if (ext_on < 0) ext_on = VKA_ENV("DM_VK_UBO_EXTENT", 1) != 0;
+    if (ext_on && sh && sh->e && (!sh->inst_bind || binding + 1 != sh->inst_bind)) {
+        uint32_t base = sh->e->stage == DMSH_VK_STAGE_CS ? 0 : (uint32_t)sh->e->stage * DMSH_VK_STAGE_BINDINGS;
+        if (binding >= base && binding - base < 64) {
+            uint64_t ext = (uint64_t)sh->cbuf_ext[binding - base] * 16ull;
+            if (ext && (!size || ext < size)) return ext;
+        }
+    }
+    return size;
+}
+// PEANUTS end
 // A uniform buffer: bound in place when Vulkan's offset alignment allows (and no inline update is deferred over it in the open pass), else a scratch copy
 static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
     if (!size || size > V.ub_range) size = size ? V.ub_range : 65536 < V.ub_range ? 65536 : V.ub_range;
@@ -1755,7 +1769,7 @@ static int stage_writes(const vka_dstate *d, int st, const vka_shader *sh, const
         case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
             int storage = r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             switch (r[i].what) {
-            case VKA_R_BUF: ok = storage ? ssbo_desc(r[i].addr, r[i].size, bi) : ubo_desc(r[i].addr, r[i].size, bi);
+            case VKA_R_BUF: ok = storage ? ssbo_desc(r[i].addr, r[i].size, bi) : ubo_desc(r[i].addr, ubo_bound_size(sh, r[i].binding, r[i].size), bi);   // PEANUTS: ubo_bound_size
                 if (ok && storage && (r[i].flags & DMSH_VK_BF_RW)) {   // the shader may store into it
                     // PEANUTS: a storage buffer bound with a size of its own is a real range: with the profile's sb_gw on, its stores are kept as a storage texel buffer's,
                     // so a buffer texture over it is not read through the CPU's bytes while the work that stores into it is not done (vka_tbuf.h vka_tbuf_sb_tb). Off
@@ -2268,7 +2282,8 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
             if (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                 if (ub_overlaps(r[i].addr, r[i].size ? r[i].size : V.sb_range)) return 1;
             } else if (r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
-                uint64_t sz = !r[i].size || r[i].size > V.ub_range ? (r[i].size ? V.ub_range : (65536 < V.ub_range ? 65536 : V.ub_range)) : r[i].size;
+                uint64_t rs = ubo_bound_size(sh[st], r[i].binding, r[i].size);   // PEANUTS: ubo_bound_size
+                uint64_t sz = !rs || rs > V.ub_range ? (rs ? V.ub_range : (65536 < V.ub_range ? 65536 : V.ub_range)) : rs;
                 if (ub_overlaps(r[i].addr, sz) && !vka_tex_gw_read(r[i].addr, sz, NULL)) return 1;
             }
         }

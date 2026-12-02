@@ -2233,4 +2233,71 @@ done:
     if (!npatch) { free(o.w); return NULL; }
     return o.w;
 }
+
+void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]) {
+    enum { CE_TypeArray = 28, CE_TypeStruct = 30, CE_ConstantNull = 46, CE_MemberDecorate = 72, CE_DecArrayStride = 6, CE_DecBinding = 33, CE_DecDescSet = 34, CE_DecOffset = 35, CE_SCUniform = 2 };
+    memset(ext_vec4, 0, 64 * sizeof *ext_vec4);
+    if (!cbuf_mask || nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > 0x3fffff) return;
+    uint32_t bound = w[3];
+    uint32_t *bind_of = malloc((size_t)bound * 4), *set_of = calloc(bound, 4), *cval = calloc(bound, 4);
+    uint32_t *arr_stride = calloc(bound, 4), *struct_m0 = calloc(bound, 4), *ptr_ptee = calloc(bound, 4);
+    uint8_t *is_i32 = calloc(bound, 1), *is_const = calloc(bound, 1), *is_arr16 = calloc(bound, 1), *m0_nz = calloc(bound, 1), *var_slot = calloc(bound, 1);
+    uint16_t max_v[64] = {0}; uint8_t dyn[64] = {0};
+    size_t func0 = 0;
+    if (!bind_of || !set_of || !cval || !arr_stride || !struct_m0 || !ptr_ptee || !is_i32 || !is_const || !is_arr16 || !m0_nz || !var_slot) goto done;
+    for (uint32_t i = 0; i < bound; i++) bind_of[i] = ~0u;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) goto done;
+        if (op == OpFunction) { func0 = i; break; }
+        if (op == OpDecorate && len >= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == CE_DecBinding) bind_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == CE_DecDescSet) set_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == CE_DecArrayStride) arr_stride[w[i + 1]] = w[i + 3];
+        } else if (op == CE_MemberDecorate && len >= 5 && w[i + 1] < bound && w[i + 2] == 0 && w[i + 3] == CE_DecOffset && w[i + 4] != 0) {
+            m0_nz[w[i + 1]] = 1;
+        } else if (op == OpTypeInt && len >= 4 && w[i + 1] < bound && w[i + 2] == 32) {
+            is_i32[w[i + 1]] = 1;
+        } else if (op == OpConstant && len == 4 && w[i + 1] < bound && w[i + 2] < bound && is_i32[w[i + 1]]) {
+            is_const[w[i + 2]] = 1; cval[w[i + 2]] = w[i + 3];
+        } else if (op == CE_ConstantNull && len == 3 && w[i + 1] < bound && w[i + 2] < bound && is_i32[w[i + 1]]) {
+            is_const[w[i + 2]] = 1; cval[w[i + 2]] = 0;
+        } else if (op == CE_TypeArray && len >= 4 && w[i + 1] < bound) {
+            if (arr_stride[w[i + 1]] == 16) is_arr16[w[i + 1]] = 1;
+        } else if (op == CE_TypeStruct && len == 3 && w[i + 1] < bound && w[i + 2] < bound) {
+            struct_m0[w[i + 1]] = w[i + 2];
+        } else if (op == OpTypePointer && len >= 4 && w[i + 1] < bound && w[i + 2] == CE_SCUniform && w[i + 3] < bound) {
+            ptr_ptee[w[i + 1]] = w[i + 3];
+        } else if (op == OpVariable && len >= 4 && w[i + 1] < bound && w[i + 2] < bound && w[i + 3] == CE_SCUniform) {
+            uint32_t vid = w[i + 2], b = bind_of[vid];
+            if (set_of[vid] == 0 && b != ~0u && b >= base_binding && b - base_binding < 64 && (cbuf_mask & (1ull << (b - base_binding)))) {
+                uint32_t st = ptr_ptee[w[i + 1]], m0 = st < bound && !m0_nz[st] ? struct_m0[st] : 0;
+                if (m0 && m0 < bound && is_arr16[m0]) var_slot[vid] = (uint8_t)(b - base_binding + 1);
+                else dyn[b - base_binding] = 1;
+            }
+        }
+        i += len;
+    }
+    if (!func0) goto done;
+    for (size_t i = func0; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) goto done;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 3] < bound && var_slot[w[i + 3]]) {
+            uint8_t s = (uint8_t)(var_slot[w[i + 3]] - 1);
+            if (len >= 6 && w[i + 4] < bound && is_const[w[i + 4]] && cval[w[i + 4]] == 0 && w[i + 5] < bound && is_const[w[i + 5]] && cval[w[i + 5]] < 4096) {
+                uint16_t need = (uint16_t)(cval[w[i + 5]] + 1);
+                if (need > max_v[s]) max_v[s] = need;
+            } else {
+                dyn[s] = 1;
+            }
+            for (uint32_t k = 4; k < len; k++) if (w[i + k] < bound && var_slot[w[i + k]]) dyn[var_slot[w[i + k]] - 1] = 1;
+        } else {
+            for (uint32_t k = no_result(op) ? 1 : 3; k < len; k++) if (!pf_lit(op, k) && w[i + k] < bound && var_slot[w[i + k]]) dyn[var_slot[w[i + k]] - 1] = 1;
+        }
+        i += len;
+    }
+    for (int s = 0; s < 64; s++) if (!dyn[s] && max_v[s]) ext_vec4[s] = max_v[s];
+done:
+    free(bind_of); free(set_of); free(cval); free(arr_stride); free(struct_m0); free(ptr_ptee); free(is_i32); free(is_const); free(is_arr16); free(m0_nz); free(var_slot);
+}
 // PEANUTS end
