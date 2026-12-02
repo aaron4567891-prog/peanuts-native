@@ -367,7 +367,9 @@ final class Ondevice {
             // A finished job: its game goes into the list with its pack (once), and the card goes: Play is on the game's card
             if (ready && !alive && !addedKey(job).equals(Prefs.open(a, "ondevice").getString("added", ""))) addGame(job);
             boolean was = view.getVisibility() == View.VISIBLE;
-            if (job == null || ready && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; if (was) a.refresh(); return; }
+            // PEANUTS: a done job whose game is listed goes too when another APK came since (not ready: its button would be Resume): its game is Ready on Home,
+            // and Build again on its page rebuilds it; the card stayed at the top of Home on a fresh start (it was never the library's: cardBuilds)
+            if (job == null || (ready || "done".equals(job.state()) && !alive) && listed(job)) { keepScreen(false); view.setVisibility(View.GONE); placedFor = null; if (was) a.refresh(); return; }
             view.setVisibility(View.VISIBLE);
             // The list puts this card where its game's card would be. When the card switches to another game's job, the list has to be rebuilt too.
             // That happens after an APK update: the card first shows another game's finished job, then a background shader update takes it over,
