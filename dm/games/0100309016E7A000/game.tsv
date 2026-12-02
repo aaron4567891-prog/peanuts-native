@@ -1,0 +1,35 @@
+# PEANUTS: Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles (Switch, update 1.53 = v589824), SDK 10.4.0, Unreal Engine 4, NVN.
+title_id	0100309016E7A000
+program_id	0100309016E7A000
+
+name	Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles
+
+build	v589824	1.53	main=14c878ecca9d7cb5b57e9b492b1bdb92	subsdk0=2c35246689bc9c3d21b19cebedd74646	sdk=204eaef83fe5e5617d0787c8ef01a080
+package	v589824
+shader_versions	v589824
+
+modules	main subsdk0 sdk
+romfs_marker	APK/Content/Paks/pakchunk0-Switch.utoc
+zip_store	.bk2:.mp4:.pak:.ucas:.utoc
+
+# Android alias-region budget for Unreal Engine 4.
+mem_reserve	0xF0000000
+mem_alias	0xC8000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x1000000
+
+present_interval	display
+fps_limit	30
+fps_limit_min	30
+fps_modes	30,60
+
+# PEANUTS: reviewed FPSLocker Warehouse 1.53 (14C878ECCA9D7CB5) timing rows.
+# Clear bUseFixedFrameRate (keep bits 0..2 = 7), disable CustomTimeStep, set t.MaxFPS and clear r.VSync.
+fpslocker	14c878ecca9d7cb5b57e9b492b1bdb92	constant_i32	0xb314540/0x7f8	1	7:1
+fpslocker	14c878ecca9d7cb5b57e9b492b1bdb92	zero_u16	0xb314540/0x810	1	0
+fpslocker	14c878ecca9d7cb5b57e9b492b1bdb92	target_f32	0xb314830	2	0
+fpslocker	14c878ecca9d7cb5b57e9b492b1bdb92	zero_i32	0xab49110	2	0
+
+shader_groups	GlobalShaderCache=global #Engine/=engine #APK/=game
+shader_note	Demon Slayer: The Hinokami Chronicles 1.53 shaders
