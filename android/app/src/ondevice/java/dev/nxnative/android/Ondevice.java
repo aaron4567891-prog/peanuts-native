@@ -144,6 +144,12 @@ final class Ondevice {
     static View cardView() { return panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.view : null; }
     /** The job's own Manage sheet (Forget, the deletes), from the game's ⋯ while its card is the progress card */
     static void manageJob(MainActivity a) { if (panel != null && panel.a == a) panel.manage(); }
+    /**
+     * PEANUTS: whether the card's job still has work: it runs, or it is not done (paused, stopped, not started). A done job the card still shows (another APK
+     * installed since, its button Resume) is no build in progress, so Home's Building filter and the game's cover leave it out (MainActivity.refresh): Legends: Arceus
+     * said "Building · in progress" a day after its build had finished, once another PeanutsTest build was installed
+     */
+    static boolean cardBuilds() { Panel p = panel; Job j = p == null ? null : p.job; return j != null && (p.alive() || !"done".equals(j.state())); }
     /** Whether the progress card shows this game (its dump and pack): its card in the list is then the progress card, one card per game */
     static boolean shows(Game g) {
         Job j = panel != null && panel.view.getVisibility() == View.VISIBLE ? panel.job : null;
@@ -191,6 +197,7 @@ final class Ondevice {
         long resumedAt;
         Job job;
         private String placedFor;   // which job (dump and pack) the list was last built for
+        private boolean placedBuilds;   // PEANUTS: cardBuilds() when the list was last built for it
         private String metaLine;   // the game's version and publisher from its .nup, shown before the state
         boolean jobAlive;   // the service said its worker runs this job
         boolean moddedAlive;   // PEANUTS: the service said its worker runs a build with code mods, which is not this panel's job (onMessage): no background job is started beside it
@@ -366,7 +373,10 @@ final class Ondevice {
             // That happens after an APK update: the card first shows another game's finished job, then a background shader update takes it over,
             // and without a rebuild the card stays in the first game's spot, hiding that game's card while the updated game shows twice
             String key = job.dump().getPath() + "\n" + job.pack().getPath();
+            boolean builds = cardBuilds();   // PEANUTS: Home lists the card under Building only while its job has work (cardBuilds): a change rebuilds the list
+            if (was && key.equals(placedFor) && builds != placedBuilds) { placedBuilds = builds; a.refresh(); }
             if (!was || !key.equals(placedFor)) {
+                placedBuilds = builds;
                 placedFor = key;
                 a.refresh();   // this also hides the "no games yet" card while this one shows
                 Ui.tileIcon(tile, null);   // like the game card: the icon from the .nup if it has one, and its version and publisher before the state

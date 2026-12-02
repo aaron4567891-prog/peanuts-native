@@ -631,7 +631,8 @@ public final class MainActivity extends Activity {
             new Thread(() -> { if (Game.collapse(this)) runOnUiThread(() -> { if (!isFinishing()) refresh(); }); }, "nx-list-merge").start();
         }
         gameBox.removeAllViews();
-        dev.peanuts.ui.Library.fill(this, gameBox, games, Ondevice.cardView(), Ondevice::shows, this::gameCard, this::manage, this::refresh);   // PEANUTS: the library is Home's game list (the cover grid, the Building filter with the build card and the progress card)
+        boolean cardBuilds = Ondevice.cardBuilds();   // PEANUTS: a done job's card (another APK since) is no build: its game stays Ready, not Building
+        dev.peanuts.ui.Library.fill(this, gameBox, games, cardBuilds ? Ondevice.cardView() : null, g -> cardBuilds && Ondevice.shows(g), this::gameCard, this::manage, this::refresh);   // PEANUTS: the library is Home's game list (the cover grid, the Building filter with the build card and the progress card)
     }
 
     /** No game yet: the banana, the three steps, and Add game */
