@@ -46,7 +46,7 @@ import dev.peanuts.ui.PUi;
 public final class AmiiboPage {
     private AmiiboPage() {}
 
-    public static final int REQ_FILES = 87, REQ_FOLDER = 88;
+    public static final int REQ_FILES = 94, REQ_FOLDER = 95;   // free in MainActivity.onActivityResult (test_request_codes)
     private static LinearLayout body;
     private static Activity owner;
     private static String titleId, game, query = "", detail;
@@ -78,7 +78,7 @@ public final class AmiiboPage {
     }
 
     /** The area is left (another area, the tiles) */
-    public static void leave() { detail = null; query = ""; body = null; }
+    public static void leave() { detail = null; query = ""; body = null; owner = null; }   // owner too: the page's Activity is not kept after it
 
     private static void build() {
         Activity a = owner;

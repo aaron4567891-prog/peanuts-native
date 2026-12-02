@@ -73,39 +73,57 @@ int nx_hex_prefix(const char *s, uint8_t out[16]) {   // a file's name that star
 
 static void trim(char *s) { size_t n = strlen(s); while (n && isspace((unsigned char)s[n - 1])) s[--n] = 0; while (*s && isspace((unsigned char)*s)) memmove(s, s + 1, strlen(s)); }
 
-static int load_title_keys(const char *path) {
+static int load_title_keys(NxKeys *ks, const char *path) {
     FILE *f = fopen(path, "r"); if (!f) return 0;
     char line[512];
     while (fgets(line, sizeof line, f)) {
         char *eq = strchr(line, '='); if (!eq) continue; *eq = 0; char *k = line, *v = eq + 1; trim(k); trim(v);
         NxTitleKey t; if (nx_hex(k, t.rights, 16) || nx_hex(v, t.key, 16)) continue;
-        NxTitleKey *nt = realloc(nx_keys.tk, sizeof *nt * (size_t)(nx_keys.ntk + 1)); if (!nt) break; nx_keys.tk = nt; nx_keys.tk[nx_keys.ntk++] = t;
+        NxTitleKey *nt = realloc(ks->tk, sizeof *nt * (size_t)(ks->ntk + 1)); if (!nt) break; ks->tk = nt; ks->tk[ks->ntk++] = t;
     }
     fclose(f); return 1;
+}
+
+// nx_keys is one table for the process, and threads that open NCAs read it while another may load the keys again (the app does that for each read of a dump that
+// finds no file). A load parses into a table of its own and changes nx_keys under g_keys_mu only when the keys differ; the title keys that were replaced stay
+// allocated (find_titlekey, the only reader of the title keys, takes the same lock), so no reader is left with freed memory
+static pthread_mutex_t g_keys_mu = PTHREAD_MUTEX_INITIALIZER;
+static int keys_same(const NxKeys *a, const NxKeys *b) {
+    return a->loaded == b->loaded && a->has_header_key == b->has_header_key && !memcmp(a->header_key, b->header_key, sizeof a->header_key)
+        && !memcmp(a->kaek, b->kaek, sizeof a->kaek) && !memcmp(a->has_kaek, b->has_kaek, sizeof a->has_kaek)
+        && !memcmp(a->titlekek, b->titlekek, sizeof a->titlekek) && !memcmp(a->has_titlekek, b->has_titlekek, sizeof a->has_titlekek)
+        && a->ntk == b->ntk && (!a->ntk || !memcmp(a->tk, b->tk, sizeof *a->tk * (size_t)a->ntk));
+}
+static void keys_publish(NxKeys *nk) {
+    pthread_mutex_lock(&g_keys_mu);
+    if (keys_same(nk, &nx_keys)) free(nk->tk);
+    else nx_keys = *nk;
+    pthread_mutex_unlock(&g_keys_mu);
 }
 
 int nximport_keys(const char *prod_keys_path) {
     FILE *f = fopen(prod_keys_path, "r");
     if (!f) { nx_err("cannot open %s: %s", prod_keys_path, strerror(errno)); return -1; }
-    free(nx_keys.tk); memset(&nx_keys, 0, sizeof nx_keys);
+    NxKeys nk; memset(&nk, 0, sizeof nk);
     char line[1024];
     while (fgets(line, sizeof line, f)) {
         char *eq = strchr(line, '='); if (!eq) continue; *eq = 0; char *k = line, *v = eq + 1; trim(k); trim(v);
-        if (!strcmp(k, "header_key")) { if (!nx_hex(v, nx_keys.header_key, 32)) { nx_keys.has_header_key = 1; } continue; }
+        if (!strcmp(k, "header_key")) { if (!nx_hex(v, nk.header_key, 32)) { nk.has_header_key = 1; } continue; }
         const char *pre[3] = { "key_area_key_application_", "key_area_key_ocean_", "key_area_key_system_" };
         for (int i = 0; i < 3; i++) {
             size_t pl = strlen(pre[i]);
-            if (!strncmp(k, pre[i], pl) && strlen(k) == pl + 2) { int g = (int)strtol(k + pl, NULL, 16); if (g >= 0 && g < 32 && !nx_hex(v, nx_keys.kaek[i][g], 16)) { nx_keys.has_kaek[i][g] = 1; } }
+            if (!strncmp(k, pre[i], pl) && strlen(k) == pl + 2) { int g = (int)strtol(k + pl, NULL, 16); if (g >= 0 && g < 32 && !nx_hex(v, nk.kaek[i][g], 16)) { nk.has_kaek[i][g] = 1; } }
         }
-        if (!strncmp(k, "titlekek_", 9) && strlen(k) == 11) { int g = (int)strtol(k + 9, NULL, 16); if (g >= 0 && g < 32 && !nx_hex(v, nx_keys.titlekek[g], 16)) { nx_keys.has_titlekek[g] = 1; } }
+        if (!strncmp(k, "titlekek_", 9) && strlen(k) == 11) { int g = (int)strtol(k + 9, NULL, 16); if (g >= 0 && g < 32 && !nx_hex(v, nk.titlekek[g], 16)) { nk.has_titlekek[g] = 1; } }
     }
     fclose(f);
-    if (!nx_keys.has_header_key) { nx_err("%s has no header_key", prod_keys_path); return -1; }
-    if (!nx_keys.has_kaek[0][0]) { nx_err("%s has no key_area_key_application_00", prod_keys_path); return -1; }
+    if (!nk.has_header_key) { nx_err("%s has no header_key", prod_keys_path); keys_publish(&nk); return -1; }
+    if (!nk.has_kaek[0][0]) { nx_err("%s has no key_area_key_application_00", prod_keys_path); keys_publish(&nk); return -1; }
     // title.keys beside it
     { char p[1200]; const char *sl = strrchr(prod_keys_path, '/'); size_t dl = sl ? (size_t)(sl - prod_keys_path + 1) : 0;
-      if (dl < sizeof p - 16) { memcpy(p, prod_keys_path, dl); strcpy(p + dl, "title.keys"); load_title_keys(p); } }
-    nx_keys.loaded = 1;
+      if (dl < sizeof p - 16) { memcpy(p, prod_keys_path, dl); strcpy(p + dl, "title.keys"); load_title_keys(&nk, p); } }
+    nk.loaded = 1;
+    keys_publish(&nk);
     return 0;
 }
 
@@ -655,8 +673,11 @@ int nx_bktr_maps_to_base(const NxNca *n, int s, uint64_t off, uint64_t size, uin
 
 static int find_titlekey(const NxContainer *c, const uint8_t rights[16], uint8_t key[16]) {
     for (int i = 0; i < c->ntik; i++) if (!memcmp(c->tik[i].rights, rights, 16)) { memcpy(key, c->tik[i].key, 16); return 1; }
-    for (int i = 0; i < nx_keys.ntk; i++) if (!memcmp(nx_keys.tk[i].rights, rights, 16)) { memcpy(key, nx_keys.tk[i].key, 16); return 1; }
-    return 0;
+    int found = 0;
+    pthread_mutex_lock(&g_keys_mu);
+    for (int i = 0; i < nx_keys.ntk; i++) if (!memcmp(nx_keys.tk[i].rights, rights, 16)) { memcpy(key, nx_keys.tk[i].key, 16); found = 1; break; }
+    pthread_mutex_unlock(&g_keys_mu);
+    return found;
 }
 
 int nx_nca_open(NxNca *n, const NxContainer *c, const NxEntry *e) { return nx_nca_open_store(n, c, e, NULL); }
@@ -780,13 +801,16 @@ fail:
     free(tab); nx_node_free(root); return NULL;
 }
 
-typedef struct { NxNca *n; int s; uint8_t *dm, *fm; uint64_t dms, fms, data; } RomCtx;
+// left: how many more directory / file entries the walk may visit. A sound RomFS visits each entry once, and an entry takes at least 0x18 (directory) or 0x20
+// (file) bytes of its table; entries that share children would otherwise make the tree grow exponentially with the depth
+typedef struct { NxNca *n; int s; uint8_t *dm, *fm; uint64_t dms, fms, data, dirs_left, files_left; } RomCtx;
 static int romfs_walk(RomCtx *c, NxNode *dir, uint32_t d, int depth) {
     if (depth > 64) { nx_err("RomFS too deep"); return -1; }
     if ((uint64_t)d + 0x18 > c->dms) { nx_err("RomFS directory entry out of range"); return -1; }
     const uint8_t *e = c->dm + d; uint32_t child = u32(e + 8), file = u32(e + 12);
     while (file != 0xFFFFFFFFu) {
         if ((uint64_t)file + 0x20 > c->fms) { nx_err("RomFS file entry out of range"); return -1; }
+        if (!c->files_left--) { nx_err("RomFS has more files than its table holds"); return -1; }
         const uint8_t *f = c->fm + file; uint32_t nl = u32(f + 0x1C); if ((uint64_t)file + 0x20 + nl > c->fms) { nx_err("RomFS file name out of range"); return -1; }
         NxNode *k = nx_node_new((const char *)f + 0x20, nl, 0); if (!k) { nx_err("out of memory"); return -1; }
         k->nca = c->n; k->sec = c->s; k->off = c->data + u64(f + 8); k->size = u64(f + 16);
@@ -795,6 +819,7 @@ static int romfs_walk(RomCtx *c, NxNode *dir, uint32_t d, int depth) {
     }
     while (child != 0xFFFFFFFFu) {
         if ((uint64_t)child + 0x18 > c->dms) { nx_err("RomFS directory entry out of range"); return -1; }
+        if (!c->dirs_left--) { nx_err("RomFS has more directories than its table holds"); return -1; }
         const uint8_t *s = c->dm + child; uint32_t nl = u32(s + 0x14); if ((uint64_t)child + 0x18 + nl > c->dms) { nx_err("RomFS directory name out of range"); return -1; }
         NxNode *k = nx_node_new((const char *)s + 0x18, nl, 1); if (!k) { nx_err("out of memory"); return -1; }
         if (!nx_node_add(dir, k)) { nx_node_free(k); return -1; }
@@ -805,7 +830,7 @@ static int romfs_walk(RomCtx *c, NxNode *dir, uint32_t d, int depth) {
 }
 
 NxNode *nx_romfs_tree(NxNca *n, int s) {
-    NxSection *S = &n->sec[s]; uint8_t h[0x50]; RomCtx c = { n, s, NULL, NULL, 0, 0, 0 }; NxNode *root = NULL;
+    NxSection *S = &n->sec[s]; uint8_t h[0x50]; RomCtx c = { n, s, NULL, NULL, 0, 0, 0, 0, 0 }; NxNode *root = NULL;
     if (!S->present || S->fs_type != NX_FS_ROMFS) NX_FAIL("%s: section %d is not a RomFS", n->id, s);
     if (nx_sec_read(n, s, S->data_off, h, 0x50)) goto fail;
     if (u64(h) != 0x50) NX_FAIL("%s: section %d has no RomFS header (wrong key or base?)", n->id, s);
@@ -813,6 +838,7 @@ NxNode *nx_romfs_tree(NxNca *n, int s) {
     if (c.dms > (512u << 20) || c.fms > (512u << 20)) NX_FAIL("%s: RomFS tables too large", n->id);
     if (!(c.dm = malloc((size_t)c.dms + 1)) || !(c.fm = malloc((size_t)c.fms + 1))) NX_FAIL("out of memory");
     if (nx_sec_read(n, s, S->data_off + dmo, c.dm, (size_t)c.dms) || nx_sec_read(n, s, S->data_off + fmo, c.fm, (size_t)c.fms)) goto fail;
+    c.dirs_left = c.dms / 0x18; c.files_left = c.fms / 0x20;
     if (!(root = nx_node_new("", 0, 1))) NX_FAIL("out of memory");
     if (romfs_walk(&c, root, 0, 0)) goto fail;
     free(c.dm); free(c.fm); return root;

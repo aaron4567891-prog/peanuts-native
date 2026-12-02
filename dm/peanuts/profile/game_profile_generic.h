@@ -20,7 +20,7 @@
 // generates is the per-title profile.bin, from dm/games/game.py's own header() output; it checks that header() never emits a macro name outside its
 // own SCALAR/PRESENCE/ARRAY_NAMES tables (peanuts/scripts/check-runtime-profile.sh runs that, as check-all, over every profile under dm/games and fails
 // the same way) - but a new SCALAR macro needing a `#define` here, and a new ARRAY_NAMES macro needing a converted call site, are both edits a person
-// still has to make by hand in this file and at that site; see peanuts/UPSTREAM-EDITS.md for the full list of sites a rebase conflict here implies.
+// still has to make by hand in this file and at that site.
 #pragma once
 #include "profile_rt.h"
 
@@ -86,6 +86,7 @@
 #define DM_GAME_PUSH_DESC_QCOM_OLD_OFF (g_profile.push_desc_qcom_old_off)
 #define DM_GAME_TEX_POOL_RANGE ((int)g_profile.tex_pool_range)   // PEANUTS
 #define DM_GAME_AVC_LOW_LATENCY (g_profile.avc_low_latency)   // PEANUTS
+#define DM_GAME_AVC_REORDER ((int)g_profile.avc_reorder)   // PEANUTS
 #define DM_GAME_MOVIE_NV12_COLORSPACE ((int)g_profile.movie_nv12_colorspace)   // PEANUTS
 #define DM_GAME_SB_GW (g_profile.sb_gw)   // PEANUTS
 #define DM_GAME_TBUF_COPY_OFF (g_profile.tbuf_copy_off)   // PEANUTS
