@@ -1,4 +1,4 @@
-# kind: evidence  Metroid Prime 4: Beyond 1.1.0 SNVN shaders (Retro Studios SNVN in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
+# kind: evidence  Metroid Prime 4: Beyond shaders (Retro Studios SNVN in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
 # column 5 records where each key first appears; no PC shader pairing supplied
 package	index	stage	dm_ctl_sha16	source
 vs_other.bin	0	vertex	4fbd40d5144ba018	/MaterialArchive.arc#SNVN@0x142e87e#var

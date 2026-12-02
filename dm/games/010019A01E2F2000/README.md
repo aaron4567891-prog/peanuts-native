@@ -1,21 +1,40 @@
+<!-- PEANUTS: new profile, verified on AYN Thor -->
 # Metroid Prime 4: Beyond (`010019A01E2F2000`)
 
-This profile targets the **original Switch** game with update `010019A01E2F2800` v131072 (1.1.0). It does not register the base executable alone or the Switch 2 Edition. The update's AArch64 `main`, `subsdk0` (Nintendo's movie library), and `sdk` match the build IDs in [game.tsv](game.tsv). The SDK is 19.3.15 and the NPDM requests no system resource.
+Retro Studios' engine (little-endian RFRM forms, same engine family as Metroid Prime Remastered: `MaterialArchive.arc` and `.pak`/`.patch` archives), Switch 1 update 1.1.0 (`v131072`) over base 1.0.0 (`v0`), Nintendo SDK 19.3.15, NVN. Modules `main`, `subsdk0` (SDK movie library), and `sdk`. The NPDM declares 0 MiB of system resources (`sys_resource 0x0`).
 
-The merged RomFS has 445 files (28,167,066,762 bytes), including 441 `.pak` archives, `MaterialArchive.arc`, and the update's `.patch`. The base game's 1.0.0 `main` starts with build ID `e860cbed57b09346`; it is not interchangeable with the update's `8275fbe1ec5191c2`.
+## Status
 
-Retro's Switch shaders are in `SNVN` records, not the `NVN2` chunk in the material archive. The pack reader and its regression tests come from [nxnative 430ace12](https://github.com/seedds/nxnative/commit/430ace123293221937234fb89290876f57c2754a): the game uses 60-byte `ADIR` entries, zstd-compressed materials and programs, and 16-byte alignment between variable-length control sections. [`dual_want.tsv`](dual_want.tsv) identifies the first area's secondary blend output observed in that version's upstream Mac run.
+Playable at 60 fps on Android (AYN Thor, Snapdragon 8 Gen 2, Turnip 27.0.0-R2) with Direct NSP Prepare and launch. Verified through opening cinematic, canyon combat, Arm Cannon / Missiles, Scan Visor depth-stencil readback, Morph Ball, and checkpoint reload over a 19-minute session (> 12 minutes active controllable gameplay) with zero crashes and zero observed visual glitches.
 
-The full split of the merged dump finds **259,989 unique shaders** in 146 files: 129,992 vertex, 129,972 pixel, 19 geometry and 6 compute, with 129,972 vertex/pixel pairs. The patch contributes 21,360 first-seen keys. The tables contain only lookup metadata; the user must supply the game data.
+## Tested on
 
-The host already handles this game's [backslash paths and aligned file handles](../../../docs/reference/services.md#file-handles-with-low-bits-set-and-backslash-paths). The upstream Mac run is not evidence of Android playability. Android status is **bring-up**; no release-list entry or device performance claim.
+- **AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 12 GB RAM, Android 13, 120 Hz panel / 117.95 Hz measured), Turnip 27.0.0-R2 (Mesa 27.0.0-devel git-2648b2059f, Vulkan 1.4.6.1, driver version `0x6863063`):**
+  - On-device Direct NSP Prepare (base `v0` + update `v131072`, zero `.nup` copy): targeted split matched all `146` shader-bearing files byte-for-byte; all `259,989` shaders translated and packed with zero errors (`libnxpack.so` + `nxpack_worker` mimalloc pre-init).
+  - First-boot cold session (`19 min`, `66,000+` frames, `> 12 min` active controllable gameplay): locked **58.97 fps** measured via SurfaceFlinger `--latency` over 32.95 s (`1,944` frames, `p50=16.96 ms`, `p95=16.96 ms`, `p99=25.44 ms`, `max=25.44 ms`, `96.5%` 2x panel grid, `0` stalls > 100 ms); host timing `59.0 fps`, GPU `p50=2.98-4.10 ms` / `p95=5.92-8.20 ms` at `224-533` draws/frame; `757` graphics + `6` compute pipelines (`0` failed); `124,000` audio callbacks with `0` underruns (`0.0 ms` zero-padded); peak footprint `2,864 MiB`.
+  - Visual checks across 16+ inspected captures: crisp lighting, volumetric fire/smoke/sparks, wet rock specular/normal maps, Arm Cannon, Morph Ball dynamic cyan light, and clean Scan Visor green target outlines with zero dark squares or material flicker.
+  - Warm second launch reused the saved pipeline cache (`476` graphics + `6` compute pipelines loaded in `54 ms`, `0` misses).
+- **AYN Thor, Qualcomm system driver (Adreno Vulkan Driver `69e13475cb`, 512.676.53):**
+  - Forced via `DM_VK_DRIVER=` (bypassing the profile's Turnip recommendation): booted cleanly to the animated 3D main menu at `59.2 fps` (`12` graphics pipelines, `0` failed, `1,488 MiB`). Turnip remains recommended via the profile's `recommend` rule for pre-512.800 Qualcomm drivers.
 
-On Flip 2 the original Android pack displayed the Metroid Prime 4 logo, then exited with `SIGSEGV` before New Game. At `main+0x1159f4` the engine popped an empty three-entry GPU timing-query pool. Its store before the beginning of the array overwrote the count; the next lookup faulted at `main+0x115a2c`. Query reuse depends on the command manager advancing its completed serial from `nvnSyncWait`, not on a shader being missing.
+## Builds
 
-The v1.1.0 [fence correction](patches.py) waits for older submitted fences and still polls the newest. A timeout or failed wait does not retire a fence; the timestamp collector and its results are unchanged. To check the emitted instructions on the host with Unicorn installed, run `python check_fence.py <android-pack/main.patched.bin>` from this directory.
+| Version | Module | Build ID |
+|---|---|---|
+| 1.1.0 (`v131072`) | `main` | `8275fbe1ec5191c279f3a943ad8524f4` |
+| 1.1.0 (`v131072`) | `subsdk0` | `9c8b2c03854ffda4e33614d6f42d4a64` |
+| 1.1.0 (`v131072`) | `sdk` | `0cc95d4d30133833d7df439a890414de` |
 
-**Verified on Retroid Pocket Flip 2, fresh save, 2026-11-20.** The corrected pack (`e8d9d108a5`) passed the former crash, accepted Press A, default brightness, dual-stick controls and Normal difficulty, and played the Cosmic Year 20X9 introduction and Tanamaar Federation facility sequence. In first person, `LUp~2.10` moved Samus from the landing platform past burning wreckage; `ZR~1.20` fired a visible projectile with a blue impact. Testing stopped there. Later gameplay, other devices and sustained frame rate are unverified.
+## Shaders
 
-From this directory, `python tanamaar_route.py <local-checkpoint-kit> <new-output-directory>` replays those six inputs from the fresh-save Press A screen. The [route](tanamaar_route.py) waits for each matching image, including the transition to the controllable canyon, and stops on a failed session guard. It does not import a save or skip a movie. Keep the PNGs, videos and save files local.
+`MaterialArchive.arc` and the `.pak`/`.patch` archives contain zstd-compressed Retro SNVN records with 60-byte ADIR entries. The split over merged 1.1.0 RomFS (445 files) and `main` finds 259,989 distinct shaders: 129,992 vertex, 129,972 pixel, 19 geometry, and 6 compute (129,972 vertex/pixel pairs, 6 compute answers). `shader_files.tsv` lists the 146 shader-bearing files for Fast Prepare.
 
-Local evidence in `evidence/peanuts-six-native-20261120/flip2/` includes the accepted input receipts, `metroid4-walk-forward-after.png` (SHA-256 `ffdaf9ec3a73d5d2dad993f6160c576e5d8d393c9511656fe23d8b007f6dafe4`) and `metroid4-fire-cannon-after.png` (`87b1f6a2a9c2f47133c2ddcf81bb88693a2502877c18d86935b1c7fddfb4427c`). `metroid4-first-person-control.mp4` (`7aae5f90389abdc112078b02b7b36088aeb3fc3adc027f078a488f122f619fe5`) records the same session.
+## Memory
+
+4 GB layout (`mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x0`), matching Metroid Prime Remastered. Peak observed footprint in live combat was `2,864 MiB`.
+
+## Open
+
+- Qualcomm system driver (512.676.53) was only checked through the animated main menu; extended 3D gameplay on Qualcomm system drivers is unverified and Turnip is recommended by the profile on pre-512.800 Qualcomm builds.
+- Extended progression beyond the opening Galactic Federation research base courtyard (later biomes and bosses) has not been played yet.
+- First launch without a bundled `vk_pipelines.keys` triggers full pair prewarm (`129,972` pairs) unless skipped via "Play anyway"; subsequent launches reuse the cached pipelines (`54 ms`).

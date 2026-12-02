@@ -10,7 +10,6 @@
 #include <sched.h>
 #include <unistd.h>
 #include <errno.h>
-#include "../../dm/peanuts/pack_worker/pack_lifetime.h"
 #ifdef __ANDROID__
 #include <jni.h>
 #endif
@@ -41,7 +40,6 @@ static const char RUNNER[] =
 "    return f'[RED] {type(e).__name__}' + (f': {msg}' if msg else '') + at\n"
 "def run(tool, args, env, log):\n"
 "    saved = (sys.argv, list(sys.path), dict(os.environ), set(sys.modules), sys.stdout, sys.stderr, os.getcwd())\n"
-"    lifetime_required = 'NXPACK_LIFETIME_REQUIRED=1' in (env or ()) or os.environ.get('NXPACK_LIFETIME_REQUIRED') == '1'\n"
 "    f = _open(log) if log else None\n"
 "    signal.signal = _no_signal\n"
 "    for k in _execs: setattr(os, k, _no_exec)\n"
@@ -77,7 +75,6 @@ static const char RUNNER[] =
 "        for k in set(os.environ) - set(environ): del os.environ[k]\n"
 "        for k, v in environ.items():\n"
 "            if os.environ.get(k) != v: os.environ[k] = v\n"
-"        if lifetime_required: os.environ['NXPACK_LIFETIME_REQUIRED'] = '1'   # late root threads must fail closed after the run's descriptors are withdrawn\n"
 "        os.chdir(cwd)\n"
 "        base = os.path.realpath(sys.prefix) + os.sep\n"
 "        for m in set(sys.modules) - mods:\n"
@@ -93,7 +90,14 @@ int dm_pack_init(const char *home) {
     PyConfig_InitIsolatedConfig(&c);   // no PYTHON* variables, no user site, no current folder on sys.path
     c.install_signal_handlers = 0;     // the app's runtime owns the signals
     c.site_import = 1;                 // site-packages (capstone, lz4)
-    st = PyConfig_SetBytesString(&c, &c.home, home);
+    st = PyStatus_Ok();
+#if defined(__ANDROID__) && defined(WITH_MIMALLOC)
+    // PEANUTS(upstream-candidate): large shader result sets exhaust Scudo's size-class region, then its
+    // per-allocation maps hit Android's map limit with RAM still free. Use CPython's bundled pooled allocator.
+    PyPreConfig pre; PyPreConfig_InitIsolatedConfig(&pre); pre.allocator = PYMEM_ALLOCATOR_MIMALLOC;
+    st = Py_PreInitialize(&pre);
+#endif
+    if (!PyStatus_Exception(st)) st = PyConfig_SetBytesString(&c, &c.home, home);
     if (!PyStatus_Exception(st)) st = PyConfig_SetBytesString(&c, &c.program_name, "python3");
     if (!PyStatus_Exception(st)) st = Py_InitializeFromConfig(&c);
     PyConfig_Clear(&c);
@@ -156,41 +160,6 @@ int dm_pack_interrupt(void) {
 }
 
 #ifdef __ANDROID__
-static pthread_mutex_t lifetime_lock = PTHREAD_MUTEX_INITIALIZER;
-static int lifetime_fds[3] = {-1, -1, -1};
-
-JNIEXPORT jstring JNICALL Java_dev_nxnative_android_PackNative_lifetimeStart0(JNIEnv *e, jclass c, jstring path) {
-    (void)c;
-    const char *p = (*e)->GetStringUTFChars(e, path, NULL);
-    if (!p) return NULL;
-    pthread_mutex_lock(&lifetime_lock);
-    int rc = -1;
-    if (lifetime_fds[2] < 0) rc = nxpack_lifetime_start(lifetime_fds, p);
-    else errno = EBUSY;
-    char value[64];
-    if (!rc) snprintf(value, sizeof value, "%d:%d", lifetime_fds[0], lifetime_fds[2]);
-    else fprintf(stderr, "[RED] preparation lifetime unavailable: %s\n", strerror(errno));
-    jstring result = rc ? NULL : (*e)->NewStringUTF(e, value);
-    if (!rc && !result) nxpack_lifetime_end(lifetime_fds);
-    pthread_mutex_unlock(&lifetime_lock);
-    (*e)->ReleaseStringUTFChars(e, path, p);
-    return result;
-}
-
-JNIEXPORT void JNICALL Java_dev_nxnative_android_PackNative_lifetimeStop0(JNIEnv *e, jclass c) {
-    (void)e; (void)c;
-    pthread_mutex_lock(&lifetime_lock);
-    nxpack_lifetime_stop(lifetime_fds);
-    pthread_mutex_unlock(&lifetime_lock);
-}
-
-JNIEXPORT void JNICALL Java_dev_nxnative_android_PackNative_lifetimeEnd0(JNIEnv *e, jclass c) {
-    (void)e; (void)c;
-    pthread_mutex_lock(&lifetime_lock);
-    nxpack_lifetime_end(lifetime_fds);
-    pthread_mutex_unlock(&lifetime_lock);
-}
-
 static char **strings(JNIEnv *e, jobjectArray a, int *n) {   // a Java String[] as a NULL-terminated C array (n: its length); free with unstrings
     int len = a ? (*e)->GetArrayLength(e, a) : 0;
     char **v = calloc(len + 1, sizeof *v);
