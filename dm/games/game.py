@@ -212,12 +212,6 @@ def header(g):
     if fgg not in ('on', 'off'): sys.exit(f'{g.id}: fg_grid must be on or off: {fgg}')   # PEANUTS
     fgc = g.get('fg_compositor_rotate', 'off')   # PEANUTS: Android: with frame generation the compositor turns the picture to the panel, not the present's rotated copy (vka_present.c rot_wanted; DM_VK_PRETRANSFORM overrides): on / off
     if fgc not in ('on', 'off'): sys.exit(f'{g.id}: fg_compositor_rotate must be on or off: {fgc}')   # PEANUTS
-    bca = g.get('bc1_alpha', 'off')   # PEANUTS: Android: NVN RGB_DXT1 textures decoded with their one-bit alpha (BC1_RGBA), as the Switch's GPU does (vka_tex.c bc1_alpha; DM_VK_BC1_ALPHA overrides): on / off
-    if bca not in ('on', 'off'): sys.exit(f'{g.id}: bc1_alpha must be on or off: {bca}')   # PEANUTS
-    tst = g.get('tex_settle', '0')   # PEANUTS: Android: a linear CPU-written texture the CPU wrote into while it was copied is copied again, up to n times (vka_tex.c upload_rows_tracked; DM_VK_TEX_SETTLE overrides): 0-16
-    if not tst.isdigit() or int(tst) > 16: sys.exit(f'{g.id}: tex_settle must be 0 to 16: {tst}')   # PEANUTS
-    rdm = g.get('replay_delay_ms', '0')   # PEANUTS: Android: a submission replayed no sooner than n ms after the game submitted it (vka_worker.c; DM_VK_REPLAY_DELAY_MS overrides): 0-20
-    if not rdm.isdigit() or int(rdm) > 20: sys.exit(f'{g.id}: replay_delay_ms must be 0 to 20: {rdm}')   # PEANUTS
     utr = g.get('unorm_tie_rtne', 'off')   # PEANUTS: Android: halfway constants of pixel shader outputs rounded down to even as the Switch writes 8-bit UNORM (vka_shader.c unorm_tie_rtne)
     if utr not in ('on', 'off'): sys.exit(f'{g.id}: unorm_tie_rtne must be on or off: {utr}')   # PEANUTS
     av1 = g.get('av1_decoder', 'hardware')   # Android: AV1 movies on the phone's hardware decoder (MediaCodec, the default) or dav1d frame-parallel (hle_movie_av1.c mav1_send)
@@ -522,9 +516,6 @@ def header(g):
          f'#define DM_GAME_UNORM_TIE_RTNE {int(utr == "on")}',   # PEANUTS
          f'#define DM_GAME_FG_GRID {int(fgg == "on")}',   # PEANUTS
          f'#define DM_GAME_FG_COMPOSITOR_ROTATE {int(fgc == "on")}',   # PEANUTS
-         f'#define DM_GAME_BC1_ALPHA {int(bca == "on")}',   # PEANUTS: bc1_alpha (0 = RGB_DXT1 as BC1_RGB, as before)
-         f'#define DM_GAME_TEX_SETTLE {int(tst)}',   # PEANUTS: tex_settle (0 = one copy, as before)
-         f'#define DM_GAME_REPLAY_DELAY_MS {int(rdm)}',   # PEANUTS: replay_delay_ms (0 = replayed at once, as before)
          f'#define DM_GAME_LOW_RAM_PLACE_PART_MB {int(lpp)}', f'#define DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB {int(lic)}', f'#define DM_GAME_LOW_RAM_APP_POOL_MB {int(lap)}',
          f'#define DM_GAME_PLACE_JOIN_MB {int(pjm)}',   # PEANUTS: place_join_mb (0 = the host's 256)
          f'#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF {int(pdq == "off")}',   # PEANUTS: push_desc_qcom_old (0 = push descriptors on, as on every other driver)

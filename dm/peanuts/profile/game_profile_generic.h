@@ -71,9 +71,6 @@
 #define DM_GAME_UNORM_TIE_RTNE (g_profile.unorm_tie_rtne)   // PEANUTS
 #define DM_GAME_FG_GRID (g_profile.fg_grid)   // PEANUTS
 #define DM_GAME_FG_COMPOSITOR_ROTATE (g_profile.fg_compositor_rotate)   // PEANUTS
-#define DM_GAME_BC1_ALPHA (g_profile.bc1_alpha)   // PEANUTS
-#define DM_GAME_TEX_SETTLE (g_profile.tex_settle)   // PEANUTS
-#define DM_GAME_REPLAY_DELAY_MS (g_profile.replay_delay_ms)   // PEANUTS
 #define DM_GAME_ROMFS_SUBST (g_profile.romfs_subst)
 #define DM_GAME_NWINDOW_FN (g_profile.nwindow_fn)
 #define DM_GAME_NSUBGROUP_ONE_LANE (g_profile.nsubgroup_one_lane)

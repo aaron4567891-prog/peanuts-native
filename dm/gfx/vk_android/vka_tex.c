@@ -43,13 +43,6 @@ uint64_t vka_frame(void);
 
 // ---------- Formats ----------
 typedef struct { VkFormat vk; uint8_t kind, srgb; } fmt_ent;
-// PEANUTS: profile bc1_alpha / DM_VK_BC1_ALPHA (restart): NVN RGB_DXT1 (0x41, 0x45 sRGB) as BC1 with its one-bit alpha (BC1_RGBA), as the Switch's GPU decodes every
-// DXT1 texture (Maxwell has one DXT1 format; nvn_mtl.m maps both NVN DXT1 formats to MTLPixelFormatBC1_RGBA). As BC1_RGB a block's transparent texels sample opaque
-// black: Mortal Kombat 1's story fight meter bars showed a black background where the Switch's is clear, flashed all the time and drew a block above the bar
-static int bc1_alpha(void) {
-    static int on = -1; if (on < 0) { const char *e = getenv("DM_VK_BC1_ALPHA"); on = e && *e ? atoi(e) != 0 : DM_GAME_BC1_ALPHA; if (on) VLOG("RGB_DXT1 textures are decoded with their one-bit alpha (BC1_RGBA), as on the Switch (profile bc1_alpha; DM_VK_BC1_ALPHA=0 overrides)"); }
-    return on;
-}
 static fmt_ent fmt_ent_of(int f) {
 #define C(v) (fmt_ent){VK_FORMAT_##v, 0, 0}
 #define U(v) (fmt_ent){VK_FORMAT_##v, 1, 0}
@@ -83,8 +76,8 @@ static fmt_ent fmt_ent_of(int f) {
     case 0x97: return C(A1R5G5B5_UNORM_PACK16);   // PEANUTS: BGR5A1, blue in the low bits and alpha in the top one (Naruto x Boruto Ultimate Ninja Storm Connections)
     case 0x3D: return C(A2B10G10R10_UNORM_PACK32); case 0x3E: case 0x6B: return U(A2B10G10R10_UINT_PACK32); case 0x69: return C(A2B10G10R10_SNORM_PACK32); case 0x6A: case 0x6C: return S(A2B10G10R10_SINT_PACK32);
     case 0x3F: return C(B10G11R11_UFLOAT_PACK32); case 0x40: return C(E5B9G9R9_UFLOAT_PACK32);
-    case 0x41: if (bc1_alpha()) return C(BC1_RGBA_UNORM_BLOCK); return C(BC1_RGB_UNORM_BLOCK); case 0x42: return C(BC1_RGBA_UNORM_BLOCK);   // PEANUTS: bc1_alpha (above) case 0x43: return C(BC2_UNORM_BLOCK); case 0x44: return C(BC3_UNORM_BLOCK);
-    case 0x45: if (bc1_alpha()) return SRGB(BC1_RGBA_UNORM_BLOCK); return SRGB(BC1_RGB_UNORM_BLOCK); case 0x46: return SRGB(BC1_RGBA_UNORM_BLOCK);   // PEANUTS: bc1_alpha (above) case 0x47: return SRGB(BC2_UNORM_BLOCK); case 0x48: return SRGB(BC3_UNORM_BLOCK);
+    case 0x41: return C(BC1_RGB_UNORM_BLOCK); case 0x42: return C(BC1_RGBA_UNORM_BLOCK); case 0x43: return C(BC2_UNORM_BLOCK); case 0x44: return C(BC3_UNORM_BLOCK);
+    case 0x45: return SRGB(BC1_RGB_UNORM_BLOCK); case 0x46: return SRGB(BC1_RGBA_UNORM_BLOCK); case 0x47: return SRGB(BC2_UNORM_BLOCK); case 0x48: return SRGB(BC3_UNORM_BLOCK);
     case 0x49: return C(BC4_UNORM_BLOCK); case 0x4A: return C(BC4_SNORM_BLOCK); case 0x4B: return C(BC5_UNORM_BLOCK); case 0x4C: return C(BC5_SNORM_BLOCK);
     case 0x4D: return C(BC7_UNORM_BLOCK); case 0x4E: return SRGB(BC7_UNORM_BLOCK); case 0x4F: return C(BC6H_SFLOAT_BLOCK); case 0x50: return C(BC6H_UFLOAT_BLOCK);
     case 0x99: case 0x9A: return C(B8G8R8A8_UNORM); case 0x9B: case 0x9C: return SRGB(B8G8R8A8_UNORM);
@@ -1301,22 +1294,12 @@ static int upload_rows_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb, 
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);   // stamp, protect, then read (upload_tracked)
     img_edges_take(im);
     if (tbuf) { tbuf_rows_copy(im, t, cb, r0, r1, &g_rows_up); return 1; }   // PEANUTS: tbuf (see above)
-    // PEANUTS: profile tex_settle / DM_VK_TEX_SETTLE=n (live; default 0): a copy the CPU wrote into while it was made (the dirty tracker saw a write after the stamp) is
-    // made again, all rows, after DM_VK_TEX_SETTLE_US (300 µs), up to n times, so the image gets a whole picture and not part of the next one. Mortal Kombat 1's Bink
-    // decoder threads write a set of video planes in about 2 ms, and about one copy in five was made in the middle of it: a torn frame on screen. The later copy is
-    // recorded after the first, so it is the one the image keeps
-    for (int tries = 0;; tries++) {
-        vka_span s; if (!vka_scratch(pitch * (r1 - r0), 16, &s)) return 1;
-        for (uint32_t y = r0; y < r1; y++) memcpy(s.ptr + (size_t)(y - r0) * pitch, t->mem + (size_t)y * st, pitch);
-        uint32_t y0 = r0 * f->bh, y1 = r1 * f->bh > im->h ? im->h : r1 * f->bh;
-        VkBufferImageCopy c = {s.off, bx * f->bw, (r1 - r0) * f->bh, {im->aspect, 0, 0, 1}, {0, (int32_t)y0, 0}, {im->w, y1 - y0, 1}};
-        vk.vkCmdCopyBufferToImage(cb, s.buf, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
-        g_rows_up += pitch * (r1 - r0);
-        if (tries >= VKA_ENV("DM_VK_TEX_SETTLE", DM_GAME_TEX_SETTLE) || !nvn_dirty_since_span(im->span, t->mem, t->L.size, im->stamp)) break;   // PEANUTS: tex_settle (above)
-        usleep((useconds_t)VKA_ENV("DM_VK_TEX_SETTLE_US", 300));
-        r0 = 0; r1 = by; im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);   // (stamp, protect, then read, as above)
-        { static _Atomic uint64_t k_; uint64_t k = atomic_fetch_add(&k_, 1) + 1; if (k <= 4 || !(k & (k - 1))) VLOG("texture serial %llu %ux%u format %#x: written while it was copied, copied again (%llu so far; profile tex_settle, DM_VK_TEX_SETTLE)", (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)k); }
-    }
+    vka_span s; if (!vka_scratch(pitch * (r1 - r0), 16, &s)) return 1;
+    for (uint32_t y = r0; y < r1; y++) memcpy(s.ptr + (size_t)(y - r0) * pitch, t->mem + (size_t)y * st, pitch);
+    uint32_t y0 = r0 * f->bh, y1 = r1 * f->bh > im->h ? im->h : r1 * f->bh;
+    VkBufferImageCopy c = {s.off, bx * f->bw, (r1 - r0) * f->bh, {im->aspect, 0, 0, 1}, {0, (int32_t)y0, 0}, {im->w, y1 - y0, 1}};
+    vk.vkCmdCopyBufferToImage(cb, s.buf, im->img, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    g_rows_up += pitch * (r1 - r0);
     return 1;
 }
 // A dense block-linear 2D texture whose pages the CPU wrote since im->stamp (old): only the bands (one row of GOB blocks, one range of the storage) with a written page

@@ -166,12 +166,6 @@ SWITCH_BINDING = [
      'why': "it changes the pacing of every frame-generation present: a default for every game after a Thor A/B of the refresh holds with frame generation on the other games"}),
     ('fg_compositor_rotate', 'on', {'what': "with frame generation on, the compositor turning the picture to the panel instead of the present's rotated copy", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS: #961
      'why': "a fix for one panel's scan-out (a black bar at the first scanned rows of the AYN Thor while a new image came every refresh) that gives every game's frame generation the compositor's rotation: a default for every game after a Thor A/B with frame generation on the other games and on other devices"}),
-    ('bc1_alpha', 'on', {'what': "RGB_DXT1 textures decoded with their one-bit alpha (BC1_RGBA), as the Switch's GPU decodes every DXT1 texture", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
-     'why': "the Switch's GPU and the Mac's replay already decode RGB_DXT1 with its alpha; a default for every game once the other games with RGB_DXT1 textures are checked on the phone"}),
-    ('tex_settle', '', {'what': "a linear CPU-written texture written while it was copied, copied again until a copy is whole", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
-     'why': "each retry waits 300 µs on the replay thread, so only games whose own threads write a texture the replay is copying (Bink video planes) take it"}),
-    ('replay_delay_ms', '', {'what': "each submission replayed a few ms after the game submitted it, as late as the Switch's GPU reaches it", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
-     'why': "the delay adds to every frame's latency and costs frames at 60 fps, so only a game that draws what its threads are still writing takes it; a wait for those threads' writes would serve every game"}),
     ('av1_decoder', '', {'what': 'frame-parallel dav1d for AV1 movies', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "the default decoder drops frames of this game's movies on the phone; frame-parallel dav1d for every game once it is checked on the other games' movies"}),
     ('vconv_range', '', {'what': 'CPU vertex conversion over the vertices a draw reads', 'now': 'game', 'goal': 'host', 'purpose': 'power',
