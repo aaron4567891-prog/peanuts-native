@@ -46,7 +46,7 @@ import dev.peanuts.ui.PUi;
 public final class AmiiboPage {
     private AmiiboPage() {}
 
-    public static final int REQ_FILES = 87, REQ_FOLDER = 88;
+    public static final int REQ_FILES = 94, REQ_FOLDER = 95;   // free in MainActivity.onActivityResult (test_request_codes)
     private static LinearLayout body;
     private static Activity owner;
     private static String titleId, game, query = "", detail;
@@ -78,7 +78,7 @@ public final class AmiiboPage {
     }
 
     /** The area is left (another area, the tiles) */
-    public static void leave() { detail = null; query = ""; body = null; }
+    public static void leave() { detail = null; query = ""; body = null; owner = null; }   // owner too: the page's Activity is not kept after it
 
     private static void build() {
         Activity a = owner;
@@ -403,9 +403,22 @@ public final class AmiiboPage {
         if (data.getClipData() != null) for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
         else if (data.getData() != null) uris.add(data.getData());
         if (uris.isEmpty()) return true;
+        // a folder of many files is read one by one through Android's picker: seconds with nothing on screen until the toast. A sheet with the
+        // sliding bar shows meanwhile; Back hides it, and the import goes on to its toast
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        PUi.add(box, PUi.body(a, "Reading the amiibo you picked."), 0);
+        android.widget.ProgressBar bar = dev.peanuts.ui.Strip.card(a);
+        bar.setIndeterminate(true);
+        PUi.add(box, bar, 14);
+        AlertDialog wait = PUi.sheet(a, "Import", box).create();
+        wait.show();
         new Thread(() -> {
             AmiiboImport.Result r = request == REQ_FOLDER ? AmiiboFiles.folder(a, uris.get(0)) : AmiiboFiles.files(a, uris);
-            a.runOnUiThread(() -> { Toast.makeText(a, r.words(), Toast.LENGTH_LONG).show(); query = ""; detail = null; build(); });
+            a.runOnUiThread(() -> {
+                if (wait.isShowing() && !a.isDestroyed()) wait.dismiss();
+                Toast.makeText(a, r.words(), Toast.LENGTH_LONG).show(); query = ""; detail = null; build();
+            });
         }, "peanuts-amiibo-import").start();
         return true;
     }
