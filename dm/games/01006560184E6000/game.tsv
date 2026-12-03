@@ -39,15 +39,6 @@ fps_target	0
 # Large block-compressed textures without their finest level (the Vulkan replay, Android): on an AYN Thor (15.6 GB) Android's memory killer closed the game at
 # 7.2 GB resident while a scene loaded (texture images 597 → 771 MiB in its last 30 s, 384 MB of the phone free; 2026-11-28, PeanutsTest 132, Turnip)
 tex_soft	on
-# Bink cinematics and the intro (README.md, Video): the render thread wakes the Bink decoder threads to finish a frame's planes and submits the draw that shows them
-# 0.1 ms later without waiting; the decoders finish 2-5 ms after. Replayed at once, the planes were taken half decoded: the set's previous picture for a frame (X, Y, X)
-# or a tear, 20-80 frames a minute on an AYN Thor. replay_delay_ms holds each submission's replay until that long after the game submitted it (8 ms: 4 such frames a
-# minute, but the 60 fps intro fell to 42-54 fps; 4 ms keeps it at 59.9), tex_settle copies a plane again when Bink wrote into it during the copy (2026-12-03/04)
-replay_delay_ms	4
-tex_settle	8
-# The story fights' meter bars sample RGB_DXT1 textures with transparent texels: as BC1_RGB their background was black, they flashed all the time and a block showed
-# above the bar; decoded with their one-bit alpha (bc1_alpha), as the Switch's GPU does, they look as on the Switch (AYN Thor, 2026-12-04)
-bc1_alpha	on
 # ---- Shader split ----
 # the decoded shader code archives: the engine's global shaders and the game's material shaders
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
