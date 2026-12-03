@@ -2727,6 +2727,7 @@ def raw_shaders(d, label, known=()):
             if st and not check(label, st, ctl, code):
                 found.append((st, code, k))
                 if chosen: break
+        if not chosen and not found: found = flush_code(d, label, c, nctl, n, ctl)   # PEANUTS(upstream-candidate): neither neighbour passes (flush_code)
         if not chosen and len(found) != 1: found = []   # both neighbours pass the checks, so which one the control section owns stays unknown
         for st, code, k in found: out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); taken += [(c, c + nctl), (k, k + n)]; why = None
         if why: print(f'[RED] {label} control section @{c:#x}: {why}; left out', flush=True)
@@ -2739,10 +2740,23 @@ def raw_shaders(d, label, known=()):
             if not 0 <= k or k + n > len(d) or CTL_MAGIC in d[k:k + n]: continue
             code = d[k:k + n]; st = glslc_stage(ctl, code)
             if st and not check(label, st, ctl, code): found.append((st, code, k))
+        if not found: found = flush_code(d, label, c, nctl, n, ctl)   # PEANUTS(upstream-candidate): neither neighbour passes (flush_code)
         if len(found) != 1: continue   # no neighbour passes, or both do: taken only when exactly one passes, as for an aligned control section, and left out in silence
         st, code, k = found[0]
         out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); taken += [(c, c + nctl), (k, k + n)]
     return nx + out   # PEANUTS(upstream-candidate): nx
+
+def flush_code(d, label, c, nctl, n, ctl):
+    """PEANUTS(upstream-candidate): the code area that starts exactly at the control section's end (c + its length, no 16-byte alignment), for raw_shaders when neither of its
+    two neighbours passes the stage and length checks: The Elder Scrolls V: Skyrim's movie programs are packed {control section, code area} back to back in main (main+0x20e0cf0, 3
+    records 0x9e1 apart, two of them at unaligned offsets; main+0x21216c8, 48 records), so the aligned neighbour lies past the code's first bytes whenever the control length is not a
+    multiple of 16, and the previous record's code ends 0x10 before the control section. The game's two vertex shaders of the opening movie (c654c9273c80debb, 8f865c34471ac9d7,
+    dumped by the host with DM_NVN_SHDUMP) are this control section and this code area. Tried only where nothing passed before, so a control section taken before keeps its code
+    area → [(stage, code, offset)] or []"""
+    k = c + nctl
+    if k == (k + 15) & ~15 or k + n > len(d) or CTL_MAGIC in d[k:k + n]: return []   # the aligned neighbour, already tried
+    code = d[k:k + n]; st = glslc_stage(ctl, code)
+    return [(st, code, k)] if st and not check(label, st, ctl, code) else []
 
 ONEPACK = b'ONEPACK\0'
 # PEANUTS begin: the FlatBuffers readers check every offset against the file (GitHub issue #561: a garbled index in Pokémon Legends: Z-A's data.trpfs pointed
@@ -3826,6 +3840,7 @@ def scan_blob(d, label, out, depth=0, left=None):
     # PEANUTS(upstream-candidate): Big Ant Studios' shader blob (Tiebreak), read only where no other reader found a shader and the blob holds no BNSH file or GLSLC output, so other games' tables stay as they were.
     # Never in main, which has its own readers after this one (raw_shaders, glslc_shaders): in Xenoblade Chronicles: Definitive Edition's main it paired one more control section
     # beside the six of its SLCT, the split's table then differed from the profile's and every phone build stopped (#1381)
+    # Skyrim's main: a code word that matches a record by value there paired 48 of its 51 with a neighbour's code area, and 32 of them did not translate
     if len(out) == had and not label.startswith('main') and CTL_MAGIC in d and b'BNSH\0\0\0\0' not in d and b'\x91\x68\x86\x19' not in d: out.extend(bigant_shaders(d, label))
 
 def group(label):
