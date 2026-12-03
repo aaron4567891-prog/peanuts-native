@@ -41,6 +41,7 @@ typedef struct { uint64_t addr; uint64_t last; } cand_t;
 #include "peanuts_audiosync.h"
 #include <time.h>
 __attribute__((weak)) int nvn_game_fps(void);   // dm/gfx/nvn/hle_nvn.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
+__attribute__((weak)) int nxhost_fps_limit_get(void);   // dm/host/hle_fpslock.c: effective host frame limit (including FPSLocker cutscene caps)
 static void rt_tick(void);   // the companion runtime, below
 static PnRt *_Atomic g_rt;   // set once (rt_start, on the presenting thread); read by the tick thread, the page's UI thread (touch, presence) and the lifecycle's thread
 static void rt_ui_publish(void *u, uint32_t w, uint32_t h, const uint32_t *px);
@@ -299,7 +300,7 @@ static void refresh(void) {
 void peanuts_tick(void) {
     pn_ft_note();   // the frame time first: it runs whatever the rest of this tick does
     pn_graph_frame();   // the overlay graph's new bar (peanuts_graph.c)
-    { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); pn_as_frame((uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec, nvn_game_fps ? nvn_game_fps() : 60); }   // the game's pace for the audio output (peanuts_audiosync.c)
+    { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); int gfps = nvn_game_fps ? nvn_game_fps() : 60, lim = nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; if (lim > 0 && lim < gfps) gfps = lim; pn_as_frame((uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec, gfps); }   // PEANUTS: use effective host limit (incl. FPSLocker cutscene caps) for audio pace
     g_frames++;
     rt_tick();   // the companion runtime: started at the first presented frame after main is loaded; its ticks come from a timer of its own (rt_thread)
     if (g_frames % REFRESH_EVERY) return;
@@ -851,7 +852,7 @@ static void rt_start(void) {
 static inline uint32_t swz(uint32_t p) { return (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16); }
 static void rt_ui_rect(uint32_t w, uint32_t h, const uint32_t *px, int x0, int y0, int rw, int rh) {
     pthread_mutex_lock(&g_frame_mu);
-    if (w != g_frame_w || h != g_frame_h) { free(g_frame); g_frame = malloc((size_t)w * h * 4); g_frame_w = w; g_frame_h = h; x0 = 0; y0 = 0; rw = (int)w; rh = (int)h; }
+    if (w != g_frame_w || h != g_frame_h) { free(g_frame); g_frame = malloc((size_t)w * h * 4); g_frame_w = g_frame ? w : 0; g_frame_h = g_frame ? h : 0; x0 = 0;   /* a failed allocation is tried again at the next publish */ y0 = 0; rw = (int)w; rh = (int)h; }
     if (g_frame) {
         if (x0 < 0) { rw += x0; x0 = 0; } if (y0 < 0) { rh += y0; y0 = 0; }
         if (x0 + rw > (int)w) rw = (int)w - x0; if (y0 + rh > (int)h) rh = (int)h - y0;

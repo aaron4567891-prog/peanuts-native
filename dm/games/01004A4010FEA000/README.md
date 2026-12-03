@@ -67,7 +67,7 @@ General host changes first needed here; each applies to every game:
 - **PlatinumGames shader objects** (`pg_shader`): [PlatinumGames' shader objects](../../../docs/reference/shaders.md#platinumgames-shader-objects).
 - **Cutscene voices ahead of the lips on Android** (`host_env`: `DM_VK_PACE_PANEL=0 DM_VK_PRESENT_GRID=0`). The cutscene picture moves 1/30 s per drawn frame, and its voices, music and ambience are three Wwise streams that play in real time. Pacing to the panel's measured refresh (59.54 Hz or 117.84 Hz on an AYN Thor) and the present grid held each frame to whole refreshes, 29.45 to 29.8 fps, so the voices ran ahead: 0.47 s at 87 s into the Chapter 1 bar scene, 1.92 s in the 120 Hz mode. With both switches off the scene runs at 30.0 fps (4 to 7 frames in 300 shown for one refresh) and the voices match the lips. A player's own line for either switch still wins.
 
-<!-- PEANUTS begin: Android results (#846, codetz7) -->
+<!-- PEANUTS begin: Android results (#846) -->
 ## Android (POCO Pad X1, 2026-11-27)
 
 On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default APK), with no readiness row. It is still little tested on Android: the run below is one phone, and the 60 fps mode is experimental.

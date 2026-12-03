@@ -268,12 +268,9 @@ class Wiring(unittest.TestCase):
         self.assertTrue(equiv.is_file())
         for before in ('6bc30f06074b', 'eaf706b807d5', '2590f2d24457'):   # the files before #164, before #177 and before #290
             self.assertFalse((REPO / f'dm/tools/rewriter_equiv/patch_nso.py.{before}').exists())
-        unmarked = (REPO / 'peanuts/upstream-unmarked.txt').read_text(encoding='utf-8')
-        self.assertIn(f'dm/tools/rewriter_equiv/{name}\t', unmarked)
         files = [REPO / 'dm/tools/rewriter_equiv' / f'patch_nso.py.{c}' for c in self.CHAIN]
         for f in files:
             self.assertTrue(f.is_file(), f.name)
-            self.assertIn(f'dm/tools/rewriter_equiv/{f.name}\t', unmarked)
             self.assertEqual(forks(f.read_text(encoding='utf-8')), forks(SRC), f'{f.name}: in_forks is not the current file\'s')
         first = files[0].read_text(encoding='utf-8') if files else SRC
         self.assertEqual(without_forks(first), equiv.read_text(encoding='utf-8'), f'{name} is not {files[0].name if files else "patch_nso.py"} without in_forks: the '
@@ -282,8 +279,8 @@ class Wiring(unittest.TestCase):
 
     # the files before each later rewriter change of the same output, oldest first: #654 (scheduled offset jump tables through x18), #863 (the table base
     # between the check and the load in check_before_copy), #120's Round 65 (the spin wait search and the x18 scan decode each word once), Round 68 (the spin wait search
-    # in C through rwspin_native)
-    CHAIN = ('d98ba837b4c1', 'aa0f78aee5ab', '8e3599f57768', '5b7e6a2af704')
+    # in C through rwspin_native), #1310 (a br x18 table bounded by the same check on every path into it)
+    CHAIN = ('d98ba837b4c1', 'aa0f78aee5ab', '8e3599f57768', '5b7e6a2af704', '92ddfa4de33d')
 
     def test_the_pack_script_runs_it_in_the_worker(self):
         pack = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')

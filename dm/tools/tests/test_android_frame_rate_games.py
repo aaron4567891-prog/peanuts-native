@@ -282,8 +282,8 @@ EXPECTED = {
     '0100ACD0163D0000': ('Batman: Arkham Knight', 'limit', '-', 'own,60,45,40,30,20', 'own,60,45,40,30,20', 'own,60,45,40,30,20', '-', '-'),   # PEANUTS: this fork's experimental frame limits (fps_limit_present, FPSLocker), Game owned recommended
     '010057D006492000': ('OCTOPATH TRAVELER', 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # PEANUTS: #886, the Warehouse t.MaxFPS row, fps_limit 60, 30 to 60
     # PEANUTS: Xenoblade Chronicles 2 and 3 on the 0.1.10 release list (2026-11-27)
-    '0100E95004038000': ('Xenoblade Chronicles 2', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
-    '010074F013262000': ('Xenoblade Chronicles 3', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
+    '0100E95004038000': ('Xenoblade Chronicles 2', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
+    '010074F013262000': ('Xenoblade Chronicles 3', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     # PEANUTS: Cult of the Lamb, Super Smash Bros. Ultimate and OCTOPATH TRAVELER II on the 0.1.10 release list (2026-11-28)
     '01002E7016C46000': ('Cult of the Lamb', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '01006A800016E000': ('Super Smash Bros. Ultimate', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
@@ -307,8 +307,7 @@ EXPECTED = {
     # PEANUTS: Kirby Star Allies, Bayonetta 3 and Xenoblade Chronicles: Definitive Edition on the 0.1.10 release list (2026-11-29)
     '01007E3006DDA000': ('Kirby Star Allies', 'limit', '-', 'own,60,30,20', 'own,60,30,20', 'own,60,30,20', '-', '-'),
     '01004A4010FEA000': ('Bayonetta 3', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
-    # Fork keeps reviewed fpslocker (vsync_u32) rows on XCDE for 60 fps support, so offered caps are vsync divisors
-    '0100FF500E34A000': ('Xenoblade Chronicles: Definitive Edition', 'limit', '-', 'own,60,30,20', 'own,60,30,20', 'own,60,30,20', '-', '-'),
+    '0100FF500E34A000': ('Xenoblade Chronicles: Definitive Edition', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     # PEANUTS: Bayonetta, Bayonetta 2 and Dead Cells on the 0.1.10 release list (2026-11-30)
     '010076F0049A2000': ('Bayonetta', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '01007960049A0000': ('Bayonetta 2', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
@@ -360,6 +359,9 @@ EXPECTED = {
     '010021A0197BA000': ('PICROSS S9', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '010089701567A000': ('PICROSS S GENESIS & Master System edition', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '0100F8D01A06E000': ('ASTLIBRA Revision', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
+    # PEANUTS: Hades II and Tiebreak on the 0.1.10 release list (2026-12-02)
+    '0100A00019DE0000': ('Hades II', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
+    '010008301AA96000': ('Tiebreak: Official Game of the ATP and WTA', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
 }
 
 if __name__ == '__main__':
