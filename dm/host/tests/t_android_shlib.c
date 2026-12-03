@@ -303,6 +303,14 @@ static void test_walk(void) {
         ni = vka_tabpool_ids(&s, 1, &et, tb, rd, NULL, ids, 8, &dim);
         CHECK(ni == 2 && ids[1] == 123, "an empty entry is left out: %d", ni);
         memcpy(g_mem + 0x48, &hs[1], 4);
+        // PEANUTS(upstream-candidate): combined table handles keep their sampler IDs
+        dmsh_vk_bind cb = {.kind = DMSH_VK_KIND_TEX_UBO, .desc = 1, .binding = 256, .count = 3, .reg = 0, .off = 0x40,
+                          .skind = DMSH_VK_KIND_SAMP_UBO, .sreg = 0, .soff = 0x40, .dim = 2};
+        vka_tabpool_record(&cb); et.bind_count = 1; tp = 0;
+        na = vka_walk(&s, 1, &et, &cb, 0, 64, rd, NULL, r, 32, &tp, why, sizeof why);
+        CHECK(na == 1 && !r[0].sid && !r[0].tid && cb.kind == DMSH_VK_KIND_SAMP_ID && (tp & VKA_POOL_READS), "a combined table keeps an unused default binding and marks pool reads");
+        ni = vka_tabpool_ids(&s, 1, &et, &cb, rd, NULL, ids, 8, &dim);
+        CHECK(ni == 3 && ids[0] == 121 && ids[1] == 122 && ids[2] == 123, "combined table textures are still made before the draw");
     }
     // Record-strided handles retain both halves and the queue's independent pool bases.
     {

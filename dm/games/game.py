@@ -44,8 +44,8 @@ class Game:
             out[ver] = dict([('display', disp)] + [tuple(m.split('=', 1)) for m in mods])
         return out
 
-    def pairs(self, key):   # "a=b c=d" → [(a, b), (c, d)]
-        return [tuple(w.split('=', 1)) for w in self.words(key)]
+    def pairs(self, key, default=None):   # "a=b c=d" → [(a, b), (c, d)]; default: as get's (a missing key raises without one)
+        return [tuple(w.split('=', 1)) for w in self.words(key, default)]
 
     def cheats(self):
         """The profile's cheat files (cheats rows, a path relative to the profile folder each): [Path]. Each is an Atmosphère-format file named as dmnt and the host's
@@ -220,6 +220,8 @@ def header(g):
     if oqs not in ('on', 'off'): sys.exit(f'{g.id}: occlusion_split_pass must be on or off: {oqs}')
     avl = g.get('avc_low_latency', 'off')   # PEANUTS: Android: H.264 movies whose output order is their decode order on MediaCodec's low latency (movie_avc_android.c open_codec)
     if avl not in ('on', 'off'): sys.exit(f'{g.id}: avc_low_latency must be on or off: {avl}')   # PEANUTS
+    avr = g.get('avc_reorder', '0')   # PEANUTS: Android: max_num_reorder_frames given to MediaCodec for an H.264 SPS without bitstream_restriction (movie_avc_android.c open_codec); 0 = the stream's own
+    if not avr.isdigit() or int(avr) > 16: sys.exit(f'{g.id}: avc_reorder must be 0 (not set) to 16: {avr}')   # PEANUTS
     mncs = g.get('movie_nv12_colorspace', '0')   # PEANUTS: override nv12-colorspace (1..5) in hle_movie.c md_format; 0 = from stream VUI
     if mncs not in ('0', '1', '2', '3', '4', '5'): sys.exit(f'{g.id}: movie_nv12_colorspace must be 0..5: {mncs}')   # PEANUTS
     av1 = g.get('av1_decoder', 'hardware')   # Android: AV1 movies on the phone's hardware decoder (MediaCodec, the default) or dav1d frame-parallel (hle_movie_av1.c mav1_send)
@@ -261,8 +263,10 @@ def header(g):
     if pl == 'touch' and om != 'handheld': sys.exit(f'{g.id}: pad_layout touch needs op_mode handheld (the touch screen reaches the game only in handheld mode)')
     pm = g.get('perf_mode', 'follow')   # the performance mode reported (hle_oe.c): follow = the operation mode's (Boost docked, Normal handheld), boost = Boost always
     if pm not in ('follow', 'boost'): sys.exit(f'{g.id}: perf_mode must be follow or boost: {pm}')
-    dmo = g.get('depth_mode', 'gl')   # the NVN depth mode the game sets, for the pipeline archive made offline (dm/gfx/tools/pso_offline.py; the host follows the game at run time): gl / zero
+    dmo_raw = g.get('depth_mode', '')   # PEANUTS: distinguish explicit game.tsv depth_mode (gl=1, zero=2) from unset (0) for first-launch shader parts prep (vka_pso.c)
+    dmo = dmo_raw or 'gl'   # the NVN depth mode the game sets, for the pipeline archive made offline (dm/gfx/tools/pso_offline.py; the host follows the game at run time): gl / zero
     if dmo not in ('gl', 'zero'): sys.exit(f'{g.id}: depth_mode must be gl or zero: {dmo}')
+    dmo_code = 1 if dmo_raw == 'gl' else 2 if dmo_raw == 'zero' else 0   # PEANUTS
     wfn = []   # window size getters, one row per main build: <main build ID> <width fn> <height fn> <the game's own WxH> (loader.c window_apply; DM_WINDOW_SIZE=WxH sets the size, unset = the game's own)
     if g.get('window_fn', ''):
         for r in g.values('window_fn'):
@@ -518,6 +522,8 @@ def header(g):
          f'#define DM_GAME_VCONV_RANGE {int(vcr == "on")}',
          f'#define DM_GAME_AV1_DAV1D {int(av1 == "dav1d")}',
          f'#define DM_GAME_AVC_LOW_LATENCY {int(avl == "on")}',   # PEANUTS
+         f'#define DM_GAME_AVC_REORDER {int(avr)}',   # PEANUTS
+         f'#define DM_GAME_DEPTH_MODE {int(dmo_code)}',   # PEANUTS: 0 unset, 1 gl (near=-w), 2 zero (near=0) for vka_pso.c pcl_open
          f'#define DM_GAME_IMAGE_RAW32 {int(ir32 == "on")}',   # PEANUTS
          f'#define DM_GAME_MOVIE_NV12_COLORSPACE {int(mncs)}',   # PEANUTS
          f'#define DM_GAME_SPARSE_PLAIN_ALL {int(spa == "on")}',   # PEANUTS

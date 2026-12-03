@@ -60,10 +60,11 @@ public final class Kits {
     static final String ALLOWED = "allowed";
 
     /**
-     * Whether the player allowed downloads of build kits (the build card's Allow downloads, Settings › App › Build kits). Until then a remote app fetches
-     * nothing: no manifest, no kit, no check in the background. A kit already on the phone, or a kit file the player picks, needs neither.
+     * Whether the player allowed downloads of kits (the build card's Allow downloads, Settings › App › Build kits or Mod kits). Until then the app fetches
+     * nothing: no manifest, no list, no kit, no check in the background. A kit already on the phone, or a kit file the player picks, needs neither. One answer
+     * for build kits and mod kits (ModKits); an APK without the releases' key fetches neither.
      */
-    public static boolean allowed(Context c) { return remote() && new File(dir(c), ALLOWED).isFile(); }
+    public static boolean allowed(Context c) { return (remote() || ModKits.fetches()) && new File(dir(c), ALLOWED).isFile(); }
 
     /** Allows or stops downloads of build kits; whether they are allowed now */
     public static boolean allow(Context c, boolean on) {
@@ -76,22 +77,49 @@ public final class Kits {
     /** A manifest row */
     static final class Kit {
         final String titleId, file, sha256, build, play;   // build, play: digests of what a build reads and of what play reads ("" when the manifest has none)
-        final int rev;
+        final String version;
         final long size;
-        Kit(String titleId, int rev, String file, long size, String sha256, String build, String play) {
-            this.titleId = titleId; this.rev = rev; this.file = file; this.size = size; this.sha256 = sha256; this.build = build; this.play = play;
+        Kit(String titleId, String version, String file, long size, String sha256, String build, String play) {
+            this.titleId = titleId; this.version = version; this.file = file; this.size = size; this.sha256 = sha256; this.build = build; this.play = play;
         }
     }
 
-    /** Progress of a download: bytes so far of total */
-    public interface Progress { void at(long done, long total); }
+    /** Progress of a download: bytes so far of total; stopped: the download ends now and its part file goes (a build's never stops) */
+    public interface Progress { void at(long done, long total); default boolean stopped() { return false; } }
+
+    /**
+     * Where a run of ahead() is, for Settings' Build kits dialog (KitsUi): the wanted kits on the phone of all wanted and their bytes, the kit downloading
+     * now and its bytes so far, and at the end why it ended. The run writes it, the dialog reads it; changed() and network() are KitsAhead's
+     */
+    public static class Tally implements Progress {
+        public enum End { ALL, FAILED, OFFLINE, METERED, STOPPED, OFF }
+        public volatile int have, of, failed;
+        public volatile long haveBytes, ofBytes, part;
+        public volatile String now;      // the title ID whose kit downloads now, null between kits
+        public volatile End end;         // null while it runs
+        public volatile boolean stop;    // Cancel: the kit downloading now is dropped, its part file deleted (download)
+
+        public long bytes() { return haveBytes + part; }
+        /** The bar, 0 to 1000: by bytes (the manifest names each kit's size) */
+        public int permille() { return ofBytes <= 0 ? 0 : (int) Math.min(1000, bytes() * 1000 / ofBytes); }
+
+        void plan(long[] s) { have = (int) s[0]; of = (int) s[1]; haveBytes = s[2]; ofBytes = s[3]; changed(); }
+        void got(long size) { have++; haveBytes += size; part = 0; now = null; changed(); }
+        void missed() { failed++; part = 0; now = null; changed(); }
+        void end(End e) { part = 0; now = null; end = e; changed(); }
+        @Override public void at(long done, long total) { part = done; changed(); }
+        @Override public boolean stopped() { return stop; }
+        protected void changed() {}
+        /** Whether the next kit may come over this network (KitsAhead: on Wi-Fi, or with Use mobile data) */
+        protected boolean network() { return true; }
+    }
 
     /** Lines for the build log */
     public interface Log { void line(String s); }
 
     /**
      * A manifest's kits by title ID, or null when text is not a format 1 manifest of app (the first line: "# build kits", "format 1", "app &lt;version&gt;"; then one
-     * row a kit: title ID, rev, file, size, SHA-256, and the digests of its build files and of its play files). A row that is not well formed makes the whole
+     * row a kit: title ID, version, file, size, SHA-256, and the digests of its build files and of its play files). A row that is not well formed makes the whole
      * manifest null: a damaged file is never half used.
      */
     static Map<String, Kit> parse(String text, String app) {
@@ -103,26 +131,17 @@ public final class Kits {
         for (String l : lines) {
             if (l.isEmpty() || l.startsWith("#")) continue;
             String[] c = l.split("\t");
-            if (c.length < 5 || !c[0].matches("[0-9A-F]{16}") || !c[1].matches("[1-9][0-9]{0,5}") || !c[2].matches("kit-[0-9A-F]{16}-[0-9a-f]{12}\\.zip")
+            if (c.length < 5 || !c[0].matches("[0-9A-F]{16}") || !KitNotes.VERSION.matcher(c[1]).matches() || !c[2].matches("kit-[0-9A-F]{16}-[0-9a-f]{12}\\.zip")
                     || !c[3].matches("[1-9][0-9]{0,9}") || !c[4].matches("[0-9a-f]{64}")) return null;
             String build = c.length > 6 ? c[5] : "", play = c.length > 6 ? c[6] : "";
             if (c.length > 6 && !(build.matches("[0-9a-f]{64}") && play.matches("[0-9a-f]{64}"))) return null;
             if (!c[2].equals("kit-" + c[0] + "-" + c[4].substring(0, 12) + ".zip") || Long.parseLong(c[3]) > MAX_KIT) return null;   // another game's kit, or a download without end
-            out.put(c[0], new Kit(c[0], Integer.parseInt(c[1]), c[2], Long.parseLong(c[3]), c[4], build, play));
+            out.put(c[0], new Kit(c[0], c[1], c[2], Long.parseLong(c[3]), c[4], build, play));
         }
         return out;
     }
 
     static File dir(Context c) { return new File(c.getFilesDir(), "peanuts/kits"); }
-
-    /** A line of a game's build kit history (peanuts/kits/history.tsv, the kits release's kits-history.tsv): what one rev of its kit changed */
-    public static final class Change {
-        public final String titleId, date, app, kind, line;
-        public final int rev;
-        Change(String titleId, int rev, String date, String app, String kind, String line) {
-            this.titleId = titleId; this.rev = rev; this.date = date; this.app = app; this.kind = kind; this.line = line;
-        }
-    }
 
     static final String HISTORY = "history.tsv", BAKED_HISTORY = "kits/history.tsv", INDEX = "index.tsv";
 
@@ -168,27 +187,34 @@ public final class Kits {
     public static void attach(Context c) { if (app == null && c != null) app = c.getApplicationContext(); }
 
     /**
-     * A history file's rows, or null when text is not one ("# build kit history", "format 1" on its first line). A row: title ID, rev, date (YYYY-MM-DD), app
-     * version, the kit's SHA-256, kind (first, build or play), the line; a row that is not well formed is left out, the others stay
+     * A history's versions by title ID, newest first, or null when text is not one ("# build kit history", "format 1" on its first line). Its rows: version (title ID,
+     * "-", version, date, app version) and that version's notes ({@link KitNotes#note}) below it. A row that is not well formed, or of a kind this app does not know,
+     * is left out, the others stay
      */
-    static List<Change> parseHistory(String text) {
+    static Map<String, List<KitNotes.Version>> parseHistory(String text) {
         if (text == null) return null;
         String[] lines = text.split("\n");
         List<String> head = Arrays.asList(lines[0].split("\t"));
         if (!head.contains("# build kit history") || !head.contains("format 1")) return null;
-        List<Change> out = new java.util.ArrayList<>();
+        Map<String, List<KitNotes.Version>> out = new HashMap<>();
         for (String l : lines) {
-            if (l.isEmpty() || l.startsWith("#")) continue;
-            String[] c = l.split("\t");
-            if (c.length < 7 || !c[0].matches("[0-9A-F]{16}") || !c[1].matches("[1-9][0-9]{0,5}") || !c[2].matches("\\d{4}-\\d{2}-\\d{2}") || c[6].trim().isEmpty()) continue;
-            out.add(new Change(c[0], Integer.parseInt(c[1]), c[2], c[3], c[5], c[6].trim()));
+            String[] c = l.split("\t", -1);
+            if (c.length < 6 || !c[1].matches("[0-9A-F]{16}") || !KitNotes.VERSION.matcher(c[3]).matches()) continue;
+            List<KitNotes.Version> game = out.computeIfAbsent(c[1], x -> new java.util.ArrayList<>());
+            if (c[0].equals("version") && c[4].matches("\\d{4}-\\d{2}-\\d{2}")) game.add(new KitNotes.Version(c[3], c[4], c[5]));
+            KitNotes.Note n = c[0].equals("note") ? KitNotes.note(c) : null;
+            if (n != null) for (KitNotes.Version v : game) if (v.version.equals(n.version)) { v.notes.add(n); break; }
+        }
+        for (List<KitNotes.Version> game : out.values()) {
+            game.removeIf(v -> v.notes.isEmpty());
+            game.sort((x, y) -> KitNotes.compare(y.version, x.version));
         }
         return out;
     }
 
-    /** The game's history, newest rev first (the order of the file within a rev): the one fetched from the releases, else the APK's; empty when neither has it */
-    public static List<Change> history(Context c, String titleId) {
-        List<Change> all = null;
+    /** The game's versions, newest first: those the releases' history has (fetched), else the APK's; empty when neither has the game */
+    public static List<KitNotes.Version> history(Context c, String titleId) {
+        Map<String, List<KitNotes.Version>> all = null;
         File f = new File(dir(c), HISTORY);
         if (f.isFile()) {
             try { all = parseHistory(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); } catch (IOException e) { all = null; }
@@ -196,20 +222,18 @@ public final class Kits {
         if (all == null) {
             try (InputStream in = c.getAssets().open(BAKED_HISTORY)) { all = parseHistory(text(in)); } catch (IOException e) { all = null; }
         }
-        List<Change> out = new java.util.ArrayList<>();
-        if (all != null) for (Change ch : all) if (ch.titleId.equals(titleId)) out.add(ch);
-        java.util.Collections.sort(out, (x, y) -> Integer.compare(y.rev, x.rev));   // stable: a rev's lines keep their order
-        return out;
+        List<KitNotes.Version> out = all == null ? null : all.get(titleId);
+        return out == null ? new java.util.ArrayList<>() : out;
     }
 
-    /** The rev of the kit a pack was built with (its kit record), 0 when it keeps none or the kit was a kit file that is not checked */
-    public static int keptRev(File pack) {
+    /** The version of the kit a pack was built with (its kit record), "" when it keeps none or the kit was a kit file that is not checked */
+    public static String keptVersion(File pack) {
         File f = kept(pack, RECORD);
-        if (f == null) return 0;
+        if (f == null) return "";
         try {
-            for (String l : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) if (l.startsWith("rev\t")) return parseInt(l.substring(4));
-        } catch (IOException e) { return 0; }
-        return 0;
+            for (String l : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) if (l.startsWith("version\t")) return l.substring(8);
+        } catch (IOException e) { return ""; }
+        return "";
     }
 
     /** This app version's manifest: the one fetched from the releases when it is for this version, else the APK's own */
@@ -253,7 +277,7 @@ public final class Kits {
      * that kit, whatever manifest a background check brings meanwhile. A pin of another app version counts for nothing (parse).
      */
     static void pin(Context c, Kit k) throws IOException {
-        replace(new File(dir(c), "pin-" + k.titleId + ".tsv"), ("# build kits\tformat 1\tapp " + BuildConfig.VERSION_NAME + "\n" + k.titleId + "\t" + k.rev + "\t" + k.file
+        replace(new File(dir(c), "pin-" + k.titleId + ".tsv"), ("# build kits\tformat 1\tapp " + BuildConfig.VERSION_NAME + "\n" + k.titleId + "\t" + k.version + "\t" + k.file
                 + "\t" + k.size + "\t" + k.sha256 + (k.build.isEmpty() ? "" : "\t" + k.build + "\t" + k.play) + "\n").getBytes(StandardCharsets.UTF_8));
     }
 
@@ -286,7 +310,7 @@ public final class Kits {
         Kit k = manifest(c).get(titleId);
         if (k == null) throw new BuildListener.Failure("This app version has no build kit for " + name + ". Update the app, then build it again.", BuildListener.OTHER);
         File f = cached(c, k);
-        if (f.isFile() && matches(f, k.sha256)) { log.line("build kit: " + k.file + " (rev " + k.rev + ") in the cache, checked"); pin(c, k); return f; }
+        if (f.isFile() && matches(f, k.sha256)) { log.line("build kit: " + k.file + " (" + k.version + ") in the cache, checked"); pin(c, k); return f; }
         if (f.isFile()) { log.line("build kit: " + k.file + " in the cache does not match its SHA-256: downloading it again"); f.delete(); }
         FELL_BACK.remove(titleId);
         Kit before = pinned(c, titleId);   // the kit the game's last build took: when a newer one (a fix) cannot be downloaded now, the build takes that one
@@ -295,7 +319,7 @@ public final class Kits {
             if (beforeHere) return olderKit(c, before, log, allowed(c) ? "there is no internet" : "downloads are not allowed");
             if (!allowed(c))
                 throw new BuildListener.Failure("Building " + name + " needs its build kit (" + BuildLogBundle.size(k.size) + ") from Peanuts Native's releases on GitHub. "
-                        + "Nothing is downloaded until you allow it, so nothing was started.", BuildListener.NO_KIT);
+                        + "Nothing is downloaded until you allow it, so nothing was started. Tap Allow build kit downloads, or use a kit file.", BuildListener.NO_KIT);
             throw new BuildListener.Failure("Building " + name + " needs its build kit (" + BuildLogBundle.size(k.size) + ") once. There is no internet now, so nothing was started. "
                     + "Connect and tap Try again, or use a kit file.", BuildListener.NO_KIT);
         }
@@ -326,7 +350,7 @@ public final class Kits {
     private static final java.util.Set<String> FELL_BACK = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private static File olderKit(Context c, Kit before, Log log, String why) {
-        log.line("build kit: the newer kit was not downloaded (" + why + "): building with the previous one, " + before.file + " (rev " + before.rev + ")");
+        log.line("build kit: the newer kit was not downloaded (" + why + "): building with the previous one, " + before.file + " (" + before.version + ")");
         FELL_BACK.add(before.titleId);
         return cached(c, before);   // stays pinned: the pack records the kit it was built with, so the cover still offers the newer one
     }
@@ -368,24 +392,37 @@ public final class Kits {
         return true;
     }
 
-    /** Kits ready ahead (KitsAhead): this version's newest manifest, then each listed game's kit the cache lacks; one that fails waits for the next check */
-    static void ahead(Context c, java.util.Collection<String> titleIds, Log log) {
-        if (!allowed(c)) return;
-        if (!refresh(c, log)) { log.line("build kits ahead: no internet: the next check"); return; }
+    /**
+     * Kits ready ahead (KitsAhead): this version's newest manifest, then each listed game's kit the cache lacks; one that fails waits for the next check. t: where
+     * it is, and why it ended
+     */
+    static void ahead(Context c, java.util.Collection<String> titleIds, Log log) { ahead(c, titleIds, log, new Tally()); }   // Build all (BuildService), as before
+
+    static void ahead(Context c, java.util.Collection<String> titleIds, Log log, Tally t) {
+        if (!allowed(c) || !remote()) { t.end(Tally.End.OFF); return; }
+        if (!refresh(c, log)) { log.line("build kits ahead: no internet: the next check"); t.end(Tally.End.OFFLINE); return; }
         Map<String, Kit> m = manifest(c);
+        t.plan(status(c, titleIds));
         int got = 0, failed = 0;
+        Tally.End end = null;
         for (String id : titleIds) {
             Kit k = m.get(id);
             if (k == null || cached(c, k).isFile()) continue;
-            if (Thread.currentThread().isInterrupted()) break;
-            try { download(c, k, null); got++; }
+            end = t.stop || Thread.currentThread().isInterrupted() ? Tally.End.STOPPED : !allowed(c) ? Tally.End.OFF : !t.network() ? Tally.End.METERED : null;
+            if (end != null) break;
+            t.now = id;
+            t.at(0, k.size);
+            try { download(c, k, t); got++; t.got(k.size); }
             catch (IOException e) {
+                if (t.stop) { end = Tally.End.STOPPED; break; }   // its part file went with it (download)
                 failed++;
+                t.missed();
                 log.line("build kits ahead: " + k.file + ": " + e.getMessage());
-                if (offline(e)) break;   // the network went: the others wait for the next check, not a timeout each
+                if (offline(e)) { end = Tally.End.OFFLINE; break; }   // the network went: the others wait for the next check, not a timeout each
             }
         }
-        log.line("build kits ahead: " + got + " downloaded" + (failed > 0 ? ", " + failed + " not now" : ""));
+        log.line("build kits ahead: " + got + " downloaded" + (failed > 0 ? ", " + failed + " not now" : "") + (end != null ? ", " + end : ""));
+        t.end(end != null ? end : failed > 0 ? Tally.End.FAILED : Tally.End.ALL);
     }
 
     /** How many of these games' kits are on the phone, of how many the manifest has, and the bytes of each part: {have, of, haveBytes, ofBytes} */
@@ -410,6 +447,7 @@ public final class Kits {
      * (allowed), or there is no internet (no address, no connection, a timeout), so a download would fail too
      */
     static boolean refresh(Context c, Log log) {
+        if (!remote()) return false;
         if (!allowed(c)) { log.line("build kits: downloads are not allowed (Settings › App › Build kits): nothing fetched"); return false; }
         try {
             byte[] b = fetchSigned("kits-" + BuildConfig.VERSION_NAME + ".tsv", 1 << 20);
@@ -441,10 +479,20 @@ public final class Kits {
     }
 
     /** A file of the kits release and its signature beside it (name.sig): its bytes when the releases' key signed them, an IOException otherwise */
-    private static byte[] fetchSigned(String name, int max) throws IOException {
+    static byte[] fetchSigned(String name, int max) throws IOException {
         byte[] b = get(name, max), sig = get(name + ".sig", 1 << 10);
         if (!signed(b, sig, BuildConfig.NX_KITS_KEY)) throw new IOException(name + " is not signed with the releases' key");
         return b;
+    }
+
+    /** A file of the kits release of this many bytes; its checksum is the caller's to check (ModKits.take) */
+    static byte[] fetch(String name, int size) throws IOException {
+        HttpsURLConnection conn = open(BASE + name, CONNECT_MS, READ_MS, false);
+        try (InputStream in = conn.getInputStream()) {
+            byte[] b = readAll(in, size);
+            if (b == null) throw new IOException(name + " is larger than its list says");
+            return b;
+        } finally { conn.disconnect(); }
     }
 
     private static byte[] get(String name, int max) throws IOException {
@@ -518,6 +566,7 @@ public final class Kits {
         byte[] b = new byte[1 << 16];
         long n = 0, shown = 0;
         for (int k; (k = in.read(b)) > 0; ) {
+            if (p != null && p.stopped()) throw new IOException("stopped");
             if ((n += k) > size) throw new Mismatch("more bytes than the manifest's " + size);
             out.write(b, 0, k);
             md.update(b, 0, k);
@@ -550,7 +599,9 @@ public final class Kits {
     /** What importFile took: the game, and whether a trusted manifest named the file */
     public static final class Taken {
         public final String titleId; public final boolean checked;
-        Taken(String titleId, boolean checked) { this.titleId = titleId; this.checked = checked; }
+        public final ModKits.Kit mod;   // the mod kit it is; null: a build kit
+        Taken(String titleId, boolean checked) { this(titleId, checked, null); }
+        Taken(String titleId, boolean checked, ModKits.Kit mod) { this.titleId = titleId; this.checked = checked; this.mod = mod; }
     }
 
     /**
@@ -567,7 +618,12 @@ public final class Kits {
         File part = partOf(dir(c), "import");
         String sha;
         try (OutputStream out = new FileOutputStream(part)) { sha = copy(in, out, MAX_KIT, null); }
-        catch (IOException e) { part.delete(); throw new IOException("This file is not a build kit this app knows, so it was not used.", e); }
+        catch (IOException e) { part.delete(); throw new IOException("This file is not a kit this app knows, so it was not used.", e); }
+        ModKits.Kit mod;
+        try { mod = part.length() > ModKits.MAX_KIT ? null : ModKits.importBytes(c, Files.readAllBytes(part.toPath())); }
+        catch (IOException e) { part.delete(); throw e; }
+        if (mod != null) { part.delete(); return new Taken(mod.titleId, true, mod); }
+        if (!remote()) { part.delete(); throw new IOException("This file is not a mod kit this app knows, so it was not used. Download it from the Peanuts Native releases page, or connect once so the app can check newer kits."); }
         Kit match = null;
         for (Map<String, Kit> m : Arrays.asList(manifest(c), baked(c)))
             for (Kit k : m.values()) if (k.sha256.equals(sha) && match == null) match = k;
@@ -579,7 +635,7 @@ public final class Kits {
         String[] id = new String[1];
         String problem;
         try { problem = uncheckedProblem(c, part, id, apkFiles); }
-        catch (IOException e) { problem = "it is not a build kit"; }
+        catch (IOException | IllegalArgumentException e) { problem = "it is not a build kit"; }   // IllegalArgumentException: an entry name that is not UTF-8 (ZipInputStream)
         if (problem != null) {
             part.delete();
             throw new IOException("This file does not match a build kit this app knows, so it was not used: " + problem + ". Download the kit from the Peanuts Native "
@@ -685,7 +741,7 @@ public final class Kits {
 
     /**
      * What a remote build keeps in its pack, &lt;pack&gt;/kit/ (GenericProfile plays with it, so play needs no kit and no network): the game's pairs
-     * (ProfilePairs), its profile.bin, seed and programs as the kit has them, and kit.tsv, which kit it was (title ID, rev, SHA-256, the build and play digests)
+     * (ProfilePairs), its profile.bin, seed and programs as the kit has them, and kit.tsv, which kit it was (title ID, version, SHA-256, the build and play digests)
      */
     public static final String PACK_KIT = "kit";
     public static final String PAIRS = "pairs.bin", PROFILE = "profile.bin", SEED = "seed.bin", PROGRAMS = "programs.bin", RECORD = "kit.tsv";
@@ -710,7 +766,7 @@ public final class Kits {
             File f = new File(d, p[1]);
             if (got.containsKey(p[1])) write(f, got.get(p[1])); else f.delete();
         }
-        write(new File(d, RECORD), ("title_id\t" + titleId + "\nrev\t" + (own ? 0 : k.rev) + "\nsha256\t" + (own ? "unchecked" : k.sha256)
+        write(new File(d, RECORD), ("title_id\t" + titleId + "\nversion\t" + (own ? "" : k.version) + "\nsha256\t" + (own ? "unchecked" : k.sha256)
                 + "\nbuild\t" + (own ? "" : k.build) + "\nplay\t" + (own ? "" : k.play) + "\n" + (own ? "unchecked\t1\n" : "")).getBytes(StandardCharsets.UTF_8));
     }
 
@@ -738,16 +794,15 @@ public final class Kits {
                 if (t > 0) was.put(l.substring(0, t), l.substring(t + 1));
             }
         } catch (IOException e) { return null; }
-        if (isUnchecked(c, titleId) || k.sha256.equals(was.get("sha256")) || k.rev <= parseInt(was.get("rev")) && !was.containsKey("unchecked")) return null;
+        if (isUnchecked(c, titleId) || k.sha256.equals(was.get("sha256")) || KitNotes.compare(k.version, was.get("version")) <= 0 && !was.containsKey("unchecked")) return null;
         return !k.build.isEmpty() && k.build.equals(was.get("build")) ? FIX_PLAY : FIX_BUILD;
     }
 
-    /** The newer kit's rev and note line for the cover's question: "Build kit 4" */
-    public static int rev(Context c, String titleId) { Kit k = manifest(c).get(titleId); return k == null ? 0 : k.rev; }
+    /** The version of the game's kit in this app version's manifest, "" when it has none */
+    public static String version(Context c, String titleId) { Kit k = manifest(c).get(titleId); return k == null ? "" : k.version; }
 
-    private static int parseInt(String s) {
-        try { return s == null ? 0 : Integer.parseInt(s.trim()); } catch (NumberFormatException e) { return 0; }
-    }
+    /** The file of the game's kit on the releases page (the build card: which one to bring to a phone without internet), null when the manifest has none */
+    public static String fileName(Context c, String titleId) { Kit k = remote() ? manifest(c).get(titleId) : null; return k == null ? null : k.file; }
 
     private static void write(File f, byte[] b) throws IOException { replace(f, b); }
 
