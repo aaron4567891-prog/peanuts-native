@@ -95,6 +95,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        current = this;   // PEANUTS: the newest game screen; an older one still going away leaves the running game alone (stale)
         dev.peanuts.ui.GameControls.host(controlsHost = peanutsControls());   // PEANUTS: the stats page's console mode and frame rate cap pop-ups
         peanutsCtl = dev.peanuts.ctl.GameLink.register(this);   // PEANUTS: the same controls for the adb control's game command, from the launcher's process
         fitOrientation();
@@ -1216,6 +1217,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Native.start returned 0 in this process: the game runs (until the process ends), and a new screen attaches to it instead of starting it */
     private static boolean hostRunning;
+    // PEANUTS: the game screen that owns the running game. A screen created again while the game runs (singleTask: a launcher intent cleared the task above
+    // MainActivity, which opened the game's screen anew; AYN Thor: plugging in the charger brought up the dual-screen assistant, then a touch on Orbit's companion
+    // sent PeanutsTest its launch intent) can be resumed before the old one's onStop and surfaceDestroyed arrive: Android finishes the old screen and destroys it when
+    // idle. Those late calls told the host "background" and "no window" after the new screen had handed over its window and its foreground, and the game stayed
+    // suspended until another stop and start (Recents). A screen that is no longer current changes nothing of the running game
+    private static volatile GameActivity current;
+    private boolean stale() { return current != this; }
     /** The run's DM_VK_STRETCH (Game settings › Display, the in-game panel) and DM_VK_PICTURE_SIZE, as the host has them now, for a screen that attaches to the running game */
     private static boolean runStretch;
     private static int runPictureSize = PictureFit.SIZE_MAX;
@@ -1342,7 +1350,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         peanutsCtl = null;
         runningDisplayMode.clear(this);   // PEANUTS: release this game window's display request
         rotationWatch.pause();   // PEANUTS: #811 (onPause did it already; a destroy without one keeps no listener)
-        dev.peanuts.Companion.stop();   // PEANUTS
+        if (!stale()) dev.peanuts.Companion.stop();   // PEANUTS: a stale screen leaves the current one's companion
         dev.peanuts.launch.PlayTime.flush(this);   // PEANUTS: total play time, what is still in memory
         TextInput.gone(this);
         UserPicker.gone(this);
@@ -1356,6 +1364,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (audioMode != null) { audio.removeOnModeChangedListener(audioMode); audioMode = null; }   // PEANUTS: Play with other apps' sound
             if (route != null) { audio.unregisterAudioDeviceCallback(route); route = null; }
         }
+        if (current == this) current = null;   // PEANUTS
         super.onDestroy();
     }
 
@@ -1843,12 +1852,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         runningDisplayMode.clear(this);   // PEANUTS: a background activity keeps no display request
         resumedNow = false;
         rotationWatch.pause();   // PEANUTS: #811
-        if (started) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }
+        if (started && !stale()) { Native.motionStop(); if (padMotion != null) padMotion.pause(); Native.lifecycle(0); }   // PEANUTS: !stale()
         super.onPause();
     }
     @Override protected void onStop() {
-        if (started) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }
-        if (!isChangingConfigurations()) dev.peanuts.Companion.away();   // PEANUTS: Home or another app is in front: the companion's window leaves the second display (a Presentation outlives its activity's stop)
+        if (started && !stale()) { stopped = true; if (!isChangingConfigurations()) hostInBackground = true; Native.lifecycle(1); }   // PEANUTS: !stale()
+        if (!isChangingConfigurations() && !stale()) dev.peanuts.Companion.away();   // PEANUTS: !stale() (the new screen brought the companion back)   // PEANUTS: Home or another app is in front: the companion's window leaves the second display (a Presentation outlives its activity's stop)
         super.onStop();
     }
     @Override public void onConfigurationChanged(Configuration c) {
@@ -1858,10 +1867,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (started) rotationWatch.now();   // PEANUTS: through RotationWatch, which tells the host only a change (#811)
     }
 
-    @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); }
+    @Override public void surfaceCreated(SurfaceHolder h) { if (!stale()) Native.setSurface(h.getSurface()); }   // PEANUTS: !stale() (see current)
     // The replay letterboxes the game's 16:9 picture into the window (vka_present.c); TouchControls gives the host that rectangle (nxhost_touch_layout) with its own size
-    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); }
-    @Override public void surfaceDestroyed(SurfaceHolder h) { Native.setSurface(null); }
+    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { if (!stale()) Native.setSurface(h.getSurface()); }   // PEANUTS: !stale()
+    @Override public void surfaceDestroyed(SurfaceHolder h) { if (!stale()) Native.setSurface(null); }   // PEANUTS: !stale(): the old screen's late destroy took the new screen's window
 
     private static boolean gamepad(int source) {
         return (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD || (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
