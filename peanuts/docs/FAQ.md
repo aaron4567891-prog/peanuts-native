@@ -535,7 +535,7 @@ It works on the app's side, so it is there for every game, but not every part of
 
 ### Can I change how the overlay looks?
 
-Yes. Settings › Graphics › **Overlay**, then tap the row. **Style** is **Table** (the default), **Pill** or **Classic**. The pill is one line that floats at the top centre: the frame rate, a short graph of the newest frames and the temperature, and more with the **Full** preset. **Preset** is **Minimal**, **Normal**, **Full** or **Custom** (each item by hand). **Position** has six places, **Size** goes from 75% to 200%, and **With bottom stats** hides the overlay while the second screen shows the game's stats.
+Yes. Settings › Graphics › **Overlay**, then tap the row. **Style** is **Table** (the default), **Pill** or **Classic**. The pill is one line that floats at the top centre, in the in-game menu's colours: the frame rate in a segment of its own (yellow while the game keeps its pace, orange or red when it is slow) and the temperature; the **Full** preset adds a short graph of the newest frames, the 1% low, the battery and RAM. **Preset** is **Minimal**, **Normal**, **Full** or **Custom** (each item by hand: tap **Items** to open the list). **Position** is top or bottom, and left, centre or right; **Size** is a slider from 75% to 200%, and **With bottom stats** hides the overlay while the second screen shows the game's stats.
 
 ### What do Fit, Stretch and Fill the screen do?
 
@@ -543,7 +543,7 @@ The game's page › **Graphics** › **Display** (the **Performance** tab on a n
 
 ### Is there a CRT look?
 
-Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette) or **Curved CRT** for every game; each game can have its own in its page's **Graphics** area. The in-game panel's **Display** tab changes it while you play.
+Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette), **Curved CRT**, **Dot matrix** (a handheld LCD's round dots) or **LCD3x** (an LCD's red, green and blue subpixels) for every game; each game can have its own in its page's **Graphics** area. On a phone with two screens (the AYN Thor), **CRT filter on the bottom screen** draws the same look on a game's companion screen too (Android 13 and later). The in-game panel's **Display** tab changes it while you play.
 
 ### Can I play on a TV or monitor?
 
@@ -924,7 +924,7 @@ Only one build runs at a time. If another build is running, or a mod is still be
 
 A build that failed or was cancelled does not start again by itself. Tap **Build with mods** to try again, or change which code mods are on.
 
-A mod that hooks the game through an `.ips` patch and a module of its own can work this way: Luminescent Platinum on Pokémon Brilliant Diamond builds and runs. A mod that patches the game's code while the game runs (exlaunch-style hooks) does not work yet. The section then shows **A module's hooks will not run** before you build. If a set of mods cannot be built at all, it shows **Cannot build with these mods** and the reason.
+A mod that hooks the game through an `.ips` patch and a module of its own can work this way: Luminescent Platinum on Pokémon Brilliant Diamond builds and runs. A mod that patches the game's code while the game runs (exlaunch-style hooks) can work too: Pokémon Compass on Pokémon Scarlet builds and runs. The section then shows **A hook module: it changes the game's code while the game runs** with what to expect. A hook on a part of the code this app converts differently does not take effect, and the game's log names it in a `[RED] hooks:` line. If a set of mods cannot be built at all, it shows **Cannot build with these mods** and the reason.
 
 Once it reads **Ready**, every start of the game uses the mods that are on: the page's **Play**, a tap on the cover, a home screen shortcut. Turn a mod off or delete it and the game starts without it. While code mods are on but their build is not ready (it is running, waiting or failed, or it was made by an older version of the app and is made again), **Play** does not start the game. It says how far the build is and when it should be ready, and starts the build if it has not started yet. A home screen shortcut or a frontend opens the app's home screen with the same message. The game without its code mods can read the save you made with the mods and write over it at its start, before its first picture: Pokémon Brilliant Diamond does this to a Luminescent Platinum save. **Play without mods** in that message starts the game without them once, after a warning. Nothing of a code mod is used then, not its files or cheats either: they belong to its code. Mods that are only files or cheats apply either way. If you change which code mods are on, the new set is built by itself, and a set that was built before is used again as it is. After you rebuild the game itself, replace a mod's files or update the app, tap **Rebuild with mods**: it redoes the parts that changed and keeps the rest.
 

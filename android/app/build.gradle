@@ -52,7 +52,7 @@ if ((nxLive || nxRelease) && !(signStore && signAlias && signPass && new File(si
 def nxMinSdk = (providers.gradleProperty('nxMinSdk').getOrElse('31') as int)
 if (nxMinSdk < 31 || nxMinSdk > 33) throw new GradleException("nxMinSdk must be 31, 32 or 33, not $nxMinSdk")
 // PEANUTS end
-def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxApp ? "Banana Native $nxApp" : '')
+def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxRelease ? 'Peanuts Native' : nxApp ? "Banana Native $nxApp" : '')   // PEANUTS: the release is "Peanuts Native" without -PnxLabel (0.1.11's first APK said "Banana Native peanuts")
 def nxAppId = providers.gradleProperty('nxAppId').getOrElse(nxApp)   // PEANUTS: -PnxAppId=<suffix> (with -PnxApp=peanuts) installs a development build beside the Peanuts Native app, with its own data
 if (nxAppId && !(nxAppId ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxAppId must be lower-case letters and digits, not $nxAppId")   // PEANUTS
 // PEANUTS: Settings › Online's Nextendo Network sign-in (dm/peanuts/net/README.md): your own application's public client ID and redirect port, from nextendo.network/developers
@@ -499,7 +499,7 @@ android {
 // The log digest's tables (ExitWatch's notice, LogDigest.java): dm/tools/log_rules.tsv and log_noise.tsv, the files dm/tools/log_digest.py reads, copied at every build
 // into the APK's assets/digest/ (never a copy kept in the app's sources; test_android_logdigest.py checks)
 def nxDigest = tasks.register('nxDigestAssets', Sync) {
-    from(new File(repo, 'dm/tools')) { include 'log_rules.tsv', 'log_noise.tsv' }
+    from(new File(repo, 'dm/tools')) { include 'log_rules.tsv', 'log_noise.tsv', 'errors.tsv' }
     into layout.buildDirectory.dir('generated/nxdigest/assets/digest')
 }
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxdigest/assets'))
