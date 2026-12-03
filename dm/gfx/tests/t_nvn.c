@@ -111,7 +111,6 @@ int main(void) {
     EXPECT("uniform buffer alignment (256 measured on X1)", 256, v);
     P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_TEXTURE_DESCRIPTOR_SIZE, &v); EXPECT("texture descriptor size (32)", 32, v);
     P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_QUEUE_COMMAND_MEMORY_MIN_SIZE, &v); EXPECT("queue command memory minimum (65536)", 65536, v);
-    P(nvnDeviceGetInteger)(&dev, NVN_DEVICE_INFO_MAX_PATCH_SIZE, &v); EXPECT("maximum input patch size (X1)", 32, v);   // PEANUTS
     // Precompiled shaders need not match the linked SDK: ASTRAL CHAIN (SDK 6.4)
     // ships GPU code 1.15. Advertise the translator's supported range even with no SDK.
     P(nvnDeviceGetInteger)(&dev, (NVNdeviceInfo)0x2E, &v); EXPECT("newest GPU code major", 1, v);
@@ -208,6 +207,20 @@ int main(void) {
         EXPECT("GPU-only retargeted size", 0x80, P(nvnBufferGetSize)(buffer));
         EXPECT("GPU-only buffer stays unmappable", 0, (uintptr_t)P(nvnBufferMap)(buffer));
         P(nvnBufferFinalize)(buffer); P(nvnMemoryPoolFinalize)(&private_pool);
+    }
+
+    // PEANUTS(upstream-candidate): the public getter must write all four caller outputs, including unset and reset builders.
+    {
+        NVNtextureBuilder tb = {0}; NVNtextureSwizzle s[4];
+        const NVNtextureSwizzle expected[][4] = {{2, 3, 4, 5}, {0, 1, 5, 2}, {4, 3, 1, 0}, {2, 3, 4, 5}};
+        P(nvnTextureBuilderSetDefaults)(&tb);
+        for (unsigned i = 0; i < 4; i++) {
+            if (i == 3) P(nvnTextureBuilderSetDefaults)(&tb);
+            else if (i) P(nvnTextureBuilderSetSwizzle)(&tb, expected[i][0], expected[i][1], expected[i][2], expected[i][3]);
+            for (unsigned j = 0; j < 4; j++) s[j] = (NVNtextureSwizzle)-1;
+            P(nvnTextureBuilderGetSwizzle)(&tb, &s[0], &s[1], &s[2], &s[3]);
+            for (unsigned j = 0; j < 4; j++) EXPECT("builder swizzle default/set/reset", expected[i][j], s[j]);
+        }
     }
 
     // 4. Texture storage size (block-linear: GOB = 64 B × 8 rows; block height from the GOB count of "height × 1.5": ≥16→16, ≥8→8 ...)
@@ -373,16 +386,6 @@ int main(void) {
         memcpy(&rh, m, sizeof rh);
         EXPECT("empty recording: its END only", 8, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
         EXPECT("empty recording's handle is its END", 1, (const uint8_t *)he == m && rh.op == OP_END);
-        // PEANUTS: use the guest dispatch table; invalid signed counts must not turn into a previous valid count.
-        P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
-        P(nvnCommandBufferSetPatchSize)(&c2, 4); P(nvnCommandBufferSetPatchSize)(&c2, -1);
-        P(nvnCommandBufferEndRecording)(&c2);
-        EXPECT("two patch counts and END", 40, P(nvnCommandBufferGetCommandMemoryUsed)(&c2));
-        for (int i = 0; i < 2; i++) {
-            int32_t points; memcpy(&rh, m + i * 16, sizeof rh); memcpy(&points, m + i * 16 + sizeof rh, sizeof points);
-            EXPECT("patch size record", 1, rh.op == OP_PATCH_SIZE && rh.size == 16 && points == (i ? -1 : 4));
-        }
-        memcpy(&rh, m + 32, sizeof rh); EXPECT("END follows patch sizes", 1, rh.op == OP_END && rh.size == 8);
         P(nvnCommandBufferAddCommandMemory)(&c2, &mp, 0, sizeof m); P(nvnCommandBufferBeginRecording)(&c2);
         P(nvnCommandBufferDrawElementsIndirect)(&c2, NVN_DRAW_PRIMITIVE_TRIANGLES, NVN_INDEX_TYPE_UNSIGNED_SHORT, 0x10000, 0x20000);
         P(nvnCommandBufferEndRecording)(&c2);

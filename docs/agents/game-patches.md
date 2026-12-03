@@ -58,7 +58,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `game` | extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records | runtime | gap | judgement | 1 | [Mario Kart 8 Deluxe](../../dm/games/0100152000022000/README.md) | the game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0 |
 | `build` → `game` | frame limiter 30 → 60 fps and the 1/60 update step | frame rate | gap | judgement | 1 | [DARK SOULS: REMASTERED](../../dm/games/01004AB00A260000/README.md) | the game's own limiter constant and fixed step |
 | `build` → `game` | frame limiter spin: its branch back cut | frame rate | gap | judgement | 1 | [Need For Speed™ Hot Pursuit Remastered](../../dm/games/010029B0118E8000/README.md) | the engine's own spin limiter; a function-matched rule could carry it over the game's updates |
-| `build` → `game` | GPU timing query pool: retire older real fences before reusing a query | race | gap | checked: Switch v131072 main; Flip 2 pre-fix fault at main+0x115a2c | 1 | [Metroid Prime 4: Beyond](../../dm/games/010019A01E2F2000/README.md) | Three query slots and the command manager retirement loop are game invariants, not a reason to make all NVN polls block. |
 | `build` → `game` | interval controller: the lower bound and the GPU-time path | frame rate | gap | judgement | 1 | [The Legend of Zelda: Breath of the Wild](../../dm/games/01007EF00011E000/README.md) | sead::GameFrameworkNx's interval controller in this build; Tears of the Kingdom shares sead but not this code |
 | `build` → `game` | job pool wake-up | race | gap | judgement | 1 | [FINAL FANTASY TACTICS - The Ivalice Chronicles](../../dm/games/010038B015560000/README.md) | a lost wake-up in the game's own job pool, not a host or SDK difference |
 | `build` → `game` | malloc region 60 GB → 4 GB and its first arena | address space | gap | judgement | 1 | [Xenoblade Chronicles 3](../../dm/games/010074F013262000/README.md) | Monolith's own allocator; its constants span two functions (a multi-function rule). The cause, an iPhone's address space, is a platform limit |
@@ -116,7 +115,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Mario + Rabbids® Sparks of Hope](#mario--rabbids-sparks-of-hope) | 7 | 0 | 0 | 0 | 0 | `build` → `game` ×2 |
 | [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 318 | 230 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
-| [Metroid Prime 4: Beyond](#metroid-prime-4-beyond) | 7 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Monster Hunter Rise](#monster-hunter-rise) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Need For Speed™ Hot Pursuit Remastered](#need-for-speed-hot-pursuit-remastered) | 1 | 0 | 0 | 0 | 5 | `build` → `game`, `build` → `engine` |
 | [NieR:Automata The End of YoRHa Edition (010056B015FE8000)](#nierautomata-the-end-of-yorha-edition-010056b015fe8000) | 8 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
@@ -1049,21 +1047,6 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 - **2.1.0 `main`** `646761f6…` ([patches.py:31](../../dm/games/010093801237C000/patches.py#L31))
   - frame step `+0x119a320`: cutscene frame time: the audio clock only below a 60 fps target (state page target fps; 0 and 30 = the original predicate)
-
-### Metroid Prime 4: Beyond
-
-[Metroid Prime 4: Beyond](../../dm/games/010019A01E2F2000/README.md), `010019A01E2F2000`, [patches.py](../../dm/games/010019A01E2F2000/patches.py).
-
-- **`build` → `game`**, race, gap, checked: Switch v131072 main; Flip 2 pre-fix fault at main+0x115a2c: GPU timing query pool: retire older real fences before reusing a query. Three query slots and the command manager retirement loop are game invariants, not a reason to make all NVN polls block.
-
-- **1.1.0 `main`** `8275fbe1…` ([patches.py:7](../../dm/games/010019A01E2F2000/patches.py#L7))
-  - cut `+0xbb8ac`: bitmap word index: ubfx x12,x9,#5,#27
-  - cut `+0xbb8b0`: remaining submissions: sub w1,w21,w22
-  - cut `+0xbb8b4`: retain bank address: umaddl x8,w8,w23,x10
-  - cut `+0xbb8b8`: load bitmap from retained bank: ldr x11,[x8,#72]
-  - cut `+0xbb8bc`: load indexed bitmap word: ldr w11,[x11,x12,lsl #2]
-  - cut `+0xbb8c8`: older fence remains: cmp w1,#2
-  - cut `+0xbb8cc`: nvnSyncWait timeout: UINT64_MAX for older fences, zero for newest
 
 ### Monster Hunter Rise
 
