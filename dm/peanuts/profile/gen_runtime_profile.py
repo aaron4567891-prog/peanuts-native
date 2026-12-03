@@ -41,6 +41,7 @@ SCALAR = {
     'DRAW_BARRIERS_GAME': ('draw_barriers_game', 'int'), 'VCONV_RANGE': ('vconv_range', 'int'), 'AV1_DAV1D': ('av1_dav1d', 'int'),
     'FG_GRID': ('fg_grid', 'int'),   # PEANUTS: vka_present.c present_one (game.tsv fg_grid)
     'FG_COMPOSITOR_ROTATE': ('fg_compositor_rotate', 'int'),   # PEANUTS: vka_present.c rot_wanted (game.tsv fg_compositor_rotate)
+    'BC1_ALPHA': ('bc1_alpha', 'int'), 'TEX_SETTLE': ('tex_settle', 'int'), 'REPLAY_DELAY_MS': ('replay_delay_ms', 'int'),   # PEANUTS: vka_tex.c bc1_alpha, upload_rows_tracked; vka_worker.c (game.tsv)
     'UNORM_TIE_RTNE': ('unorm_tie_rtne', 'int'),   # PEANUTS: vka_shader.c unorm_tie_rtne (game.tsv unorm_tie_rtne)
     'ROMFS_SUBST': ('romfs_subst', 'str'), 'NWINDOW_FN': ('nwindow_fn', 'int'), 'NSUBGROUP_ONE_LANE': ('nsubgroup_one_lane', 'int'),
     'NMESH_VEGETATION_CUT': ('nmesh_vegetation_cut', 'int'), 'NMESH_PREPASS_CUT': ('nmesh_prepass_cut', 'int'), 'NFPS_STEPS': ('nfps_steps', 'int'),
@@ -102,6 +103,7 @@ LAYOUT = [
     ('avc_reorder', 'u32'),   # PEANUTS
     ('unorm_tie_rtne', 'u32'),   # PEANUTS
     ('fg_grid', 'u32'), ('fg_compositor_rotate', 'u32'),   # PEANUTS
+    ('bc1_alpha', 'u32'), ('tex_settle', 'u32'), ('replay_delay_ms', 'u32'),   # PEANUTS
 ]
 
 
@@ -486,6 +488,7 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(as_int(val('AVC_REORDER')))   # PEANUTS
     p.u32(as_int(val('UNORM_TIE_RTNE')))   # PEANUTS
     p.u32(as_int(val('FG_GRID'))); p.u32(as_int(val('FG_COMPOSITOR_ROTATE')))   # PEANUTS
+    p.u32(as_int(val('BC1_ALPHA'))); p.u32(as_int(val('TEX_SETTLE'))); p.u32(as_int(val('REPLAY_DELAY_MS')))   # PEANUTS
 
     out, _ = p.finish()
     return out

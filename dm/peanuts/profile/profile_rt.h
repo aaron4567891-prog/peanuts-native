@@ -92,6 +92,7 @@ typedef struct {
     uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
     uint32_t unorm_tie_rtne;   // PEANUTS: game.tsv unorm_tie_rtne (vka_shader.c)
     uint32_t fg_grid, fg_compositor_rotate;   // PEANUTS: game.tsv fg_grid, fg_compositor_rotate (vka_present.c)
+    uint32_t bc1_alpha, tex_settle, replay_delay_ms;   // PEANUTS: game.tsv bc1_alpha, tex_settle (vka_tex.c), replay_delay_ms (vka_worker.c)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the

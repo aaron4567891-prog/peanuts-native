@@ -60,6 +60,7 @@ int main(int argc, char **argv) {
     printf("unorm_tie_rtne=%d\n", (int)p->unorm_tie_rtne);   // PEANUTS
     printf("fg_grid=%d\n", (int)p->fg_grid);   // PEANUTS
     printf("fg_compositor_rotate=%d\n", (int)p->fg_compositor_rotate);   // PEANUTS
+    printf("bc1_alpha=%d\n", (int)p->bc1_alpha); printf("tex_settle=%d\n", (int)p->tex_settle); printf("replay_delay_ms=%d\n", (int)p->replay_delay_ms);   // PEANUTS
     printf("romfs_subst=%s\n", p->romfs_subst);
     printf("nwindow_fn=%d\n", (int)p->nwindow_fn);
     for (int i = 0; i < (int)p->nwindow_fn; i++) printf("window_fn[%d]=%s,%llu,%llu,%u,%u\n", i, p->window_fn[i].build, (unsigned long long)p->window_fn[i].wfn, (unsigned long long)p->window_fn[i].hfn, p->window_fn[i].w, p->window_fn[i].h);

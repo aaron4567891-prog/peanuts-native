@@ -488,6 +488,7 @@ DM_UID	internal	Game			text			both						set by Play together [PEANUTS]
 DM_USER	developer	Game			text			both						
 DM_USERS	developer	Game			text			both						
 DM_USER_IMAGES	developer	Game			text			both						
+DM_VK_ADDR_WATCH	developer	Diagnostics			text			both						
 DM_VK_ADPF	developer	Graphics			text			both						
 DM_VK_ADPF_GPU	developer	Graphics			text			both						
 DM_VK_ADPF_PIPELINE	developer	Graphics			text			both						
@@ -499,12 +500,14 @@ DM_VK_BANDS	developer	Graphics			text			both
 DM_VK_BAR_KEEP	developer	Diagnostics			text			both						
 DM_VK_BAR_NARROW	developer	Graphics			text			both						
 DM_VK_BAR_SCOPED	developer	Graphics			text			both						
+DM_VK_BC1_ALPHA	developer	Graphics			text		Per profile: 1 (on) when the game profile sets bc1_alpha on, 0 (off) otherwise	both			bc1_alpha			
 DM_VK_BC_RT	developer	Graphics			text			both						
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both						
 DM_VK_BIND_LOG	developer	Diagnostics			text			both						
 DM_VK_BISECT	developer	Diagnostics			text			both						
 DM_VK_BLEND_COPY	developer	Graphics			text			both						
 DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only
+DM_VK_CHMASK_FORCE	developer	Diagnostics			text			both						
 DM_VK_CHUNK	developer	Graphics			text			both						
 DM_VK_CHUNK_PASS	developer	Graphics			text			both						
 DM_VK_CLASSIC_RP	advanced	Performance	Classic render passes		toggle			game		Game settings > Classic render passes				
@@ -558,6 +561,7 @@ DM_VK_FB_LOOP	developer	Diagnostics			text			both
 DM_VK_FB_PIN	developer	Diagnostics			text			both						
 DM_VK_FD_ALIAS	developer	Graphics			text			both						
 DM_VK_FG	developer	Graphics			text			both						
+DM_VK_FG_GRID	developer	Graphics			text			both						
 DM_VK_FG_OWNFMT	developer	Diagnostics			text			both						
 DM_VK_FG_REFRESH_CAP	developer	Graphics			text			both						
 DM_VK_FOUT_COMPS	developer	Graphics			text			both						
@@ -618,6 +622,7 @@ DM_VK_IMGMEM	developer	Memory			text			both
 DM_VK_IMG_DECL	developer	Graphics			text		0 with Qualcomm's driver, 1 with others	both						
 DM_VK_IMG_DIAG	developer	Diagnostics			text			both						
 DM_VK_IMG_DUMP	developer	Diagnostics			text			both						
+DM_VK_IMG_DUMP_AFTER	developer	Diagnostics			text			both						
 DM_VK_IMG_FLOAT	developer	Memory			text			both						
 DM_VK_IMG_LIMIT_MB	advanced	Memory	Texture cache limit	the game is killed for memory (lower it) or textures keep reloading (raise it)	number	512..8192 MiB|1024,2048,3072,4096	Measured from free memory	both	Too high a limit lets Android kill the game.					
 DM_VK_IMG_PSI	advanced	Memory	Memory pressure guard	textures reload and stutter although the phone has free memory (Off gives the older behaviour)	toggle	Off=0;On=1	On: the texture cache shrinks when Android stalls on memory	both						
@@ -754,6 +759,7 @@ DM_VK_READTEXELS	developer	Graphics			text			both
 DM_VK_RED_REPEAT	developer	Graphics			text			both						
 DM_VK_RELEASE_PART	developer	Graphics			text			both						
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness
+DM_VK_REPLAY_DELAY_MS	developer	Graphics			text		Per profile: the game profile's replay_delay_ms, 0 otherwise	both			replay_delay_ms			
 DM_VK_REPLAY_NICE	developer	Graphics			text			both						
 DM_VK_ROWS	developer	Graphics			text			both						
 DM_VK_RP_AREA	developer	Graphics			text			both						
@@ -810,6 +816,8 @@ DM_VK_TEX_PEEK	developer	Diagnostics			text			both
 DM_VK_TEX_PEEK_FROM	developer	Diagnostics			text			both						
 DM_VK_TEX_PEEK_LINES	developer	Diagnostics			text			both						
 DM_VK_TEX_RETYPE	developer	Graphics			text			both						
+DM_VK_TEX_SETTLE	developer	Graphics			text		Per profile: the game profile's tex_settle, 0 otherwise	both			tex_settle			
+DM_VK_TEX_SETTLE_US	developer	Diagnostics			text			both						
 DM_VK_TEX_SOFT	advanced	Memory	Soft textures	the game runs out of memory; large textures lose their finest level and look a little softer	toggle	Off=0;On=1	The game's profile decides	game	Textures look slightly softer. Not measured on every game.				lmk-kill;killed;out of memory	
 DM_VK_TEX_SOFT_LEVELS	advanced	Memory	Soft texture levels	the game still runs out of memory with Soft textures on (more levels save more, textures get softer)	choice	1 level=1;2 levels=2;3 levels=3	1 level	game	Textures look softer with more levels.					
 DM_VK_TEX_SPV	internal	Diagnostics			text			both						test harness
@@ -831,6 +839,7 @@ DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						
 DM_VK_UB_PEEK_AT	developer	Diagnostics			text			both						
 DM_VK_UB_PEEK_DONE	developer	Diagnostics			text			both						
+DM_VK_UNORM_TIE	developer	Graphics			text			both						
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_VALIDATE	developer	Graphics			text			both						
