@@ -967,17 +967,63 @@ uint64_t vka_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *
     return n;
 }
 
-// PEANUTS begin: GPU bindings resolve NVN virtual pools, queue targeted cross-pool segment joins, and support CPU reads through virtual-pool mappings
+// PEANUTS begin: GPU bindings resolve NVN virtual pools (cached sorted runs on the recording thread for O(log N) lock-free lookup), queue targeted cross-pool segment joins, and support CPU reads through virtual-pool mappings
 static void rjoin_queue(uintptr_t a, uintptr_t e, const char *why);
 uint64_t nvn_sparse_run(uint64_t addr, uint64_t len, uint64_t *physical);
+typedef struct { uint64_t gen; uint64_t *vlo, *vhi, *plo; int n, cap, trunc; } vrun_cache;
+static vrun_cache g_rvrun;   // owned by the recording thread (g_rlc_tp)
+static int vrun_refresh(vrun_cache *c, uint64_t gen) {
+    int cap = c->cap ? c->cap : 512;
+    for (;;) {
+        if (cap > c->cap) {
+            uint64_t *a = malloc((size_t)cap * 3 * sizeof(uint64_t));
+            if (!a) return 0;
+            free(c->vlo);
+            c->vlo = a; c->vhi = a + cap; c->plo = a + 2 * cap; c->cap = cap;
+        }
+        int n = nvn_sparse_runs(c->vlo, c->vhi, c->plo, c->cap);
+        if (n < c->cap || c->cap >= 65536) {
+            c->n = n; c->trunc = (n == c->cap); c->gen = gen;
+            for (int i = 1; i < n; i++) if (c->vlo[i] < c->vhi[i - 1]) { c->trunc = 2; break; }
+            return 1;
+        }
+        cap *= 2;
+    }
+}
+static uint64_t vrun_lookup(uint64_t addr, uint64_t len, uint64_t *physical) {
+    if (!nvn_sparse_has()) return 0;
+    if (__builtin_thread_pointer() != atomic_load_explicit(&g_rlc_tp, memory_order_relaxed))
+        return nvn_sparse_run(addr, len, physical);
+    uint64_t gen = nvn_sparse_gen();
+    if (!gen) return 0;
+    if (g_rvrun.gen != gen && !vrun_refresh(&g_rvrun, gen))
+        return nvn_sparse_run(addr, len, physical);
+    if (g_rvrun.trunc == 2) return nvn_sparse_run(addr, len, physical);
+    int n = g_rvrun.n;
+    if (!n) return 0;
+    if (g_rvrun.trunc && addr >= g_rvrun.vhi[n - 1]) return nvn_sparse_run(addr, len, physical);
+    int lo = 0, hi = n;
+    while (lo < hi) {
+        int m = (lo + hi) >> 1;
+        if (g_rvrun.vhi[m] <= addr) lo = m + 1;
+        else hi = m;
+    }
+    if (lo >= n || addr < g_rvrun.vlo[lo]) return 0;
+    *physical = g_rvrun.plo[lo] + (addr - g_rvrun.vlo[lo]);
+    uint64_t avail = g_rvrun.vhi[lo] - addr;
+    return avail < len ? avail : len;
+}
 uint64_t vka_gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     uint64_t run = vka_addr_run(addr, len, buf, off);
     if (run || !len) return run;
     uint64_t physical = 0;
-    uint64_t mapped = nvn_sparse_run(addr, len, &physical);
+    uint64_t mapped = vrun_lookup(addr, len, &physical);
     if (!mapped) return 0;
-    mtl_pool_need((const void *)(uintptr_t)physical, mapped, "a buffer in an NVN virtual pool");
     run = vka_addr_run(physical, mapped, buf, off);
+    if (run < mapped) {
+        mtl_pool_need((const void *)(uintptr_t)physical, mapped, "a buffer in an NVN virtual pool");
+        run = vka_addr_run(physical, mapped, buf, off);
+    }
     if (run && run < mapped) {
         VkBuffer nb; VkDeviceSize no;
         if (vka_addr_run(physical + run, 1, &nb, &no))
@@ -999,7 +1045,7 @@ int vka_cpu_read_gpu(uint64_t addr, uint64_t n, void *out) {
     uint64_t done = 0;
     while (done < n) {
         uint64_t phys = 0;
-        uint64_t k = nvn_sparse_run(addr + done, n - done, &phys);
+        uint64_t k = vrun_lookup(addr + done, n - done, &phys);
         if (!k) return 0;
         if (out) {
             if (vka_addr(phys, k, NULL, NULL, NULL)) memcpy((uint8_t *)out + done, (const void *)(uintptr_t)phys, (size_t)k);

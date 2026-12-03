@@ -15,7 +15,7 @@ typedef struct {
 // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
 // Shadows already built for a uniform buffer binding (vka_draw.c ubo_desc keeps the scratch span of memo slot i in its own array): a slot stays good while no changed update
 // since it was made touched its range (the update log) and no other write to guest memory was recorded (the caller's `other` count)
-enum { VKA_UBM_N = 8, VKA_UBL_N = 128 };
+enum { VKA_UBM_N = 32, VKA_UBL_N = 512 };
 typedef struct {
     int n;
     uint64_t lo, hi;
