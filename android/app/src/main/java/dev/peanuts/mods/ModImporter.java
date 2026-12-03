@@ -87,6 +87,8 @@ public final class ModImporter {
             if (npdmId != null && !npdmId.equalsIgnoreCase(titleId)) return Result.fail("This mod is for another game: its exefs/main.npdm is for title ID "
                     + npdmId + ", not this game (" + titleId.toUpperCase(Locale.ROOT) + "). Not installed.");
             ModPort port = ModPort.find(ports, layout.root);
+            // a port's install picked as it lies, with its record (another build folder's, a copy): taken with the record, so its mod kit updates it (PortInstall.carried)
+            PortInstall.Receipt carried = port == null ? PortInstall.carried(layout.root, titleId) : null;
             if (port == null && layout.exefs != null && npdm32(new File(layout.exefs, "main.npdm")))
                 return Result.fail("This mod's code is made for a 32-bit version of the game (its exefs/main.npdm says so). This app plays only the game's 64-bit "
                         + "versions, so that code cannot run here. Not installed.");
@@ -109,13 +111,14 @@ public final class ModImporter {
                 // the port's files only: the mod's code and the files the port leaves out never reach the mods folder
                 Map<String, File> plan = port.plan(layout.root);
                 copyPlan(plan, dest, progress);
-                port.gamefiles(game, dest);
+                java.util.Set<String> wrote = port.gamefiles(game, dest);
                 for (Map.Entry<String, byte[]> e : port.edits(layout.root, game).entrySet()) {
                     File t = new File(dest, e.getKey());
                     Files.createDirectories(t.getParentFile().toPath());
                     Files.write(t.toPath(), e.getValue());
+                    wrote.add(e.getKey());
                 }
-                for (String rel : plan.keySet()) anyCode |= rel.startsWith("exefs/") || rel.startsWith("exefs_patches/");
+                PortInstall.installed(dest, titleId.toUpperCase(Locale.ROOT), port, layout.root, port.plan(ModPort.files(layout.root).keySet()), wrote);   // what a later version of the kit changes it with
             } else {
                 if (layout.romfs != null && layout.romfs.isDirectory()) copyTree(layout.romfs, new File(dest, "romfs"), progress);
                 if (layout.exefs != null && layout.exefs.isDirectory() && hasFiles(layout.exefs)) { copyTree(layout.exefs, new File(dest, "exefs"), progress); anyCode = true; }
@@ -125,6 +128,7 @@ public final class ModImporter {
                 if (layout.cheats != null && layout.cheats.isDirectory() && hasFiles(layout.cheats)) copyTree(layout.cheats, new File(dest, "cheats"), progress);
                 for (Map.Entry<Integer, File> e : layout.addOns.entrySet()) copyTree(e.getValue(), new File(dest, "aoc/" + e.getKey() + "/romfs"), progress);   // ModStore.Mod.addOnRomfs
                 for (File sd : layout.sdcard) copyTree(sd, new File(new File(dest, "sdcard"), sd.getName()), progress);   // PEANUTS: SD card files (ModStore.Mod.sdcard)
+                if (carried != null) PortInstall.carry(layout.root, dest);
             }
             if (!new File(dest, "romfs").isDirectory() && !new File(dest, "exefs").isDirectory() && !new File(dest, "exefs_patches").isDirectory()
                     && !new File(dest, "cheats").isDirectory() && !new File(dest, "aoc").isDirectory() && !new File(dest, "sdcard").isDirectory()) {
@@ -134,7 +138,7 @@ public final class ModImporter {
             ModStore.Mod m = new ModStore.Mod(dest);
             if (m.hasNros()) anyCode = true;   // PEANUTS: plugins its code loads at run time: they need the build with mods (ModStore.Mod.nros)
             m.name = name;
-            m.version = "";
+            m.version = port != null ? port.version : carried != null ? carried.version : "";   // the mod kit's
             m.enabled = true;   // installed on: it applies from the game's next start, and a code mod's build starts by itself (dev.peanuts.settings.ModsSection); a running game reads its mods at its start only
             List<ModStore.Mod> before = ModStore.list(modsRoot, titleId);
             ModStore.saveOrder(before);
@@ -150,6 +154,12 @@ public final class ModImporter {
             if (dest != null) deleteTree(dest);
             return Result.fail("Could not import the mod: " + (e.getMessage() == null ? e.toString() : e.getMessage()));
         }
+    }
+
+    /** The folder in a pick that holds the mod's romfs/ and exefs/, as the install finds it; null: none (patches only, another game's, no mod) */
+    public static File root(File staging, String titleId) {
+        Layout l = detect(staging, titleId);
+        return l == null || l.mismatchedTitleId != null ? null : l.root;
     }
 
     private static final class Layout {
@@ -183,6 +193,13 @@ public final class ModImporter {
     }
 
     /** The add-on folders among dirs, each with a romfs/ in it, into l.addOns */
+    /** PEANUTS: whether dir has a folder named as a title ID (16 hex digits): Atmosphère's contents/ */
+    private static boolean hasTitleFolder(File dir) {
+        File[] d = dir.listFiles(File::isDirectory);
+        if (d != null) for (File f : d) if (f.getName().matches("[0-9A-Fa-f]{16}")) return true;
+        return false;
+    }
+
     private static void addOnFolders(File[] dirs, String titleId, Layout l) {
         if (dirs != null) for (File d : dirs) {
             int i = addOnIndex(d.getName(), titleId);
@@ -191,7 +208,23 @@ public final class ModImporter {
     }
 
     private static Layout detect(File staging, String titleId) {
+        Layout l = detectHere(staging, titleId);
+        if (l != null && (l.root != null || l.exefsPatches != null || !l.addOns.isEmpty() || l.mismatchedTitleId != null)) return l;
+        // PEANUTS: a download unpacked into a folder of its own once more (<name>/<name>/atmosphere/...): the one folder inside is the mod. Without this its
+        // atmosphere/ went in as SD card files, its game files and code under sdcard/, where no mod kit knows them and no check of its code reaches (CTGP Deluxe 1.1.1)
+        File[] kids = staging.listFiles(), dirs = staging.listFiles(File::isDirectory);
+        if (kids != null && dirs != null && dirs.length == 1 && kids.length == 1) {
+            Layout in = detect(dirs[0], titleId);
+            if (in != null && (in.root != null || in.exefsPatches != null || !in.addOns.isEmpty() || in.mismatchedTitleId != null)) return in;
+        }
+        return l;
+    }
+
+    private static Layout detectHere(File staging, String titleId) {
         File atmosphere = new File(staging, "atmosphere");
+        // PEANUTS: the atmosphere folder itself picked (or a download unpacked without it): contents/<title ID>/ at the top is Atmosphère's, not SD card files
+        boolean inside = !new File(atmosphere, "contents").isDirectory() && hasTitleFolder(new File(staging, "contents"));
+        if (inside) atmosphere = staging;
         File contents = new File(atmosphere, "contents");
         if (contents.isDirectory()) {
             File[] tids = contents.listFiles(File::isDirectory);
@@ -211,7 +244,7 @@ public final class ModImporter {
                         l.cheats = new File(match, "cheats");
                     }
                     l.exefsPatches = new File(atmosphere, "exefs_patches");
-                    l.sdcard = sdcardFolders(staging);   // PEANUTS: an SD card's root: its other folders are the mod's SD card files
+                    l.sdcard = inside ? new ArrayList<>() : sdcardFolders(staging);   // PEANUTS: an SD card's root: its other folders are the mod's SD card files
                     return l;   // no suggestedName: the Atmosphère layout has no embedded mod name, only a title ID folder
                 }
                 if (firstOther != null) { l.mismatchedTitleId = firstOther.getName().toUpperCase(Locale.ROOT); return l; }

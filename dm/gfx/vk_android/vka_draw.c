@@ -23,6 +23,7 @@ static void fbl_pass_begin(void);   // PEANUTS: feedback loops (below, beside DY
 #include "vka_wbfollow.h"
 #include "vka_bindprog.h"   // PEANUTS: the stages a BindProgram record replaces (vka_state_op)
 #include "vka_csalias.h"   // PEANUTS: cross-format compute storage image aliasing
+#include "vka_dloop.h"   // PEANUTS: depth feedback loop keep-pass decision
 #include <math.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -2220,7 +2221,7 @@ static int draw_writes(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d) {
         if (!sh[st] || (st == 1 && d->rast_discard)) continue;
         if (g_wk.n[st] < 0) return 1;   // PEANUTS: failed resource walk may write
         const vka_res *r = g_wk.r[st];
-        for (int i = 0; i < g_wk.n[st]; i++) if ((r[i].flags & DMSH_VK_BF_RW) || r[i].what == VKA_R_IMG || r[i].what == VKA_R_GMEM_LOG) return 1;
+        for (int i = 0; i < g_wk.n[st]; i++) if ((r[i].flags & (DMSH_VK_BF_RW | DMSH_VK_BF_ATOMIC)) || r[i].what == VKA_R_GMEM_LOG) return 1;   // PEANUTS: read-only VKA_R_IMG does not write memory (vk_android_build.py sets DMSH_VK_BF_RW on OpImageWrite / atomics)
     }
     return 0;
 }
@@ -2254,14 +2255,15 @@ static int depth_writes(const vka_dstate *d) {
     int hs = R.sf != VK_FORMAT_UNDEFINED;
     return depth_writes_d(d) || (!d->rast_discard && hs && d->ds.st && (d->st_wmask[0] || d->st_wmask[1]));
 }
-// Log once per fragment shader when a simultaneous depth read+write draw keeps the pass open under V.fb_loop instead of setting R.dread.
+// Log once per fragment shader when a simultaneous depth read+write draw keeps the pass open instead of setting R.dread.
 static void dloop_keep_note(const vka_shader *fs) {
     static uint64_t seen[16]; static int ns; uint64_t key = fs ? fs->key : 0; int k = 0;
     while (k < ns && seen[k] != key) k++;
     if (k == ns && ns < 16) {
         seen[ns++] = key;
-        VLOG("depth feedback loop keep-pass: fragment %016llx samples and writes depth (%u x %u): pass kept open without R.dread (%d shaders so far)",
-             (unsigned long long)key, R.area.extent.width, R.area.extent.height, ns);
+        VLOG("depth feedback loop keep-pass: fragment %016llx samples and writes depth (%u x %u): %s (%d shaders so far)",
+             (unsigned long long)key, R.area.extent.width, R.area.extent.height,
+             V.fb_loop ? "pass kept open without R.dread" : "pass kept open without R.dread (DM_VK_DLOOP_KEEP=1, no fb_loop ext)", ns);
     }
 }
 // PEANUTS end
@@ -3142,14 +3144,15 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
             depth_checked_pass = vka_n_rp;
         }
         // PEANUTS(upstream-candidate) end
-        // PEANUTS begin: depth feedback loops kept in the pass (R.dloop)
+        // PEANUTS begin: depth feedback loops kept in the pass (R.dloop / DM_VK_DLOOP_KEEP)
         int dw_d = depth_writes_d(d);
         int dw_ = depth_writes(d);
         if ((ds && R.rt_cont) || (dw_ && R.dread)) vka_rp_end();
-        // R.dread guards a read-only depth sampler (ds && !dw_d) or any depth sampler without V.fb_loop against a later depth/stencil write;
-        // under V.fb_loop, a draw that already samples and writes depth (ds && dw_d) keeps the pass open via R.dloop.
-        else if (ds && (!V.fb_loop || !dw_d)) R.dread = 1;
-        else if (ds) { R.dloop = 1; dloop_keep_note(sh[1]); }
+        else {
+            vka_dread_act act = vka_dloop_action(ds, dw_d, V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));
+            if (act == VKA_DREAD_MARK) R.dread = 1;
+            else if (act == VKA_DREAD_KEEP) { if (V.fb_loop) R.dloop = 1; dloop_keep_note(sh[1]); }
+        }
         // PEANUTS end
     }
     uint64_t tstats = 0;   // DM_VK_TEX_STATS: this draw's fragment shader, its inputs' level 0 scanned and logged
@@ -3167,7 +3170,8 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     }
     if (!rp_begin(rt, has_rt, sc, has_sc, d, same_targets)) { g_skipped++; return; }   // PEANUTS(upstream-candidate): reuse the target comparison
     if ((R.df || R.sf) && !R.dread && depth_checked_pass != vka_n_rp && depth_sampled(sh, d)) {   // PEANUTS(upstream-candidate): a new pass needs its own scan
-        if (V.fb_loop && depth_writes_d(d)) { R.dloop = 1; dloop_keep_note(sh[1]); }   // PEANUTS: R.dloop
+        vka_dread_act act = vka_dloop_action(1, depth_writes_d(d), V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));   // PEANUTS: R.dloop / DM_VK_DLOOP_KEEP
+        if (act == VKA_DREAD_KEEP) { if (V.fb_loop) R.dloop = 1; dloop_keep_note(sh[1]); }
         else R.dread = 1;
     }
     if (!R.swrite && draw_writes(sh, d)) R.swrite = 1;   // (a game barrier in this pass from now on ends it: vka_rp_game_barrier)

@@ -36,7 +36,7 @@ public final class ModImportUi {
         box.setOrientation(android.widget.LinearLayout.VERTICAL);
         android.app.AlertDialog[] d = new android.app.AlertDialog[1];
         box.addView(textBody(a, "Pick the mod's folder (with romfs/exefs inside, or an Atmosphère-layout folder), or its zip. "
-                + "Nothing is downloaded or checked against a catalog, only files already on this device."));
+                + "No mod is downloaded or checked against a catalog, only files already on this device are added."));
         box.addView(row(a, "📁", "Folder", v -> { d[0].dismiss(); onFolder.run(); }));
         box.addView(row(a, "🗜️", "Zip file", v -> { d[0].dismiss(); onZip.run(); }));
         d[0] = sheet(a, "Install mod", box);
@@ -72,7 +72,8 @@ public final class ModImportUi {
             try { problem = ModImporter.freeSpaceProblem(staging, modsRoot); } catch (RuntimeException e) { problem = "Could not read that folder: " + e; }   // always an end: the section waits for done
             final String fproblem = problem;
             if (fproblem != null) { UI.post(() -> done.onDone(false, fproblem)); return; }
-            doImport(a, staging, modsRoot, titleId, displayName, gameBuilds, gameFiles, false, progress, done);
+            try { doImport(a, staging, null, modsRoot, titleId, displayName, gameBuilds, gameFiles, false, progress, done); }
+            catch (RuntimeException e) { UI.post(() -> done.onDone(false, "Could not install the mod: " + (e.getMessage() == null ? e.toString() : e.getMessage()))); }   // always an end, as for a zip
         }, "peanuts-mod-import").start();
     }
 
@@ -107,6 +108,9 @@ public final class ModImportUi {
             File staging = new File(a.getCacheDir(), "mod_stage_" + System.nanoTime());
             staging.mkdirs();
             try {
+                // a mod with a mod kit: its kit first, so a question about it comes before the minutes the files take
+                dev.peanuts.build.ModKits.Mod kitMod = dev.peanuts.build.ModKits.of(a, titleId, names(zipFile));
+                ModPort port = kitMod == null ? null : dev.peanuts.ui.ModKitGet.port(a, kitMod, s -> UI.post(() -> progress.onProgress(0, 0, s)));
                 // How far: the zip's own bytes read, of its size (the bytes written are the files' full sizes, which went past 100 % of the zip's)
                 long[] read = {0};
                 try (InputStream in = new java.io.FilterInputStream(new FileInputStream(zipFile)) {
@@ -116,7 +120,10 @@ public final class ModImportUi {
                     ModImporter.Progress p = throttled(progress);
                     ModImporter.extractZip(in, staging, zipFile.length(), (done2, total, name) -> p.onProgress(Math.min(read[0], total), total, name));
                 }
-                doImport(a, staging, modsRoot, titleId, displayName, gameBuilds, gameFiles, true, progress, done);
+                doImport(a, staging, port, modsRoot, titleId, displayName, gameBuilds, gameFiles, true, progress, done);
+            } catch (dev.peanuts.ui.ModKitGet.NoKit e) {
+                ModImporter.deleteTree(staging);
+                UI.post(() -> done.onDone(false, e.getMessage()));
             } catch (IOException | RuntimeException e) {
                 // RuntimeException: ZipInputStream throws IllegalArgumentException at an entry whose name is not UTF-8 (a zip made on Windows with names in
                 // another code page); uncaught it ended this thread without an end, and the section showed "Installing a mod" until the app was closed
@@ -142,18 +149,68 @@ public final class ModImportUi {
 
     /** Already off the UI thread (called from {@code importFolder}'s or {@code extractAndImport}'s own worker thread): the import itself, plus the
      *  staging cleanup and the result callback, so every import path reports the same "Installed <name>" / "<error>" wording */
-    private static void doImport(Activity a, File staging, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, boolean deleteStagingAfter, ProgressUi progress, Callback done) {
-        ModImporter.Result r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, gameBuilds, ports(a, titleId), gameFiles, throttled(progress));
+    private static void doImport(Activity a, File staging, ModPort kit, File modsRoot, String titleId, String displayName, Map<String, String> gameBuilds, ModPort.GameFiles gameFiles, boolean deleteStagingAfter, ProgressUi progress, Callback done) {
+        ModPort port = kit;   // a zip's, got before it was extracted
+        ModImporter.Result r = null;
+        String replaced = null;
+        try {
+            File root = port == null ? ModImporter.root(staging, titleId) : null;
+            dev.peanuts.build.ModKits.Mod kitMod = root == null ? null : dev.peanuts.build.ModKits.of(a, titleId, root);
+            if (kitMod != null) port = dev.peanuts.ui.ModKitGet.port(a, kitMod, s -> UI.post(() -> progress.onProgress(0, 0, s)));
+            else if (root != null) r = converted(a, titleId, root);
+        } catch (dev.peanuts.ui.ModKitGet.NoKit e) { r = ModImporter.Result.fail(e.getMessage()); }
+        if (r == null) r = ModImporter.importFrom(staging, modsRoot, titleId, displayName, gameBuilds, port == null ? null : java.util.Collections.singletonList(port), gameFiles, throttled(progress));
         if (deleteStagingAfter) ModImporter.deleteTree(staging);
+        String name = r.modName;
+        // installed with a record (its kit's, or the one of a port's install it was picked as): the same mod added before (before mod kits, as it is, or once
+        // more) gives way to this one, which takes its place (PortInstall.merge)
+        PortInstall.Receipt rc = r.ok ? PortInstall.receipt(new File(ModStore.gameDir(modsRoot, titleId), r.modName)) : null;
+        dev.peanuts.build.ModKits.Mod km = null;
+        if (rc != null) for (dev.peanuts.build.ModKits.Mod k : dev.peanuts.build.ModKits.mods(a, titleId)) if (k.port.equals(rc.port)) km = k;
+        if (km != null) {
+            dev.peanuts.build.ModKits.Mod k = km;
+            PortInstall.Merged merged = new PortInstall.Merged();
+            try { PortInstall.merge(modsRoot, titleId, k.port, k.name, k::is, r.modName, merged); }
+            catch (IOException | RuntimeException e) {
+                // the new one is installed either way: say what was done before the stop (the old one gone, the new one's folder renamed)
+                android.util.Log.w("peanuts", "mods: " + k.name + ": the one added before not replaced: " + e);
+                File game = ModStore.gameDir(modsRoot, titleId), renamed = new File(game, ModStore.sanitizeName(k.name));
+                if (merged.keep != null && !new File(game, merged.keep).isDirectory() && renamed.isDirectory()) merged.keep = renamed.getName();
+            }
+            if (merged.keep != null) name = merged.keep;
+            if (!merged.gone.isEmpty()) replaced = merged.gone.get(merged.gone.size() - 1);
+        }
+        ModImporter.Result end = r;
+        String installed = name, took = replaced;
+        ModStore.Mod now = end.ok ? ModStore.read(new File(ModStore.gameDir(modsRoot, titleId), name)) : null;
+        boolean off = now != null && !now.enabled;   // as the one it took the place of was
+        String with = rc == null || rc.version.isEmpty() ? "" : " with mod kit " + rc.version;
         // installed on (ModImporter); a code mod's build is started by the section that asked for the install, which shows it
-        UI.post(() -> done.onDone(r.ok, r.ok ? "Installed " + r.modName + ". It is on from the game's next start."
-                + (ModStore.KIND_CODE.equals(r.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : r.error));
+        UI.post(() -> done.onDone(end.ok, end.ok ? "Installed " + installed + with + (off ? ". It is off, as the one added before was." : ". It is on from the game's next start.")
+                + (took != null ? " It took the place of " + (took.equals(installed) ? "the one added before." : took + ".") : "")
+                + (ModStore.KIND_CODE.equals(end.kind) ? " Its code needs a build with mods, which starts by itself: the Mods section shows how far it is." : "") : end.error));
     }
 
-    /** The game's mod ports, from the profile in the app's tools archive; none when it cannot be read (the mod then installs as it is, or is refused as before) */
-    private static java.util.List<ModPort> ports(Activity a, String titleId) {
-        try (InputStream in = a.getAssets().open("pack/tools.zip")) { return ModPort.load(in, titleId); }
-        catch (IOException e) { android.util.Log.w("peanuts", "mod ports of " + titleId + " not read: " + e.getMessage()); return null; }
+    /**
+     * A folder that is a port's install as an app before mod kits left it (a mod's own folder: mod.json beside its romfs, named as a mod kit's mod, no record, no
+     * code), picked in place of the mod's download: no kit can convert it, and added it would be one more copy that never updates. Its refusal; null when the
+     * folder is not such a one
+     */
+    private static ModImporter.Result converted(Activity a, String titleId, File root) {
+        ModStore.Mod m = new File(root, "mod.json").isFile() && PortInstall.receipt(root) == null ? ModStore.read(root) : null;
+        if (m == null || m.hasCode()) return null;
+        for (dev.peanuts.build.ModKits.Mod k : dev.peanuts.build.ModKits.mods(a, titleId))
+            if (PortInstall.named(m.name, k.name)) return ModImporter.Result.fail("This folder is " + k.name + " as an earlier Peanuts Native converted it, not its download, "
+                    + "so its mod kit cannot update it. Add the download from the mod's own site, its zip or the folder it unpacks to. Nothing was installed.");
+        return null;
+    }
+
+    /** The names of a zip's entries, from its directory alone; none when it cannot be read that way (the mod is then known once it is extracted) */
+    private static java.util.Collection<String> names(File zip) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(zip)) { for (java.util.Enumeration<? extends java.util.zip.ZipEntry> e = z.entries(); e.hasMoreElements(); ) out.add(e.nextElement().getName()); }
+        catch (IOException | RuntimeException e) { out.clear(); }
+        return out;
     }
 
     public interface ProgressUi { void onProgress(long bytesDone, long total, String currentFile); }
