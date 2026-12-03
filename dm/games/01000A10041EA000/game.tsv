@@ -32,6 +32,20 @@ mem_stack	0x10000000
 app_pool	0xCD500000
 sys_resource	0x800000
 
+# ---- Frame rate ----
+# PEANUTS: 60 fps on Android (30 on the Switch). The 30 is only the present interval: iVSyncPresentInterval:Display defaults to 2 (main+0xbe3de8), which the renderer passes to NVN
+# (main+0x5da8bc), and Skyrim.ini does not set it. The game steps by the time that really passed: BSTimer (main+0xac8190) takes the system tick's milliseconds since the last frame
+# (iFPSClamp:General, a fixed 1000 / n ms step, is 0 and not in Skyrim.ini; the step is clamped at 1/6 s), and Havok gets that time each frame with its step fMaxTime:HAVOK 1/60 s,
+# at most uMaxNumPhysicsStepsPerUpdate 3 steps a frame and the rest carried to the next (main+0xc16728): two steps a frame at 30 fps, one at 60. No step to change, so no code plan.
+# FPSLocker Warehouse marks this build working at other rates with only its dynamic resolution to adjust (01000A10041EA000/0C0CAC3FCF0F0BEB.yaml), its two rows below.
+# Caps above 60 are not offered: Havok's step stays 1/60 s (README.md, Frame rate)
+present_interval	display
+fps_limit	60
+# PEANUTS: reviewed FPSLocker Warehouse v4 memory writes for this exact main; no executable patch. fDecreaseDRMilliseconds:Display (Skyrim.ini 33.0) and fIncreaseDRMilliseconds:Display
+# (30.0), the setting values at main+0x3357fb0 and main+0x3357fc8, scale with the cap (0.99 and 0.9 x 1000 / fps: 33.0 and 30.0 at 30, the shipped values)
+fpslocker	0c0cac3fcf0f0beb9dcf79cb68e30739	frame_scaled_f32	@0x3357fb0	1	0.99:1
+fpslocker	0c0cac3fcf0f0beb9dcf79cb68e30739	frame_scaled_f32	@0x3357fc8	1	0.9:1
+
 # ---- Shader split ----
 shader_groups	/Data/=data
 shader_note	The Elder Scrolls V: Skyrim shaders (Creation Engine effect file shadersfx/shaders011.fxp in Data/Skyrim - Shaders.bsa, and main)
