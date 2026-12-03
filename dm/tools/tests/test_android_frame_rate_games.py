@@ -307,8 +307,7 @@ EXPECTED = {
     # PEANUTS: Kirby Star Allies, Bayonetta 3 and Xenoblade Chronicles: Definitive Edition on the 0.1.10 release list (2026-11-29)
     '01007E3006DDA000': ('Kirby Star Allies', 'limit', '-', 'own,60,30,20', 'own,60,30,20', 'own,60,30,20', '-', '-'),
     '01004A4010FEA000': ('Bayonetta 3', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
-    # Fork keeps reviewed fpslocker (vsync_u32) rows on XCDE for 60 fps support, so offered caps are vsync divisors
-    '0100FF500E34A000': ('Xenoblade Chronicles: Definitive Edition', 'limit', '-', 'own,60,30,20', 'own,60,30,20', 'own,60,30,20', '-', '-'),
+    '0100FF500E34A000': ('Xenoblade Chronicles: Definitive Edition', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     # PEANUTS: Bayonetta, Bayonetta 2 and Dead Cells on the 0.1.10 release list (2026-11-30)
     '010076F0049A2000': ('Bayonetta', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
     '01007960049A0000': ('Bayonetta 2', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
