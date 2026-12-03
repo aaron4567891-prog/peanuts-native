@@ -1193,6 +1193,16 @@ int prog_key(const prog_t *p, unsigned st, uint8_t key[8]) {
     memcpy(key, k->key[st], 8);
     return 1;
 }
+// Prefetch only keys already computed at SetShaders. Never hash an unwritten or unmapped stage on this path.
+unsigned prog_cached_keys(const prog_t *p, uint8_t keys[6][8]) {
+    unsigned n = p->nstage;
+    if (!n || n > 6) return 0;
+    prog_keys_t *cache = pk_get(p, 0);
+    unsigned mask = (1u << n) - 1;
+    if (!cache || (cache->ok & mask) != mask) return 0;
+    memcpy(keys, cache->key, n * sizeof *keys);
+    return n;
+}
 // The Android frame replayer (vka_replay.c): a captured program's stage keys (its shader data is not in the capture)
 void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok) { prog_keys_t *k = pk_get(p, 1); memcpy(k->key, key, sizeof k->key); k->ok = ok; }
 NVN(nvnProgramSetShaders, NVNboolean, NVNprogram *p, int n, const NVNshaderData *sd) {

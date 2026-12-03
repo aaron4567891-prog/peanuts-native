@@ -175,6 +175,12 @@ void vka_rp_queue_activate(uint64_t serial) {
     for (i = 0; i < g_nqs; i++) if (g_qs[i].serial == serial) { S = g_qs[i]; return; }
     memset(&S, 0, sizeof S); S.serial = serial;
 }
+// PEANUTS: lookup only, on the replay owner. Sampling a queue must not activate it (or evict another queue's bindings).
+int32_t vka_rp_patch_points(uint64_t queue_serial) {
+    if (S.serial == queue_serial) return S.d.patch_points;
+    for (int i = 0; i < g_nqs; i++) if (g_qs[i].serial == queue_serial) return g_qs[i].d.patch_points;
+    return 0;
+}
 void vka_rp_queue_forget(uint64_t serial) {
     for (int i = 0; i < g_nqs; i++) if (g_qs[i].serial == serial) { g_qs[i] = g_qs[--g_nqs]; break; }
     if (S.serial == serial) memset(&S, 0, sizeof S);
@@ -810,7 +816,11 @@ int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns) { return vka_wait_done(fen
 void mtl_finish(void) { vka_wait_done(vka_fence_last(), UINT64_MAX); }
 void mtl_present_flush(void);
 void vka_pso_pause(int on);
-void mtl_drain(void) { vka_pso_pause(1); vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); }
+void mtl_drain(void) {
+    // PEANUTS: replay can still be recording the submission before a reserved present ticket
+    // and waiting for a pipeline worker. Let those workers finish before parking them.
+    vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); vka_pso_pause(1);
+}
 
 // ---------- Buffers ----------
 static void buf_copy(uint64_t src, uint64_t dst, uint64_t n) {
