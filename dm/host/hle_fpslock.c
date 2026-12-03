@@ -190,6 +190,10 @@ static int limit_raw(void);
 __attribute__((weak)) int dm_fpslocker_plan_active(void) { return 0; }
 static struct fpw_rows g_fpw; static uint8_t *g_fpw_main,*g_fpw_aux; static uint64_t g_fpw_last;
 static int g_fpw_pair; static struct fpw_step_filter g_fpw_filter;
+// PEANUTS: the frame limit the reviewed rows write into the game (0: no rows, or no limit, so the game keeps its own rate). The rows set the game's own frame rate
+// from the limit (Red Dead Redemption's sm_FrameLock: 2 at 30), so at a limit below 60 the game itself steps at it, and hle_nvn.c nvn_game_fps reports it
+static _Atomic int g_fpw_rate;
+int dm_fpslocker_rate(void) { return atomic_load(&g_fpw_rate); }
 static int fpslocker_effective(int fps) { return g_fpw_main ? fpw_effective_cap(&g_fpw,(uint64_t)(uintptr_t)g_fpw_main,(uint64_t)(uintptr_t)g_fpw_aux,fps,rd) : fps; }
 static int fpslocker_tick(void) {
     static int state,logged;
@@ -208,6 +212,7 @@ static int fpslocker_tick(void) {
     }
     if (state<0) return dm_fpslocker_plan_active();
     int fps=limit_raw();uint64_t now=now_ns();double elapsed=g_fpw_last?(double)(now-g_fpw_last)/1e9:0;g_fpw_last=now;
+    atomic_store(&g_fpw_rate,fps);   // PEANUTS: the rate the rows just told the game to run at (dm_fpslocker_rate)
     double pair_elapsed=elapsed;
     if (g_fpw_pair && !fpw_step_filter_push(&g_fpw_filter,elapsed,&pair_elapsed)) pair_elapsed=0;
     if (fpw_apply_context_storage(&g_fpw,(uint64_t)(uintptr_t)g_fpw_main,(uint64_t)(uintptr_t)g_fpw_aux,fps,elapsed,pair_elapsed,rd,fpslocker_store,fpslocker_store16,fpslocker_store64) && !logged) {

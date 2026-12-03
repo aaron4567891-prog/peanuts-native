@@ -316,7 +316,18 @@ static void steps_check(int which) {
     munmap(base, len);
 }
 
+// PEANUTS: reviewed rows write the frame limit into the game, which then steps at it: dm_fpslocker_rate tells hle_nvn.c nvn_game_fps (the audio follower's rate)
+static void fpslocker_rate_check(void) {
+    static uint32_t mem[0x100];
+    g_nmod = 1; strcpy(g_mod[0].name, "main"); g_mod[0].base = (uint8_t *)mem; strcpy(g_mod[0].build_id, "37531419da7654ec3f5b586693f7f331");
+    setenv("DM_FPSLOCKER", "37531419da7654ec3f5b586693f7f331,vsync_u32,@0x100,1,0", 1); setenv("DM_FPS_LIMIT", "30", 1);
+    assert(dm_fpslocker_rate() == 0);   // nothing written yet
+    assert(fpslocker_tick() && dm_fpslocker_rate() == 30 && mem[0x40] == 2);   // the panel's 30: sm_FrameLock 2, the game's own rate 30
+    nxhost_fps_limit_set(60); assert(fpslocker_tick() && dm_fpslocker_rate() == 60 && mem[0x40] == 1);
+}
+
 int main(void) {
+    { pid_t p = fork(); assert(p >= 0); if (!p) { fpslocker_rate_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }   // PEANUTS
     for (int i = 0; i < 3; i++) { pid_t p = fork(); assert(p >= 0); if (!p) { steps_check(i); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     sead_rate_check();
     { pid_t p = fork(); assert(p >= 0); if (!p) { thermal_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }   // PEANUTS: thermal_check
