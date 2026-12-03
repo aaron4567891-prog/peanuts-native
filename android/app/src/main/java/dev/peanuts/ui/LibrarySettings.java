@@ -37,8 +37,9 @@ public final class LibrarySettings {
     public static final int REQ_MOD_FOLDER = 69, REQ_MOD_ZIP = 70;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static String fontsState;   // "Reading the firmware…" and what came of it, while the rows show
-    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, syncRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow;
+    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, syncRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
     private static Activity rowsOf;
+    private static boolean rescanAsked;   // Rescan was tapped: its row says what the scan found
 
     private LibrarySettings() {}
 
@@ -55,8 +56,8 @@ public final class LibrarySettings {
         fontsRow = new PUi.Setting(a, "🔤", "Firmware", Haptics.on(Haptics.Word.TICK, v -> pickFirmwareSource(a))).chevron(a);
         card.addView(fontsRow.view);
         PUi.add(card, PUi.body(a, KEYS_FIRMWARE_GUIDANCE), 12);
-        card.addView(new PUi.Setting(a, "🔄", "Rescan", Haptics.on(Haptics.Word.CLICK, v -> { Library.rescan(a); Toast.makeText(a, "Looking in the folders again", Toast.LENGTH_SHORT).show(); }))
-                .value("Reads the folders again").chevron(a).view);
+        rescanRow = new PUi.Setting(a, "🔄", "Rescan", Haptics.on(Haptics.Word.CLICK, v -> { rescanAsked = true; Library.rescan(a); scanned(); })).value(rescanValue(a)).chevron(a);
+        card.addView(rescanRow.view);
         // Builds (SettingsSections): when a new build of the queue may start (BuildService.waitFor); the game that builds goes on either way
         PUi.Setting charge = new PUi.Setting(a, "🔌", "Only while charging", null).value("A new build starts only while the phone charges")
                 .toggle(a, PeanutsPrefs.buildOnlyCharging(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.buildOnlyCharging(a, on); dev.peanuts.build.BuildPipeline.lookAgain(a); });
@@ -187,8 +188,22 @@ public final class LibrarySettings {
         PUi.Setting quick = new PUi.Setting(a, "", "Quick menu button", null).chevron(a).value(QuickButton.label(a));
         quick.view.setOnClickListener(v -> QuickButton.row(a, () -> quick.value(QuickButton.label(a))));
         card.addView(quick.view);
-        // Build kits (dev.peanuts.build.Kits; SettingsSections puts the row under App › Updates): only an APK that downloads them has the row
+        // The app's own update (dev.peanuts.update.Updates; SettingsSections puts the rows under App › Updates): a newer version that is known, and what this one brought
+        if (dev.peanuts.update.Updates.offer() != null) {
+            PUi.Setting up = new PUi.Setting(a, "", "App update", Haptics.on(Haptics.Word.TICK, v -> UpdatePage.open(a))).chevron(a);
+            UpdateHint.follow(up.view, () -> up.value(UpdateHint.line()));
+            card.addView(up.view);
+        }
+        card.addView(new PUi.Setting(a, "", "Changelog", Haptics.on(Haptics.Word.TICK, v -> UpdatePage.openNotes(a))).chevron(a)
+                .value("What is new in " + dev.nxnative.android.BuildConfig.VERSION_NAME).view);
+        PUi.Setting beta = new PUi.Setting(a, "", "Beta updates", null).value("Also offer a new version on its first day, before it is a full release")
+                .toggle(a, PeanutsPrefs.betaUpdates(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.betaUpdates(a, on); UpdatePage.betaChanged(a, on); });
+        beta.view.setOnClickListener(v -> beta.toggle.toggle());
+        card.addView(beta.view);
+        // Build kits (dev.peanuts.build.Kits; SettingsSections puts the row under App › Updates): only an APK that downloads them has the row. An APK that brings
+        // them and takes newer mod kits only has the row Mod kits in its place
         if (dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));
+        else if (dev.peanuts.build.ModKits.fetches()) card.addView(KitsUi.modRow(a));
         // Smooth Experience (dev.peanuts.smooth; SettingsSections puts the row under App › Extras): its switch, and right under it, while it is on, one switch
         // per thing it takes away (SmoothItems, all on by default), in a tinted block set in under the switch's title, so they read as its parts. The block
         // is not a row of its own: SettingsPage carries it with the row it follows
@@ -316,6 +331,20 @@ public final class LibrarySettings {
         ScreensCard.refresh();   // Settings › Screens' picture of the device follows these rows
     }
 
+    /** Rescan's row follows the scan: Library calls this when one ends */
+    static void scanned() {
+        if (rescanRow != null && rowsOf != null) rescanRow.value(rescanValue(rowsOf));
+    }
+
+    /** What Rescan does; while the folders are read, Home's "Looking in 2 folders…"; after a Rescan, the games Home shows (its All) */
+    private static String rescanValue(Activity a) {
+        Library lib = Library.of(a);
+        if (lib != null && lib.scanningNow()) { int n = PeanutsPrefs.roots(a).size(); return "Looking in " + n + (n == 1 ? " folder…" : " folders…"); }
+        if (!rescanAsked || lib == null) return "Reads the folders again";
+        int n = lib.gamesShown();
+        return "Done: " + n + (n == 1 ? " game" : " games") + " in your library. Tap to read the folders again.";
+    }
+
     static CharSequence keysValue(Activity a) {
         if (!PeanutsPrefs.hasKeys(a)) return "Needed to build a game (Build asks for them). Tap to pick the prod.keys from your own console.";
         return PUi.joined("prod.keys is in the app (" + PeanutsPrefs.keysFile(a).length() + " bytes)", ImporterPort.get().available() ? null : "the importer is not in this build");
@@ -410,11 +439,11 @@ public final class LibrarySettings {
         if (BuildLogUi.result(a, request, result, data)) return true;   // Share build log's Save to a folder (REQ_SAVE 71)
         if (PackImportUi.result(a, request, result, data)) return true;   // the game sheet's Import pack… (72, 73)
         if (KitImportUi.result(a, request, result, data)) return true;   // Use a kit file… (91)
-        if (dev.peanuts.mods.CheatImportUi.result(a, request, result, data)) return true;   // Mods & Cheats' Add (83, 84 when it started the pick)
+        if (dev.peanuts.mods.CheatImportUi.result(a, request, result, data)) return true;   // Mods & Cheats' Add (83, 84 when it started the pick) and a source's Save as a ZIP (93)
         if (request == ThemePage.REQUEST) { if (result == Activity.RESULT_OK) ThemePage.recreate(a); return true; }   // a theme was chosen: Settings comes back in it (87)
         if (GamePictures.result(a, request, result, data)) return true;   // Game options › Pictures: a game's cover or banner (88, 89)
         if (dev.nxnative.android.CheatsBridge.result(a, request, result, data)) return true;   // Game settings › Cheat files: a cheat file, a folder, an export (83 to 86)
-        if (dev.peanuts.amiibo.AmiiboPage.result(a, request, result, data)) return true;   // the game page's amiibo Import (87, 88)
+        if (dev.peanuts.amiibo.AmiiboPage.result(a, request, result, data)) return true;   // the game page's amiibo Import (94, 95)
         dev.peanuts.folders.FolderKind kind = dev.peanuts.folders.FolderKinds.ofRequest(request);   // a game, update and DLC, build, frontend pictures or Frontend folder (LibraryFolders)
         if (kind != null) {
             boolean none = result != Activity.RESULT_OK || data == null || data.getData() == null;
@@ -493,20 +522,25 @@ public final class LibrarySettings {
     private static void copyKeys(Activity a, Uri u) {
         File out = PeanutsPrefs.keysFile(a);
         out.getParentFile().mkdirs();
-        File tmp = new File(out.getPath() + ".tmp");
-        try (InputStream in = a.getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(tmp)) {
-            if (in == null) throw new IOException("the picker gave no file");
-            byte[] buf = new byte[65536]; int n; long total = 0;
-            while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (total > 1 << 20) throw new IOException("that file is too large for a prod.keys"); }
-        } catch (IOException e) { tmp.delete(); keysRefused(a, "keys: " + e.getMessage()); return; }
+        File tmp = new File(out.getPath() + "." + System.nanoTime() + ".tmp");   // one per pick: two picks at once never share it
         ImporterPort imp = ImporterPort.get();
-        if (!imp.available()) {
-            if (!tmp.renameTo(out)) { tmp.delete(); error(a, "Could not place the keys in " + out); return; }
-            SetupPage.keysRejected = false;
-            keysLanded(a);
-            return;
-        }
+        // the read too: a provider (a cloud one) can take seconds for the file, on the UI thread an ANR
         new Thread(() -> {
+            try (InputStream in = a.getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(tmp)) {
+                if (in == null) throw new IOException("the picker gave no file");
+                byte[] buf = new byte[65536]; int n; long total = 0;
+                while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (total > 1 << 20) throw new IOException("that file is too large for a prod.keys"); }
+            } catch (IOException | SecurityException e) { tmp.delete(); String why = "keys: " + e.getMessage(); UI.post(() -> keysRefused(a, why)); return; }   // SecurityException: a grant the provider refused
+            if (!imp.available()) {
+                boolean moved = tmp.renameTo(out);
+                if (!moved) tmp.delete();
+                UI.post(() -> {
+                    if (!moved) { error(a, "Could not place the keys in " + out); return; }
+                    SetupPage.keysRejected = false;
+                    keysLanded(a);
+                });
+                return;
+            }
             int r = imp.keys(tmp.getPath());
             String err = imp.lastError();
             boolean placed = r == 0 && tmp.renameTo(out);
@@ -620,11 +654,21 @@ public final class LibrarySettings {
         refreshRows();
         new Thread(() -> {
             File tmp = new File(a.getCacheDir(), "firmware_import.zip");
+            long size = sizeOf(a, u);   // 0: the provider does not say
             try (InputStream in = a.getContentResolver().openInputStream(u); OutputStream o = new FileOutputStream(tmp)) {
                 if (in == null) throw new IOException("the picker gave no file");
-                byte[] buf = new byte[1 << 20]; int n; long total = 0;
-                while ((n = in.read(buf)) > 0) { o.write(buf, 0, n); total += n; if (total > 8L << 30) throw new IOException("that file is too large for a firmware zip"); }
-            } catch (IOException e) {
+                byte[] buf = new byte[1 << 20]; int n; long total = 0, shown = 0;
+                while ((n = in.read(buf)) > 0) {
+                    o.write(buf, 0, n); total += n;
+                    if (total > 8L << 30) throw new IOException("that file is too large for a firmware zip");
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    if (now - shown >= 500) {   // from a cloud app a zip of 300 MB takes a while: the row says how far, twice a second
+                        shown = now;
+                        String line = "Copying the firmware zip, " + (total >> 20) + (size > 0 ? " of " + (size >> 20) : "") + " MB";
+                        UI.post(() -> { if (fontsState != null && fontsState.startsWith("Copying the firmware zip")) { fontsState = line; refreshRows(); } });
+                    }
+                }
+            } catch (IOException | RuntimeException e) {   // RuntimeException: a SecurityException or a provider's own failure, off the main thread
                 tmp.delete();
                 UI.post(() -> { fontsState = "Firmware not added: could not copy the zip (" + e.getMessage() + ")"; refreshRows(); });
                 return;
@@ -632,6 +676,14 @@ public final class LibrarySettings {
             String name = displayName(a, u);
             UI.post(() -> { PeanutsPrefs.firmwareDir(a, name != null ? name : "a firmware zip"); extractFonts(a, tmp.getPath(), tmp); });
         }, "peanuts-firmware-copy").start();
+    }
+
+    /** The picked file's size from its provider, 0 when it does not say */
+    private static long sizeOf(Activity a, Uri u) {
+        try (android.database.Cursor c = a.getContentResolver().query(u, new String[] {android.provider.OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return Math.max(0, c.getLong(0));
+        } catch (Exception ignored) { /* no size: the line counts up without one */ }
+        return 0;
     }
 
     private static String displayName(Activity a, Uri u) {
@@ -673,9 +725,15 @@ public final class LibrarySettings {
                 if (!s.file.isFile() || protectedDirect.contains(dev.peanuts.build.NspDirect.canon(s.file))) continue;
                 File f = s.file;
                 String size = String.format(java.util.Locale.ROOT, "%.1f GB", f.length() / 1e9);
-                box.addView(new PUi.Setting(a, "🗑️", t.name.isEmpty() ? t.titleId : t.name, v -> PUi.confirmDanger(a, "Delete the original dump?",
+                PUi.Setting[] row = new PUi.Setting[1];
+                row[0] = new PUi.Setting(a, "🗑️", t.name.isEmpty() ? t.titleId : t.name, v -> PUi.confirmDanger(a, "Delete the original dump?",
                         f.getName() + " (" + size + ") is deleted. " + (t.name.isEmpty() ? "The game" : t.name) + " keeps playing from its built copy, with its saves. "
-                                + "To add a later game update you will need this file again.", "Delete", () -> new Thread(() -> {
+                                + "To add a later game update you will need this file again.", "Delete", () -> {
+                            // seconds for a large file on an SD card: the row says so and takes no second tap, which asked again and then could not delete
+                            row[0].value("Deleting " + f.getName() + "…");
+                            row[0].view.setEnabled(false);
+                            row[0].view.setAlpha(0.6f);
+                            new Thread(() -> {
                             LibraryScanner.icon(a, t);   // the icon with the .nup first, while its source is still there (a .nup made before issue #158 carries none)
                             boolean ok = f.isFile() && t.base.file.isFile() && t.base.file.length() > 0 && f.delete();   // the built copy checked again just before
                             UI.post(() -> {
@@ -684,8 +742,10 @@ public final class LibrarySettings {
                                 if (d[0] != null) d[0].dismiss();
                                 Library.rescan(a);
                             });
-                        }, "peanuts-free-space").start()))
-                        .value(PUi.joined("Original " + size, f.getName())).view);
+                        }, "peanuts-free-space").start();
+                        }))
+                        .value(PUi.joined("Original " + size, f.getName()));
+                box.addView(row[0].view);
             }
         }
         d[0] = PUi.sheet(a, "Free up space", box).setPositiveButton("Done", null).show();

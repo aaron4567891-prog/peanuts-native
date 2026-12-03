@@ -1,6 +1,6 @@
 {
   "about": "Written by peanuts/scripts/games_catalog.py from peanuts/release-titles.txt, dm/games/<title ID>/game.tsv and peanuts/games.tsv. Do not edit by hand.",
-  "app_version": "0.1.9",
+  "app_version": "0.1.10",
   "readme_order": [
     "01006BB00C6F0000",
     "01008CF01BAAC000",
@@ -152,7 +152,9 @@
     "01009B2016104000",
     "010021A0197BA000",
     "010089701567A000",
-    "0100F8D01A06E000"
+    "0100F8D01A06E000",
+    "0100A00019DE0000",
+    "010008301AA96000"
   ],
   "games": [
     {
@@ -358,9 +360,7 @@
       "package": "v65536",
       "companion": false,
       "since": "0.1.10",
-      "contributors": [
-        "codetz7"
-      ],
+      "contributors": [],
       "profile": "dm/games/010076F0049A2000/game.tsv",
       "note": "dm/games/010076F0049A2000/README.md"
     },
@@ -379,9 +379,7 @@
       "package": "v131072",
       "companion": false,
       "since": "0.1.10",
-      "contributors": [
-        "codetz7"
-      ],
+      "contributors": [],
       "profile": "dm/games/01007960049A0000/game.tsv",
       "note": "dm/games/01007960049A0000/README.md"
     },
@@ -405,9 +403,7 @@
       "package": "v131072",
       "companion": false,
       "since": "0.1.10",
-      "contributors": [
-        "codetz7"
-      ],
+      "contributors": [],
       "profile": "dm/games/01004A4010FEA000/game.tsv",
       "note": "dm/games/01004A4010FEA000/README.md"
     },
@@ -624,7 +620,7 @@
       ],
       "readme_update": "1.5.28",
       "package": "v1966080",
-      "companion": false,
+      "companion": true,
       "since": "0.1.10",
       "contributors": [
         "bryan-era24"
@@ -1213,6 +1209,30 @@
       "note": "dm/games/0100535012974000/README.md"
     },
     {
+      "title_id": "0100A00019DE0000",
+      "name": "Hades II",
+      "profile_name": "Hades II",
+      "builds": [
+        {
+          "version": "v655360",
+          "number": 655360,
+          "display": "1.0.141667"
+        },
+        {
+          "version": "v0",
+          "number": 0,
+          "display": "0.0.126424"
+        }
+      ],
+      "readme_update": "0.0.126424, 1.0.141667",
+      "package": "v655360",
+      "companion": false,
+      "since": "0.1.10",
+      "contributors": [],
+      "profile": "dm/games/0100A00019DE0000/game.tsv",
+      "note": "dm/games/0100A00019DE0000/README.md"
+    },
+    {
       "title_id": "0100F7E00C70E000",
       "name": "Hogwarts Legacy",
       "profile_name": "Hogwarts Legacy",
@@ -1473,7 +1493,7 @@
       ],
       "readme_update": "1.0.1",
       "package": "v65536",
-      "companion": false,
+      "companion": true,
       "since": "0.1.10",
       "contributors": [
         "aaron4567891-prog"
@@ -1598,7 +1618,7 @@
       ],
       "readme_update": "1.0.0",
       "package": "v0",
-      "companion": false,
+      "companion": true,
       "since": "0.1.10",
       "contributors": [
         "raptaml"
@@ -1932,9 +1952,7 @@
       "package": "v1179648",
       "companion": false,
       "since": "0.1.9",
-      "contributors": [
-        "codetz7"
-      ],
+      "contributors": [],
       "profile": "dm/games/01008FE00E2F6000/game.tsv",
       "note": "dm/games/01008FE00E2F6000/README.md"
     },
@@ -2260,7 +2278,7 @@
       ],
       "readme_update": "1.1.1",
       "package": "v262144",
-      "companion": false,
+      "companion": true,
       "since": null,
       "contributors": [],
       "profile": "dm/games/01001F5010DFA000/game.tsv",
@@ -2303,7 +2321,7 @@
       ],
       "readme_update": "1.0.0",
       "package": "v0",
-      "companion": false,
+      "companion": true,
       "since": "0.1.8",
       "contributors": [
         "shamonj03"
@@ -2786,7 +2804,7 @@
       ],
       "readme_update": "1.7.9b",
       "package": "v524288",
-      "companion": false,
+      "companion": true,
       "since": "0.1.10",
       "contributors": [],
       "profile": "dm/games/010021C000B6A000/game.tsv",
@@ -3006,6 +3024,25 @@
       "note": "dm/games/01003D100E9C6000/README.md"
     },
     {
+      "title_id": "010008301AA96000",
+      "name": "Tiebreak: Official Game of the ATP and WTA",
+      "profile_name": "Tiebreak: Official Game of the ATP and WTA",
+      "builds": [
+        {
+          "version": "v327680",
+          "number": 327680,
+          "display": "1.5.0"
+        }
+      ],
+      "readme_update": "1.5.0",
+      "package": "v327680",
+      "companion": false,
+      "since": "0.1.10",
+      "contributors": [],
+      "profile": "dm/games/010008301AA96000/game.tsv",
+      "note": "dm/games/010008301AA96000/README.md"
+    },
+    {
       "title_id": "010051F0207B2000",
       "name": "Tomodachi Life: Living the Dream",
       "profile_name": "Tomodachi Life: Living the Dream",
@@ -3216,7 +3253,7 @@
       ],
       "readme_update": "2.2.1",
       "package": "v720896",
-      "companion": false,
+      "companion": true,
       "since": "0.1.10",
       "contributors": [
         "tapionallanaire"
@@ -3237,7 +3274,7 @@
       ],
       "readme_update": "1.0.2",
       "package": "v131072",
-      "companion": false,
+      "companion": true,
       "since": null,
       "contributors": [],
       "profile": "dm/games/0100453019AA8000/game.tsv",

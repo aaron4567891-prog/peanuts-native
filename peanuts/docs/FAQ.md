@@ -98,9 +98,9 @@ What you should see: the message **Keys loaded**. The row then reads **prod.keys
 
 The file you picked is not a usable `prod.keys` (the app's log names what is missing, for example **has no header_key**). Nothing was changed: keys you added before stay as they were. Pick the `prod.keys` from your own console.
 
-### A build stops with "prod.keys has no titlekek_…". What now?
+### A build stops with "prod.keys has no titlekek_…" or "prod.keys has no key_area_key_…". What now?
 
-Your keys do not have the key this game or update needs. This usually means the keys were dumped on an older firmware than the game needs. Dump the keys again from your own console after updating it, then pick the new file in Settings › Console › **Keys**.
+Your keys do not have the key this game, update or DLC needs. The card names the file. This usually means the keys were dumped on an older firmware than that file needs. Dump the keys again from your own console after updating it, then pick the new file in Settings › Console › **Keys** and tap Retry. A `prod.keys` that lists `master_key_<nn>` and the key sources (as a full key dump does) also works when the derived keys of that generation are missing from it: the app derives them.
 
 ### How do I add the firmware?
 
@@ -156,7 +156,23 @@ Later, add or remove folders in Settings › Library. **Rescan** reads them agai
 
 ### Does building a game use the internet?
 
-The first build of a game needs its build kit, a small file with the game's shader list and fixes (usually under 1 MB), from the Peanuts Native releases on GitHub. The app asks first: nothing is downloaded until you tap **Allow downloads** on the build card, or turn on **Download build kits** in Settings › App › **Build kits**. After that the app keeps the kits of your games ready on Wi-Fi, so a build starts at once and works without internet. A kit holds data only, never code, and the app takes the releases' list of kits only when it carries their signature. GitHub sees your IP address and which game's kit was downloaded, as it does for app updates. No files, keys or saves are sent. Playing never needs the internet. To build without it, download the kit on another device from the releases page and pick it with **Use a kit file…**.
+The first build of a game needs its build kit, a small file with the game's shader list and fixes (usually under 1 MB), from the Peanuts Native releases on GitHub. The app asks first: nothing is downloaded until you tap **Allow build kit downloads** on the build card (or on the Builds page, where the notification of the stopped build leads), or turn on **Download build kits** in Settings › App › **Build kits**. After that the app keeps the kits of your games ready on Wi-Fi, so a build starts at once and works without internet. A kit holds data only, never code, and the app takes the releases' list of kits only when it carries their signature. GitHub sees your IP address and which game's kit was downloaded, as it does for app updates. No files, keys or saves are sent. Playing never needs the internet. To build without it, download the kit on another device from the releases page and pick it with **Use a kit file…**.
+
+### How do I update the app, and what happens to my games?
+
+The app asks GitHub at each start. A newer version opens its page once, and a button in Home's header and Settings › App › **App update** lead back to it. **Update** downloads it, checks it and hands it to Android, which asks before it installs. Games, builds, saves, mods and settings stay. Nothing is downloaded or installed on its own.
+
+- **The download stopped:** tap **Go on**. It continues where it stopped, also after the app or the device was closed. On mobile data the app asks first.
+- **A game or a build is running:** installing closes the app, so close the game or wait for the build first.
+- **Not enough space:** the update needs about twice its size for a moment. The message says how much is missing.
+- **Signed by someone else, or it does not fit the installed app:** the file is not from the same source as your app, and it was not installed. Get it from the project's releases page. Do not uninstall the app to get around it, that can delete your saves.
+- **GitHub limits downloads:** GitHub allows a number of requests an hour for each address, and some networks share one. The message says when to try again.
+
+Android does not install an older version over a newer one.
+
+### Do my built games play after the app got smaller?
+
+Yes. From a version that carried the tables of all games to one that downloads build kits, games that are built keep playing without a kit and without internet. The app asks once whether to download the kits of your games; without a yes each build asks. Android does not install an older version over a newer one.
 
 ### Where does the app look for my games?
 
@@ -302,6 +318,8 @@ The games tested for 0.1.1 were Link's Awakening, Echoes of Wisdom, Fire Emblem:
 
 0.1.10 also adds four more PICROSS games (S3, S7, S9 and the GENESIS & Master System edition) and ASTLIBRA Revision. Contributors played each on an Adreno phone, the PICROSS games for only a few puzzles on Qualcomm's own driver alone, ASTLIBRA Revision for about 20 minutes on both Qualcomm's own driver and Turnip.
 
+0.1.10 also adds Hades II and Tiebreak: Official Game of the ATP and WTA, both played on an AYN Thor with a Turnip driver.
+
 The 0.1.5 verification build was checked on an AYN Thor with Turnip v26.2.0 R5. Demon Slayer 2 reached the playable rooftop fight against Daki at about 30 fps. Tears of the Kingdom reached the opening cave and responded to movement. Kirby and the Forgotten Land prepared all 418 pipeline keys on its first launch, then reused the cache on relaunch. The other six additions have earlier, game-specific device checks.
 
 Settings › **About** › **Games** lists the games of the app you have installed, each with the version it builds.
@@ -320,12 +338,12 @@ While a build runs or waits, the home screen has a **Screens off** button left o
 
 Yes. While a game builds, the sheet's button says **Add to queue**: the game waits in the build queue and starts when the games before it are done, one at a time. You can queue your games, put the device on its charger and go to sleep. **Build all…** on the home screen (beside Find) asks first, then queues every game that needs a build: those that say **Build needed**, those whose build stopped, and built games whose build is of an earlier version of the app. Games whose file is gone or whose version this app does not list are left out: their sheet asks first.
 
-- A waiting game's cover says **Queued** and its place, such as **Queued, 3 of 5**. The **Building** filter lists them under **Up next**, each with **Remove**; the game's sheet (hold the cover, or Y) has **Remove from queue** too. Removing changes none of its files.
+- A waiting game's cover says **Queued** and its place, such as **Queued, 3 of 5**. The **Builds** page lists them under **Up next**, each with **Remove**; the game's sheet (hold the cover, or Y) has **Remove from queue** too. Removing changes none of its files.
 - While a game builds, the build pauses when the phone gets too hot and goes on by itself once it has cooled, from where it stopped. The card says so. If it keeps pausing (a phone on its charger heats up more), tap **Go on anyway** on the card: the build then goes on without pausing for heat, and later builds on this device do too.
 - Before each game the queue waits while the device is hot, while the battery is below 20 % and not charging, while you play a game, while a build with mods runs, and while a pack of the next game is being imported (Import pack…). It goes on by itself. The notification says what it waits for.
 - A game whose build fails, crashes or hangs, or that you stop, is marked **Build stopped**, and the next game starts by itself. A build that makes no progress and does no work for 30 minutes counts as hung, and so does a build with mods. Its card says why and offers **Resume** or **Retry**, and **Dismiss** removes the card. What the build made so far is kept, so **Resume** goes on from there.
 - Before a game starts, the app checks that its `.nup` fits the free space, and that the pack has at least 0.5 GB to be made in. If not, it stops that game before writing anything and goes on with the next.
-- **Stop** on the card, or **Cancel** in the notification, stops the game that builds; the queue goes on. **Cancel all** in the notification, or **Stop all** on the Up next card, stops everything. **Pause** on the Prepare card pauses the whole queue; **Resume** on the Up next card goes on where it stopped.
+- **Stop** on the card, or **Cancel** in the notification, stops the game that builds; the queue goes on. **Cancel all** in the notification, or **Stop all** on the Builds page, stops everything. **Pause** on the Prepare card pauses the whole queue; **Resume** on the Up next card goes on where it stopped.
 - If Android ends the app, or you restart the device, the queue goes on when Android starts the app's build service again or when you next open the app. The game that was building starts again where it stopped. If the app ended three times while building the same game, or crashed while importing its files, that game is marked **Build stopped** and the queue goes on without it.
 
 ### What notifications does a build show?
@@ -875,7 +893,7 @@ The catalog is read from the internet each time. Offline:
 
 Local mods only: `romfs` file replacements, cheats, `exefs` code and IPS patches (in `exefs_patches`, or beside the code in `exefs`). The emulators' `.pchtxt` text patches in `exefs` work as they are, without turning them into IPS first: the app applies their `@enabled` patches to the build their `@nsobid-` line names. The app downloads nothing and has no mod catalog.
 
-A mod whose code is made for a 32-bit version of a game cannot run, because the app plays only the games' 64-bit versions; the app refuses it and says why. A mod the game's profile has a port for installs as that port lays it out, without its code. Mario Kart 8 Deluxe has one for CTGP Deluxe 1.1.1 (support by davdxpx): add the download as it comes from ctgpdx.com, and its tracks race in 4.0.1's cups ([the game's note](../../dm/games/0100152000022000/README.md#ctgp-deluxe-android)).
+A mod whose code is made for a 32-bit version of a game cannot run, because the app plays only the games' 64-bit versions; the app refuses it and says why. A mod the game's profile has a port for installs as that port lays it out, without its code. Mario Kart 8 Deluxe has one for CTGP Deluxe 1.1.1 (support by davdxpx): add the download as it comes from ctgpdx.com, and its tracks race in 4.0.1's cups. Its conversion is a mod kit with a version of its own: the app gets the kit when you add the mod, and Mods & Cheats shows it, with What's new, and updates it when you say so. CTGP Deluxe added by an earlier version of the app is converted where it is: Mods & Cheats and Play offer it ([the game's note](../../dm/games/0100152000022000/README.md#ctgp-deluxe-android)).
 
 A mod for one of the game's DLC keeps its files in a folder named after the DLC's title ID (for Fire Emblem: Three Houses `010055D009F78000`, its second DLC is `010055D009F79002`). The app installs those files for that DLC, and the mod's row says **DLC 2 files**. They are read when the game opens that DLC, never in place of the game's own files. A mod installed before this change with such a folder was laid over the game's files: delete it and add it again.
 
@@ -906,7 +924,7 @@ Only one build runs at a time. If another build is running, or a mod is still be
 
 A build that failed or was cancelled does not start again by itself. Tap **Build with mods** to try again, or change which code mods are on.
 
-A mod that hooks the game through an `.ips` patch and a module of its own can work this way: Luminescent Platinum on Pokémon Brilliant Diamond builds and runs. A mod that patches the game's code while the game runs (exlaunch-style hooks) does not work yet. The section then shows **A module's hooks will not run** before you build. If a set of mods cannot be built at all, it shows **Cannot build with these mods** and the reason.
+A mod that hooks the game through an `.ips` patch and a module of its own can work this way: Luminescent Platinum on Pokémon Brilliant Diamond builds and runs. A mod that patches the game's code while the game runs (exlaunch-style hooks) can work too: Pokémon Compass on Pokémon Scarlet builds and runs. The section then shows **A hook module: it changes the game's code while the game runs** with what to expect. A hook on a part of the code this app converts differently does not take effect, and the game's log names it in a `[RED] hooks:` line. If a set of mods cannot be built at all, it shows **Cannot build with these mods** and the reason.
 
 Once it reads **Ready**, every start of the game uses the mods that are on: the page's **Play**, a tap on the cover, a home screen shortcut. Turn a mod off or delete it and the game starts without it. While code mods are on but their build is not ready (it is running, waiting or failed, or it was made by an older version of the app and is made again), **Play** does not start the game. It says how far the build is and when it should be ready, and starts the build if it has not started yet. A home screen shortcut or a frontend opens the app's home screen with the same message. The game without its code mods can read the save you made with the mods and write over it at its start, before its first picture: Pokémon Brilliant Diamond does this to a Luminescent Platinum save. **Play without mods** in that message starts the game without them once, after a warning. Nothing of a code mod is used then, not its files or cheats either: they belong to its code. Mods that are only files or cheats apply either way. If you change which code mods are on, the new set is built by itself, and a set that was built before is used again as it is. After you rebuild the game itself, replace a mod's files or update the app, tap **Rebuild with mods**: it redoes the parts that changed and keeps the rest.
 
@@ -914,7 +932,15 @@ Once it reads **Ready**, every start of the game uses the mods that are on: the 
 
 Open the game's page › **Mods & Cheats**. Cheats that come with the app are listed there. **Add** takes a cheat file (`.txt`), a `.zip` or a folder, in the Atmosphère, Eden, Yuzu or Ryujinx layout. Each cheat has a switch; a switch works at once while the game runs and is kept for its next start. A file made for another game is refused, and one for another version of the game asks first.
 
+To take your cheats with you, tap the name they were added under and pick **Save as a ZIP**. It holds your files as you added them, in Atmosphère's folders (`atmosphere/contents/<title ID>/cheats/<build ID>.txt`), for your Switch or for **Add** on another device.
+
 While you play, the quick menu has **Cheats** and **Mods** tabs with the same switches, each with its state (**Running**, the buttons it waits for, **Not possible here** or **Next start**). A cheat that sets a number has a field to change it; the cheat file itself is never changed. Settings › App › **Mods tab** turns the tabs off.
+
+### What happens to my cheats after a game update?
+
+A cheat file is for one version of the game. While **Mods & Cheats** is open on that version, Peanuts notes the code around each cheat's place (**Getting ready for game updates.**). After an update, open **Mods & Cheats** once: Peanuts looks each place up in the new version, and a cheat runs there only where the code is the code it was made for. Such a cheat reads **Moved**. The others are listed, off, with the reason. To keep one cheat to the version it was made for, hold it (or press **Y** on it) and pick **Only for** that version.
+
+Your cheat files are never changed or deleted by this. A file for the new version is always used as it is.
 
 ## Troubleshooting
 
