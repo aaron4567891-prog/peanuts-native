@@ -2508,7 +2508,10 @@ static nvn_fstep g_fs;   // present thread only
 static nvn_fgpu g_fg;   // the GPU time at kmin and at the current hold (nvn_fstep_gpu_slowed)
 static _Atomic int g_fs_k;   // the hold presentation follows (0 = not decided yet)
 // The display link runs at 30 Hz at a 30 cap, except while the game fixes its own step at 1 (BotW's VFR override)
-int nvn_game_fps(void) { int c = fps_present_cap(); if (c) return c == 30 && atomic_load(&g_fs_k) == 1 && fstep_on() ? 60 : c; uint64_t s = atomic_load(&g_itv2_since); return g_hz > 0 && !g_display_mode && s && now_ns() - s >= 1000000000ull ? 30 : 60; }
+// PEANUTS: a frame limit below 60 that reviewed FPSLocker rows write into the game (hle_fpslock.c dm_fpslocker_rate) is the game's own rate too: with present_interval
+// display the game no longer asks for interval 2, and the audio follower (peanuts.c pn_as_frame) took 60 while Red Dead Redemption ran at the in-game panel's 30
+__attribute__((weak)) int dm_fpslocker_rate(void) { return 0; }   // hle_fpslock.c; graphics unit tests have no host
+int nvn_game_fps(void) { int c = fps_present_cap(); if (c) return c == 30 && atomic_load(&g_fs_k) == 1 && fstep_on() ? 60 : c; int r = g_display_mode ? dm_fpslocker_rate() : 0; if (r > 0 && r < 60) return r; uint64_t s = atomic_load(&g_itv2_since); return g_hz > 0 && !g_display_mode && s && now_ns() - s >= 1000000000ull ? 30 : 60; }
 static void present_cfg(const win_t *o) {
     if (g_hz >= 0) return;
     // The interval mode comes from the game profile (present_interval, default game): whether frames follow the present interval the game sets depends on whether the game's logic counts frames, which differs per game. Environment variables override it, and can override the fixed 60 Hz.
