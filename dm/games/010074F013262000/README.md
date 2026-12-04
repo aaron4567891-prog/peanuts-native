@@ -27,6 +27,18 @@ test app also gets past the crash and holds 30 fps, about 355 draws a frame
 through the first battle and Everblight Plain at 30.08 fps (p50 33.33 ms, p99
 50.00 ms), with a peak RSS of 3.69 GiB (#1279 review, 2026-12-01). An iOS pack
 still applies the cuts but now reserves the same larger block; that is untested.
+
+The compact layout also loses maps in story play. The Chapter 1 Scars of War
+flashback shows only sky and clouds there, with no ground or Colony and the
+characters standing on clouds. After a long session the field can come back
+only partly loaded, about 540 to 920 draws a frame against 2,100 to 2,500, and
+the party falls through it. Both match the terrain allocation entry below: a map
+whose core buffer cannot be placed in the remaining space has no terrain and no
+collision. On an AYN Odin 2 (Turnip Gen8 V39, one save, the same story path), a
+4 GB region (log `address region 4.00 GB`) drew the flashback as sky only. This
+layout (`address region 60.00 GB`) drew the Colony, then played 11 minutes at
+60 fps on Everblight Plain without a fall (2026-12-04). Event Theater draws the
+scene on both, as no field map is loaded there.
 <!-- PEANUTS end -->
 
 iOS runtime testing, DLC gameplay and later-game allocation peaks remain open.
