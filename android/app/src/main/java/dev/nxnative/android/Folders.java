@@ -142,7 +142,12 @@ final class Folders {
         File app = AppStorage.save(a, g.titleId);
         if (!SaveStore.same(save, app)) return " (default: your save from an earlier version, beside the game. The game's next start copies it into the app's storage, "
                 + app + ", and plays it from there; this folder is never changed)";
+        if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // PEANUTS: Settings › Library › Save folder (DefaultSaves)
+            return " (default: in the save folder set in Settings › Library)";
         String from = Prefs.migratedFrom(a, g.titleId);
+        if (dev.peanuts.PeanutsPrefs.saveDir(a) != null)
+            return " (default: in the app's storage. A save folder is set in Settings › Library, but this game's save stays here until it is copied there: "
+                    + (android.os.Environment.isExternalStorageManager() ? "Settings › Library › Save folder › Pick another, and pick the same folder, copies it." : "allow All files access, then pick the save folder again in Settings › Library.") + ")";
         return " (default: in the app's storage" + (from != null ? "; copied from " + from + ", which is kept as it was" : "")
                 + ")." + (SaveUi.exports(a, g) ? " Back up saves makes a .zip in a place you pick, so it stays when the app is uninstalled."
                 : " Back up saves puts copies in " + SaveUi.backups(g) + ", on shared storage: they stay when the app is uninstalled.");
