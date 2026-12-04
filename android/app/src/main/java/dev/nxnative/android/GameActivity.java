@@ -1366,7 +1366,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 .setPositiveButton("OK", null).show();
     }
 
-    // ---- The save's lock (SaveStore.Lock on <save>.lock): taken before the save is recovered and kept while this process lives, so a backup or restore of this save
+    // ---- The save's lock (SaveStore.Lock on its lock file, .peanuts/locks/<save>.lock beside it): taken before the save is recovered and kept while this process lives, so a backup or restore of this save
     // never runs beside the game (SaveUi asks SaveStore.inUse); the process ending releases it ----
     private static SaveStore.Lock saveLock;
     private static File saveLocked;

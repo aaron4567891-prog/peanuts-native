@@ -188,6 +188,36 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
         }
     }
 
+    // PEANUTS begin: the leftovers beside each game's saves (UserSaveDirs.tidy): the host's working copies (.work) and earlier versions' lock files, so a save folder shows
+    // only the saves. MainActivity.onResume, off the main thread, one sweep at a time; a game that runs (its process holds the lock) is left for a later one
+    private static final java.util.concurrent.atomic.AtomicBoolean TIDYING = new java.util.concurrent.atomic.AtomicBoolean();
+
+    static void tidyAll(Context c) {
+        Context app = c.getApplicationContext();
+        if (!TIDYING.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (Game g : Game.load(app)) {
+                    File base = Folders.save(app, g);
+                    if (base == null || !seen.add(SaveStore.canon(base)) || UserSaveDirs.leftovers(base).isEmpty()) continue;
+                    List<String> moved = java.util.Collections.emptyList();
+                    try (SaveStore.Lock l = SaveStore.tryLock(base)) {
+                        if (l == null) continue;   // the game runs, or a backup or restore of it works
+                        moved = UserSaveDirs.tidy(base);
+                    } catch (IOException | RuntimeException e) {
+                        android.util.Log.w("nxnative", "save tidy " + base + ": " + e.getMessage());
+                    }
+                    UserSaveDirs.emptyTrash(base);
+                    if (!moved.isEmpty()) android.util.Log.i("nxnative", "save tidy " + base.getName() + ": removed " + String.join(", ", moved));
+                }
+            } finally {
+                TIDYING.set(false);
+            }
+        }, "nx-save-tidy").start();
+    }
+    // PEANUTS end
+
     // ---- The tab: whose save, its cards, Copy to another user ----
 
     /** What the shown Saves tab has (one tab at a time): refreshed after each save operation (changed) and when a card is picked */

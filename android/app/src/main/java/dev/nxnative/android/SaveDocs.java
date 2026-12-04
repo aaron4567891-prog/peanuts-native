@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
  * <ul>
  * <li><b>The folders</b>: the game's save (the first user's: Folders.save, so a save folder picked for the game or in Settings › Library is the one shown), its
  *     device save (&lt;save&gt;_device) and the other users' saves (&lt;save&gt;_user_&lt;uid&gt;, UserSaveDirs). Only the folders themselves: what lies beside them
- *     (.lock, .work, .new, .restore, .pend*, …) is never listed, and no id can name it. .lock matters most: a POSIX record lock goes when its process closes ANY
- *     descriptor of the file (SaveStore.Lock).</li>
+ *     (.work, .new, .restore, .pend*, the hidden .peanuts folder with the lock files, an earlier version's .lock) is never listed, and no id can name it. The lock
+ *     files matter most: a POSIX record lock goes when its process closes ANY descriptor of the file (SaveStore.Lock).</li>
  * <li><b>Ids</b> are built from the title ID, never the game's name: &lt;ID&gt;, &lt;ID&gt;_device, &lt;ID&gt;_user_&lt;uid&gt;, then /&lt;path inside&gt;. Other
  *     apps store them, so they outlive a rename and a change of save folder. They come from other apps too, so each one is checked to stay inside its save
  *     folder ({@link #resolve}).</li>

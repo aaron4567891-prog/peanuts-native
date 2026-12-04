@@ -74,5 +74,24 @@ class Sources(unittest.TestCase):
         self.assertIn('ParcelFileDescriptor.open(d.file, ParcelFileDescriptor.MODE_READ_ONLY)', s)
 
 
+class SaveFolderShowsOnlyTheSaves(unittest.TestCase):
+    """the lock files in one hidden folder (.peanuts/locks), and the working copies a game leaves (.work) removed once it no longer runs, so a save folder
+    (Settings › Library) shows only the saves; on the JVM in UserSavesJvmTest (test_user_saves.py)"""
+
+    def test_lock_file_is_hidden(self):
+        s = read(SRC / 'SaveStore.java')
+        self.assertIn('static final String HIDDEN = ".peanuts";', s)
+        self.assertRegex(s, r'static File lockFile\(File save\) \{\s*File a = save.getAbsoluteFile\(\);\s*return new File\(new File\(new File\(a.getParentFile\(\), HIDDEN\), "locks"\)')
+
+    def test_tidy_runs_when_the_launcher_shows(self):
+        self.assertIn('UserSaves.tidyAll(this);', read(SRC / 'MainActivity.java'))
+        u = read(SRC / 'UserSaves.java')
+        tidy = u[u.index('static void tidyAll'):u.index('// ---- The tab')]
+        self.assertIn('SaveStore.tryLock(base)', tidy, 'only a game that does not run')
+        self.assertIn('if (l == null) continue;', tidy)
+        self.assertLess(tidy.index('UserSaveDirs.tidy(base)'), tidy.index('UserSaveDirs.emptyTrash(base)'), 'moved under the lock, deleted after it')
+        self.assertIn('new Thread(', tidy)
+
+
 if __name__ == '__main__':
     unittest.main()
