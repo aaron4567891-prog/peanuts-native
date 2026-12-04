@@ -38,6 +38,8 @@ final class CompanionPage {
     private final String gameName;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView values;
+    private static final long TEXT_AFTER_MS = 6000;   // the development view only once no page has come for this long
+    private long created;
     private View page;            // the page's view: an ImageView, or a PageSurface beside the game
     private ImageView image;      // the ImageView, null beside the game
     private PageSurface surface;  // the PageSurface, null elsewhere
@@ -100,6 +102,11 @@ final class CompanionPage {
         values = text("", 18, Color.LTGRAY, Typeface.MONOSPACE);
         values.setGravity(Gravity.START);
         textRoot.addView(values);
+        // The development view (frames, build, chains, scan) flashed on the second screen at every start, between the loading screen and the
+        // companion's first page (seen with a companion that takes a moment to draw: Sonic Racing CrossWorlds). It stays hidden (the root is
+        // black) until no page has come for TEXT_AFTER_MS: then there is no companion page, and the text is what there is to show
+        textRoot.setVisibility(View.GONE);
+        created = android.os.SystemClock.uptimeMillis();
         root.addView(textRoot, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         return root;
     }
@@ -181,6 +188,7 @@ final class CompanionPage {
             ui.postDelayed(this::poll, POLL_MS);
             return;
         }
+        if (textRoot.getVisibility() != View.VISIBLE && android.os.SystemClock.uptimeMillis() - created >= TEXT_AFTER_MS) textRoot.setVisibility(View.VISIBLE);
         if (++pollTick % (TEXT_POLL_MS / POLL_MS) == 0 || values.length() == 0) {
             Map<String, String> v = Bridge.values();
             StringBuilder sb = new StringBuilder();
