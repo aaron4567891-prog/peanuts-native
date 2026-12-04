@@ -27,8 +27,39 @@ public final class AppStorage {
         return f != null ? f : c.getFilesDir();
     }
 
-    /** A game's save in app storage (the default save folder) */
-    static File save(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
+    /** A game's save in app storage, whatever Settings › Library › Save folder says */
+    static File appSave(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
+
+    /**
+     * A game's default save (no folder picked for it in Folders): {@code <save folder>/<title ID>} when Settings › Library › Save folder is set (PEANUTS,
+     * PeanutsPrefs.saveDir), else the app's saves/&lt;id&gt;. The app's save keeps playing while it holds a save and the save folder's does not (DefaultSaves.pick):
+     * setting the folder never hides a save, and DefaultSaves copies the saves across when it is set. Without All files access the folder cannot be written, so
+     * the app's save plays until the access is given
+     */
+    static File save(Context c, String titleId) {
+        File app = appSave(c, titleId), def = defaultSaveDir(c, titleId);
+        if (def == null) return app;
+        if (!android.os.Environment.isExternalStorageManager() && !SaveStore.inside(def, root(c))) return app;
+        return DefaultSaves.pick(app, def);
+    }
+
+    /**
+     * A game's folder in Settings › Library › Save folder (PEANUTS), null when none is set: the folder there already that ends in "[&lt;TITLE ID&gt;]" (or is named
+     * the title ID alone), so renaming the name part changes nothing; else a new "&lt;game name&gt; [&lt;TITLE ID&gt;]" (DefaultSaves.folderIn), the name from the
+     * game list, else the game's profile, else the title ID alone
+     */
+    static File defaultSaveDir(Context c, String titleId) {
+        String root = dev.peanuts.PeanutsPrefs.saveDir(c);
+        if (root == null || root.isEmpty() || !dev.peanuts.PeanutsPrefs.validTitleId(titleId)) return null;
+        String id = titleId.toUpperCase(java.util.Locale.ROOT);
+        return DefaultSaves.folderIn(new File(root), id, nameOf(c, id));
+    }
+
+    private static String nameOf(Context c, String id) {
+        for (Game g : Game.load(c)) if (g.titleId.equalsIgnoreCase(id) && g.name != null && !g.name.isEmpty()) return g.name;
+        for (Profile p : Profile.all()) if (p.titleId.equalsIgnoreCase(id) && p.name != null && !p.name.isEmpty()) return p.name;
+        return null;
+    }
 
     /** The folder that holds the packs (packs/&lt;title ID&gt;) */
     static File packs(Context c) { return new File(root(c), "packs"); }
