@@ -73,6 +73,51 @@ static int dec_obj(void *ctx, int kind, uint64_t *field, uint8_t *payload, uint3
     *field = (uint64_t)(uintptr_t)p; return 1;
 }
 
+// PEANUTS: the worker can read handles after mtl_sub_commit returns. Decode each submission once, in its own capture bytes;
+// its segments, their nested CALL/JUMP targets and the inherited-state prologue then live through all warm replays.
+typedef struct { uint64_t queue; uint64_t *handles; cap_patch_list begin; int n; } rp_submit;
+static void read_submit(uint32_t s, int expect_patch, rp_submit *sub) {
+    const uint32_t *top = NULL; uint32_t nh = 0; cap_submit_patch patch = {0};
+    rp_nseg = 0;
+    for (size_t i = 0; i < rp_nch; i++) {
+        const chunk *ch = &rp_ch[i]; if (ch->c.submit != s) continue;
+        if (ch->c.tag == CAP_SEGM) rp_nseg++;
+        if (ch->c.tag == CAP_SUBM) {
+            if (top || !cap_read_submit(ch->d, ch->c.raw, &nh, &patch)) RFAIL("submit %u: malformed or duplicate handle list or patch snapshot", s);
+            top = (const uint32_t *)(ch->d + 4);
+        }
+    }
+    if (!top || (expect_patch && !patch.tag) || (patch.tag && nh == INT32_MAX)) RFAIL("submit %u: missing or invalid submission state", s);
+    rp_seg = calloc(rp_nseg, sizeof *rp_seg);
+    for (size_t i = 0; i < rp_nch; i++) {
+        chunk *ch = &rp_ch[i]; if (ch->c.tag != CAP_SEGM || ch->c.submit != s) continue;
+        uint32_t idx, len;
+        if (ch->c.raw < 8) RFAIL("submit %u: short segment", s);
+        memcpy(&idx, ch->d, 4); memcpy(&len, ch->d + 4, 4);
+        if (idx >= rp_nseg || rp_seg[idx] || len != ch->c.raw - 8 || len < 8 || (len & 7)) RFAIL("submit %u: invalid segment %u", s, idx);
+        rp_seg[idx] = ch->d + 8;
+    }
+    for (uint32_t i = 0; i < rp_nseg; i++) {
+        uint8_t *p = rp_seg[i]; uint32_t len; memcpy(&len, p - 4, 4);
+        for (uint32_t o = 0; o < len;) {
+            op_hdr h; memcpy(&h, p + o, sizeof h);
+            if (h.size < 8 || (h.size & 7) || h.size > len - o || ((h.op == OP_END || h.op == OP_JUMP) != (h.size == len - o)))
+                RFAIL("submit %u segment %u: corrupt record at %u", s, i, o);
+            if (!cap_rec_fields(h.op, p + o + 8, h.size, &rp_dec, NULL) || rp_bad) RFAIL("submit %u segment %u: op %u at %u does not decode", s, i, h.op, o);
+            o += h.size;
+        }
+    }
+    sub->queue = patch.queue;
+    sub->n = (int)nh + !!patch.tag;
+    sub->handles = malloc((size_t)sub->n * sizeof *sub->handles);
+    if (patch.tag) { sub->begin = cap_patch_begin(patch.points); sub->handles[0] = (uint64_t)(uintptr_t)&sub->begin; }
+    for (uint32_t i = 0; i < nh; i++) {
+        if (top[i] >= rp_nseg) RFAIL("submit %u: handle %u names no segment", s, i);
+        sub->handles[i + !!patch.tag] = (uint64_t)(uintptr_t)rp_seg[top[i]];
+    }
+    free(rp_seg); rp_seg = NULL; rp_nseg = 0;
+}
+
 static const char *head_get(const char *head, size_t n, const char *key, char *out, size_t on) {
     size_t kl = strlen(key);
     for (size_t i = 0; i < n;) {
@@ -260,7 +305,9 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         if (c.stored > fn - pos) RFAIL("%s: corrupt chunk at byte %zu", path, pos);
         if (c.codec != CAP_RAW || c.stored != c.raw) RFAIL("%s: a compressed chunk (a Mac capture?): this replayer reads Android captures", path);
         uint8_t *d = fm + pos;
-        if (c.raw <= (16u << 20)) { uint8_t *k = malloc(c.raw ? (size_t)c.raw : 1); memcpy(k, d, (size_t)c.raw); d = k; }
+        if (c.raw <= (16u << 20) || ((c.tag == CAP_SEGM || c.tag == CAP_SUBM) && ((uintptr_t)d & 7))) {   // PEANUTS: the decoded commands must be aligned
+            uint8_t *k = malloc(c.raw ? (size_t)c.raw : 1); memcpy(k, d, (size_t)c.raw); d = k;
+        }
         rp_ch = realloc(rp_ch, (rp_nch + 1) * sizeof *rp_ch); rp_ch[rp_nch++] = (chunk){c, d};
         pos += c.stored;
     }
@@ -275,6 +322,8 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     if (strcmp(title, DM_GAME_ID)) RFAIL("the capture is of %s, this replayer is built for %s", title, DM_GAME_ID);
     if (ln != strlen(cap_layout()) || memcmp(lay, cap_layout(), ln)) RFAIL("the capture's record layout differs from this build's (nvn_obj.h changed since the capture): capture again");
     if (!head_get(head, hn, "iface", v, sizeof v) || atoi(v) != VCAP_IFACE) RFAIL("the capture's shader interface hashes are of another kind: capture again");
+    int expect_patch = head_get(head, hn, "submit_patch", v, sizeof v) != NULL;   // PEANUTS
+    if (expect_patch && strcmp(v, "1")) RFAIL("unsupported submission patch snapshot version: %s", v);
     printf("capture %s: %s frame %s, build %s, host %s, chain %s (this build: chain %s)\n", path, title, frame, build, commit, chain, DMSH_CHAIN);
     apply_env(head, hn);
     setenv("DM_VK_STATS", "0", 0);   // frame numbers jump between replays: no every-300-frames lines
@@ -303,7 +352,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     for (size_t i = 0; i < rp_nch; i++) {
         cap_chunk *c = &rp_ch[i].c; const uint8_t *d = rp_ch[i].d; uint32_t idx;
         if (c->tag == CAP_REGN) { cap_regn h; if (c->raw < sizeof h) RFAIL("short region chunk"); memcpy(&h, d, sizeof h); if (h.size != c->raw - sizeof h) RFAIL("region %u: size mismatch", h.index); map_region(h.index, &h, d + sizeof h); }
-        if (c->tag == CAP_SUBM) nsub = MAX(nsub, c->submit);
+        if (c->tag == CAP_SUBM && c->submit != ++nsub) RFAIL("missing or out-of-order submission %u", nsub);   // PEANUTS: exactly one snapshot per submission
         if (c->tag == CAP_PRES && c->raw == sizeof *pres) pres = (const cap_pres *)d;
         if (c->tag == CAP_POBJ) for (size_t o = 0; o + sizeof(cap_pobj) <= c->raw; o += sizeof(cap_pobj)) { memcpy(&idx, d + o, 4); GROW(rp_npo, idx); }
         if (c->tag == CAP_TOBJ) for (size_t o = 0; o + 8 + sizeof(tex_t) <= c->raw; o += 8 + sizeof(tex_t)) { memcpy(&idx, d + o, 4); GROW(rp_nto, idx); }
@@ -313,6 +362,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     }
 #undef GROW
     if (!pres) RFAIL("%s: no present (the capture did not finish)", path);
+    if (!nsub) RFAIL("%s: no submissions", path);   // PEANUTS
     rp_po = calloc(rp_npo + 1, sizeof *rp_po); rp_to = calloc(rp_nto + 1, sizeof *rp_to); rp_pr = calloc(rp_npr + 1, sizeof *rp_pr); rp_prc = calloc(rp_npr + 1, sizeof *rp_prc);
     rp_dp = calloc(rp_ndp + 1, sizeof *rp_dp); rp_sy = calloc(rp_nsy + 1, sizeof *rp_sy);
     for (size_t i = 0; i < rp_nch; i++) {
@@ -357,6 +407,8 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     // what each submit takes before it: if nothing, the replay need not wait for the GPU in between
     uint8_t *has_state = calloc(nsub + 2, 1);
     for (size_t i = 0; i < rp_nch; i++) { uint32_t t = rp_ch[i].c.tag; if (t == CAP_PADD || t == CAP_PDIF || t == CAP_TREG || t == CAP_SREG || t == CAP_TPIX) has_state[MIN(rp_ch[i].c.submit, nsub + 1)] = 1; }
+    rp_submit *sub = calloc((size_t)nsub + 1, sizeof *sub);   // PEANUTS: read before replay, retained until the process exits
+    for (uint32_t s = 1; s <= nsub; s++) read_submit(s, expect_patch, &sub[s]);
     const uint8_t *lpix = NULL; uint64_t lpixn = 0;
     for (size_t i = 0; i < rp_nch; i++) if (rp_ch[i].c.tag == CAP_LPIX) { lpix = rp_ch[i].d; lpixn = rp_ch[i].c.raw; }
     char live[65]; for (int i = 0; i < 32; i++) snprintf(live + 2 * i, 3, "%02x", pres->sha256[i]);
@@ -384,16 +436,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
                 else if (c->tag == CAP_SREG) for (size_t o = 0; o + sizeof(cap_sreg) <= c->raw; o += sizeof(cap_sreg)) { cap_sreg e; memcpy(&e, d + o, sizeof e); mtl_reg_samp(e.sid, &e.p); }
                 else if (c->tag == CAP_TPIX) fill_tex(d, c->raw);
             }
-            uint32_t nh = 0; const uint32_t *top = NULL; rp_nseg = 0;
-            for (size_t i = 0; i < rp_nch; i++) { cap_chunk *c = &rp_ch[i].c; if (c->submit != s) continue;
-                if (c->tag == CAP_SEGM) { uint32_t idx, len; memcpy(&idx, rp_ch[i].d, 4); memcpy(&len, rp_ch[i].d + 4, 4); if (idx >= rp_nseg) { rp_seg = realloc(rp_seg, (idx + 1) * sizeof *rp_seg); memset(rp_seg + rp_nseg, 0, (idx + 1 - rp_nseg) * sizeof *rp_seg); rp_nseg = idx + 1; }
-                    rp_seg[idx] = malloc(len + 8); memcpy(rp_seg[idx], rp_ch[i].d + 8, len); memset(rp_seg[idx] + len, 0, 8); }
-                if (c->tag == CAP_SUBM) { memcpy(&nh, rp_ch[i].d, 4); top = (const uint32_t *)(rp_ch[i].d + 4); } }
-            for (size_t i = 0; i < rp_nch; i++) { cap_chunk *c = &rp_ch[i].c; if (c->submit != s || c->tag != CAP_SEGM) continue;
-                uint32_t idx, len; memcpy(&idx, rp_ch[i].d, 4); memcpy(&len, rp_ch[i].d + 4, 4);
-                for (uint32_t o = 0; o < len;) { op_hdr h; memcpy(&h, rp_seg[idx] + o, 8); if (h.size < 8 || o + h.size > len) RFAIL("submit %u segment %u: corrupt record at %u", s, idx, o);
-                    if (!cap_rec_fields(h.op, rp_seg[idx] + o + 8, h.size, &rp_dec, NULL) || rp_bad) RFAIL("submit %u segment %u: op %u at %u does not decode", s, idx, h.op, o); o += h.size; } }
-            uint64_t *hs = malloc((size_t)MAX(nh, 1) * 8); for (uint32_t i = 0; i < nh; i++) { if (top[i] >= rp_nseg || !rp_seg[top[i]]) RFAIL("submit %u: handle %u names no segment", s, i); hs[i] = (uint64_t)(uintptr_t)rp_seg[top[i]]; }
+            int nh = sub[s].n; const uint64_t *hs = sub[s].handles;   // PEANUTS: first handle restores this submission's inherited patch size
             setup_ns += mono() - t0;
             if (s == 1) {   // untimed: what the captured state makes the replay do before it records (images of the registered textures made and uploaded, descriptors written)
                 uint64_t tp = mono();
@@ -402,13 +445,13 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
                 vka_draw_stats(&d0, &s0, &p0, &n0); tw0 = mono();
             }
             uint64_t t1 = mono();
+            mtl_queue_activate(sub[s].queue);   // PEANUTS: the queue's inherited state, including on a warm replay
             mtl_set_frame(fno); mtl_set_queue_origin_lower_left(qll);
             mtl_sub_begin(); nvn_ft_poll(); mtl_sub_index(hs, (int)nh);
-            for (uint32_t i = 0; i < nh; i++) { mtl_exec_rest(hs + i + 1, (int)(nh - i - 1)); mtl_exec((const uint8_t *)(uintptr_t)hs[i]); }
+            for (int i = 0; i < nh; i++) { mtl_exec_rest(hs + i + 1, nh - i - 1); mtl_exec((const uint8_t *)(uintptr_t)hs[i]); }
             mtl_exec_rest(NULL, 0); mtl_sub_commit();
             exec_ns += mono() - t1;
             if (sync || s == nsub || has_state[s + 1]) mtl_finish();   // the capture read the next submit's inputs after the GPU finished this one
-            free(hs); for (uint32_t i = 0; i < rp_nseg; i++) { free(rp_seg[i]); rp_seg[i] = NULL; }
         }
         double wall = (mono() - tw0) / 1e6;
         uint64_t d1, s1, p1, n1; vka_draw_stats(&d1, &s1, &p1, &n1); dd = d1 - d0; ds = s1 - s0;

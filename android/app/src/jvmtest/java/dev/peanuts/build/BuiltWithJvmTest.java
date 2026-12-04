@@ -32,6 +32,9 @@ public final class BuiltWithJvmTest {
         check(!BuiltWith.upgradable(V18, DM18, CUR, DM18), "the hops stop at 0.1.8: none to a later version");
         check(!BuiltWith.upgradable("c679ddfbc5db", DM18, "68162be2976c" + "x", DM18), "a target the hops never reach is none");
         check(!BuiltWith.upgradable("c679ddfbc5db", null, V18, DM18), "no DMSH_CHAIN: no upgrade");
+        // PEANUTS: what an embedded Prepare keeps (EmbeddedGame.keptLibrary): this version's, or one the upgrade takes to it
+        check(BuiltWith.upgrades(CUR, CUR, DM) && BuiltWith.upgrades("c679ddfbc5db", V18, DM18), "kept: current and upgradable");
+        for (String c : new String[] {"e084efc69b46", "327c6383b614", "6874df3070a8", "0826c32ac311", "", null}) check(!BuiltWith.upgrades(c, CUR, DM), c + ": made again, not kept");
 
         // the words
         check("Built with 0.1.3".equals(BuiltWith.label(BuiltWith.of("4d3a924dcd04", CUR, DM))), "old label");

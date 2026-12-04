@@ -12,6 +12,7 @@
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
+#include "vka_tess.h"   // PEANUTS: per-TES guest domain agreement with this library's translator.
 #include "plat/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -336,6 +337,24 @@ static void sh_put(uint64_t key, const vka_shlib *L, vka_shader *s) {
     g_sh[j] = (shent){key, s, L}; g_shn++;
 }
 
+// PEANUTS: load only for a real TES (also on prewarm, so serialize that first load). Non-tessellated games do no I/O.
+static uint64_t g_tess_keys[32];
+static size_t g_ntess;
+static pthread_once_t g_tess_once = PTHREAD_ONCE_INIT;
+static void tess_profile(void) {
+    char path[sizeof g_lib_path + 16], chain[17]; const char *dir = dm_module_dir();
+    vka_shlib_str(g_lib.h->vk_chain, chain);
+    if (dir && *dir) {
+        if (snprintf(path, sizeof path, "%s/game.tsv", dir) >= (int)sizeof path) return;
+    } else {   // nxreplay loads no executable modules; its library is the captured pack's shaders/v-<chain>/dmsh_vk.lib.
+        char suffix[80]; int n = snprintf(suffix, sizeof suffix, "/shaders/" DMSH_VK_DIR_PREFIX "%s/" DMSH_VK_LIB_FILE, chain);
+        size_t len = strlen(g_lib_path);
+        if (n <= 0 || (size_t)n >= sizeof suffix || len < (size_t)n || strcmp(g_lib_path + len - (size_t)n, suffix)) return;
+        snprintf(path, sizeof path, "%.*s/game.tsv", (int)(len - (size_t)n), g_lib_path);
+    }
+    FILE *f = fopen(path, "r");
+    if (f) { g_ntess = vka_tess_keys(f, chain, g_tess_keys, sizeof g_tess_keys / sizeof *g_tess_keys); fclose(f); }
+}
 static const char *stage_name(int s) { static const char *n[] = {"vertex", "tess control", "tess evaluation", "geometry", "fragment", "compute", "task", "mesh"}; return s >= 0 && s < 8 ? n[s] : "?"; }
 // What the replay cannot run yet, decided once per shader: refused shaders keep their entry, so the draws that use them are skipped and counted
 static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
@@ -343,6 +362,16 @@ static const char *refusal(const vka_shlib *L, const dmsh_vk_entry *e) {
     if (e->flags & DMSH_VK_F_INTERLOCK) return "fragment shader interlock";
     if (e->stage == DMSH_VK_STAGE_GS && !V.geom) return "a geometry shader on a device without geometryShader";
     if ((e->stage == DMSH_VK_STAGE_TCS || e->stage == DMSH_VK_STAGE_TES) && !V.tess) return "a tessellation shader on a device without tessellationShader";
+    if (e->stage == DMSH_VK_STAGE_TES) {   // PEANUTS: never draw an unknown domain as triangles just because the translated SPIR-V validates.
+        if (L == &g_lib) {
+            // PEANUTS: a library of this tree's chain carries the guest's own modes (vk_android_build.py tess_modes_set, lower-left origin in vka_pso.c); an older
+            // chain's library (played while its update runs) still needs a verified row
+            char chain[17]; vka_shlib_str(g_lib.h->vk_chain, chain);
+            pthread_once(&g_tess_once, tess_profile);
+            size_t i = 0; while (i < g_ntess && g_tess_keys[i] != e->key) i++;
+            if (i == g_ntess && strcmp(chain, DMSH_VK_CHAIN)) return "guest domain/spacing/winding not verified for this TES and Vulkan library chain";
+        } else return "no guest domain proof for this tessellation evaluation shader library";
+    }
     // NVN2 task and mesh programs, and the pixel shaders that read their per-primitive outputs (valid only in a mesh pipeline): only with VK_EXT_mesh_shader (vka_dev.c)
     if ((e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS || (e->flags & DMSH_VK_F_MESH_PRIM)) && !V.mesh && !V.memu) return "a task / mesh shader (or a pixel shader of their per-primitive outputs) on a device without VK_EXT_mesh_shader (or DM_VK_MESH=0)";
     if (e->stage == DMSH_VK_STAGE_TS && !V.task && !V.memu) return "a task shader on a device with mesh shaders but without taskShader";
@@ -419,6 +448,17 @@ static void gs_fill(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VLOG("geometry shader %016llx: emits a degenerate primitive where it would emit none (DM_VK_GS_FILL)", (unsigned long long)key);
     free(*w); *w = o; *nb = on * 4;
 }
+// PEANUTS: half conversions kept exact for fp16 subnormals on a device that flushes them (vka_spv_fp16_exact: Maxwell keeps them; Fire Emblem Engage's engage attacks divide by one).
+// Logged for the first few shaders; a module that cannot be rewritten is used as built, with a red line
+static void fp16_exact(uint64_t key, uint32_t **w, size_t *nb) {
+    if (!V.fp16_exact) return;
+    size_t on = 0; int sites = 0; char e[160] = ""; uint32_t *o = vka_spv_fp16_exact(*w, *nb / 4, &on, &sites, e, sizeof e);
+    if (!o) { if (e[0]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: half conversions not made exact for fp16 subnormals: %s", (unsigned long long)key, e); } return; }
+    static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("shader %016llx: %d half conversions made exact for fp16 subnormals (DM_VK_FP16_EXACT)", (unsigned long long)key, sites);
+    free(*w); *w = o; *nb = on * 4;
+}
+// The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), a geometry shader's empty runs filled (gs_fill),
+// half conversions exact for fp16 subnormals (fp16_exact; PEANUTS)
 // PEANUTS begin: a pixel shader's warp shuffles inside a quad as quad operations (vka_spv_quad_shfl has the why: Luigi's Mansion 3's flashlight drew coloured lines along
 // triangle edges on Turnip, #283). DM_VK_QUAD_SHFL (restart): 1 on VK_DRIVER_ID_MESA_TURNIP, 0 on other drivers (Qualcomm's untested); 0 / 1 to choose. Only where the
 // fragment stage runs the library's subgroup operations (not one lane) and the device has quad operations. Logged once per shader for the first few
@@ -441,6 +481,7 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
     if (e->flags & DMSH_VK_F_SUBGROUP) quad_shfl(key, e->stage, w, nb);   // PEANUTS: quad shuffles keep their helper lanes
     gs_fill(key, e->stage, w, nb);
+    fp16_exact(key, w, nb);   // PEANUTS
     vka_tf_prep(key, w, nb);   // PEANUTS: a transform feedback capture variant's words get their capture (vka_tf.c; a key of no variant, every library key among them: untouched)
 }
 // PEANUTS begin: tables of texture handles read through the texture pool (vka_spv_table_pool has the why: the translator's 32-element arrays over Hogwarts Legacy's
@@ -513,6 +554,32 @@ static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dms
     const tp_ent *tp = w ? tabpool_of(L, e) : NULL;   // PEANUTS: its arrays over tables of handles read through the pool (above)
     if (tp) { size_t on = 0; int s = 0; char e2[200]; uint32_t *o = vka_spv_table_pool(w, *nb / 4, tp->t, tp->nt, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, vka_bindless_tex_slots() - 1, &on, &s, e2, sizeof e2);
               if (o) { free(w); w = o; *nb = on * 4; } }
+    // Bypass bogus non-c0 UBO size checks in multi-target global-memory helpers so they reach their GMEM_MAP fallback (vka_spv_gmem_bypass)
+    if (w && e && VKA_ENV("DM_VK_GMEM_BYPASS", 1)) {
+        const dmsh_vk_bind *b = vka_shlib_binds(L, e);
+        uint32_t base = e->stage == DMSH_VK_STAGE_CS ? 0 : (uint32_t)e->stage * DMSH_VK_STAGE_BINDINGS, gmem_b = ~0u;
+        uint64_t cm = 0, sm = 0;
+        for (unsigned i = 0; i < e->bind_count; i++) if (b[i].set == DMSH_VK_SET_DRAW) {
+            if (b[i].kind == DMSH_VK_KIND_GMEM_MAP) gmem_b = b[i].binding;
+            else if (b[i].binding >= base && b[i].binding - base < 64) {
+                uint64_t bit = 1ull << (b[i].binding - base);
+                if (b[i].kind == DMSH_VK_KIND_CBUF) cm |= bit;
+                else if (b[i].kind == DMSH_VK_KIND_SBUF_UBO) sm |= bit;
+            }
+        }
+        if (gmem_b != ~0u && cm && sm) {
+            size_t on = 0; int sites = 0; char e2[200] = "";
+            uint32_t *o = vka_spv_gmem_bypass(w, *nb / 4, base, cm, sm, gmem_b, &on, &sites, e2, sizeof e2);
+            if (o) {
+                free(w); w = o; *nb = on * 4;
+                static _Atomic int nlog;
+                if (atomic_fetch_add(&nlog, 1) < 16) VLOG("shader %016llx: bypassed %d non-c0 UBO bounds check%s in GMEM_MAP multi-target helper%s (DM_VK_GMEM_BYPASS=0 off)", (unsigned long long)e->key, sites, sites == 1 ? "" : "s", sites == 1 ? "" : "s");
+            } else if (e2[0]) {
+                static _Atomic int nerr;
+                if (atomic_fetch_add(&nerr, 1) < 8) VRED("shader %016llx: gmem_bypass failed: %s", (unsigned long long)e->key, e2);
+            }
+        }
+    }
     if (w && V.memu && e && e->stage == DMSH_VK_STAGE_FS && (e->flags & DMSH_VK_F_MESH_PRIM)) {
         size_t on = 0; char e2[160]; uint32_t *o = vka_memu_fs_flat(w, *nb / 4, &on, e2, sizeof e2);
         if (o) { free(w); w = o; *nb = on * 4; }
@@ -586,13 +653,21 @@ done:
     if (n) { static _Atomic int told; if (atomic_fetch_add(&told, 1) < 4) VLOG("8-bit UNORM halfway constants: %d of a pixel shader's output constants rounded down to even, as the Switch writes them (DM_VK_UNORM_TIE=0: as they are)", n); }
     return n;
 }
-static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, int variant) {
+static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, uint16_t *cbuf_ext, int variant) {
     size_t nb = 0; uint32_t *w = lib_words(L, e, m, &nb, err, errn);
     if (!w) { *why = err; return VK_NULL_HANDLE; }
     if (variant == VKA_MOD_TERRAIN_NORMAL && !terrain_normal_centroid(&w, &nb)) { // PEANUTS (PR #164)
         free(w); *why = "terrain normal centroid variant could not be made"; return VK_NULL_HANDLE;
     }
     if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
+    if (cbuf_ext && e) {
+        const dmsh_vk_bind *b = vka_shlib_binds(L, e);
+        uint32_t base = e->stage == DMSH_VK_STAGE_CS ? 0 : (uint32_t)e->stage * DMSH_VK_STAGE_BINDINGS;
+        uint64_t cm = 0;
+        for (unsigned i = 0; i < e->bind_count; i++)
+            if (b[i].set == DMSH_VK_SET_DRAW && b[i].kind == DMSH_VK_KIND_CBUF && b[i].binding >= base && b[i].binding - base < 64) cm |= 1ull << (b[i].binding - base);
+        if (cm) vka_spv_cbuf_extents(w, nb / 4, base, cm, cbuf_ext);
+    }
     prep_words(e, key, &w, &nb);
     unorm_tie_rtne(w, nb / 4);   // PEANUTS: halfway constants of 8-bit UNORM outputs rounded as the Switch does (above)
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
@@ -655,7 +730,7 @@ VkShaderModule vka_shader_module(vka_shader *s, int variant) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, variant == VKA_MOD_TERRAIN_NORMAL ? DMSH_VK_MOD_UINT_MIXED : variant); // PEANUTS (PR #164)
     if (!m) return VK_NULL_HANDLE;
     const char *why = NULL; char err[256];
-    VkShaderModule mod = spv_module(s->lib, s->e, m, s->key, &why, err, sizeof err, NULL, variant); // PEANUTS (PR #164)
+    VkShaderModule mod = spv_module(s->lib, s->e, m, s->key, &why, err, sizeof err, NULL, NULL, variant); // PEANUTS (PR #164)
     if (!mod) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx variant %d: %s", (unsigned long long)s->key, variant, why); return VK_NULL_HANDLE; }
     pthread_mutex_lock(&g_mu);
     if (s->mods[variant]) { pthread_mutex_unlock(&g_mu); vk.vkDestroyShaderModule(V.dev, mod, NULL); return s->mods[variant]; }
@@ -927,7 +1002,7 @@ vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
         if (!why && !m) why = "no base module";
         memset(s->fcomp, 0xf, sizeof s->fcomp);
         if (m && V.memu && (e->stage == DMSH_VK_STAGE_TS || e->stage == DMSH_VK_STAGE_MS)) {}   // drawn through compute: its converted modules are made at its first draw (vka_memu.c)
-        else if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, DMSH_VK_MOD_BASE); // PEANUTS (PR #164)
+        else if (m) s->mods[DMSH_VK_MOD_BASE] = spv_module(L, e, m, key, &why, err, sizeof err, e->stage == DMSH_VK_STAGE_FS && VKA_ENV("DM_VK_FOUT_COMPS", 1) ? s->fcomp : NULL, s->cbuf_ext, DMSH_VK_MOD_BASE); // PEANUTS (PR #164)
         if (m && !why && vka_rs_on() && s->mods[DMSH_VK_MOD_BASE]) rs_scan(s, L, e, m);   // PEANUTS: DM_RES_SCALE: its use of the translator's scale code (above)
         // PEANUTS: the formats its shader images declare (vka_imgdecl.h), when it has any. Not on Qualcomm's driver (512.676, Adreno 740): an R32_UINT / R32G32_UINT view
         // puts that format in the image's format list, the driver then makes the image without UBWC, and Kirby Star Allies' G-buffer, drawn uncompressed, came out in five
@@ -1063,13 +1138,10 @@ void mtl_prog_release(prog_t *p) {
 // PEANUTS begin: the program's shader parts are made in the background from now (vka_pso.c pf_main), not at its first draw. On the game's thread only the stage keys
 // are copied (made at nvnProgramSetShaders, prog_key); the shaders are resolved on the prefetch thread (vka_shaders_by_keys)
 void mtl_prog_prefetch(const prog_t *p) {
-    if (!p || !p->serial || !p->nstage) return;
-    // Only a program whose stage keys were all made at nvnProgramSetShaders: prog_key would hash a missing one from the stage's code here, before the game has
-    // placed or written it (and keep that key for the program's draws). Such a program is learned from its first draw's miss instead
-    for (unsigned i = 0; i < p->nstage && i < 6; i++) if (!prog_key_ready(p, i)) return;
-    uint8_t md[6][8]; memset(md, 0, sizeof md); unsigned n = 0;
-    for (unsigned i = 0; i < p->nstage && i < 6; i++) if (prog_key(p, i, md[n])) n++;
-    vka_pso_prefetch(md, n);
+    if (!p || !p->serial) return;
+    uint8_t md[6][8] = {0};
+    unsigned n = prog_cached_keys(p, md);
+    if (n) vka_pso_prefetch(md, n);
 }
 // The shaders of stage keys, each at its NVN stage; 0 = no library, a key the library lacks or a refused shader (nothing logged: the program's first draw says it)
 int vka_shaders_by_keys(const uint8_t md[6][8], unsigned n, vka_shader *sh[VKA_NSTAGE]) {

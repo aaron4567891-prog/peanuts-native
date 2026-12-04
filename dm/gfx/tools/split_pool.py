@@ -10,7 +10,36 @@ Each worker imports the calling tool as __mp_main__ (and __main__, as multiproce
 the tool does not import) raises at construction, with the worker's own words in the caller's log: its stdout and stderr are the caller's."""
 import collections, concurrent.futures as cf, os, pickle, subprocess, sys, threading
 
-BOOT = r'''
+# Runs before imports/native work in every compiler entry script. An old staged
+# nxpack_worker must not silently ignore the required native lifetime protocol.
+LIFETIME_CHECK = r'''
+import os
+if os.environ.get('NXPACK_LIFETIME_REQUIRED') == '1':
+    if not os.environ.get('NXPACK_LIFETIME') or os.environ.get('NXPACK_LIFETIME_ARMED') != str(os.getpid()):
+        raise RuntimeError('required native compiler lifetime was not armed; rebuild the packer stage')
+'''
+
+
+def lifetime_fds(command):
+    """Only the read end and inherited OFD lease cross exec; never the owner's writer."""
+    value = os.environ.get('NXPACK_LIFETIME', '')
+    if os.environ.get('NXPACK_LIFETIME_REQUIRED') == '1':
+        executable = command[1] if command and os.path.basename(command[0]) == 'linker64' and len(command) > 1 else command[0] if command else ''
+        if os.path.basename(executable) != 'nxpack_worker':
+            raise RuntimeError('owned preparation requires the native lifetime-aware compiler worker')
+    if not value:
+        if os.environ.get('NXPACK_LIFETIME_REQUIRED') == '1':
+            raise RuntimeError('required preparation lifetime descriptors are missing')
+        return ()
+    try:
+        fds = tuple(map(int, value.split(':')))
+        if len(fds) != 2 or min(fds) < 0 or fds[0] == fds[1]: raise ValueError()
+        for fd in fds: os.fstat(fd)
+        return fds
+    except (ValueError, OSError):
+        raise RuntimeError('preparation lifetime descriptors are unavailable') from None
+
+BOOT = LIFETIME_CHECK + r'''
 import os, pickle, runpy, sys, traceback, types
 if os.name == 'nt':   # PEANUTS(upstream-candidate): Windows passes the pipes as inherited handles (PipePool), not descriptors
     import msvcrt
@@ -69,17 +98,20 @@ class PipePool:
         self.workers, self.threads, self.live = [], [], 0
         out, err = _fileno(sys.stdout), _fileno(sys.stderr)
         try:
+            inherited = lifetime_fds(command)
             for _ in range(J):
                 cr, pw = os.pipe()   # jobs: this process writes pw, the worker reads cr
                 pr, cw = os.pipe()   # answers: the worker writes cw, this process reads pr
-                try: p = _start(list(command) + ['-c', BOOT], cr, cw, pass_fds, out, err)
+                try: p = _start(list(command) + ['-c', BOOT], cr, cw, (*pass_fds, *inherited), out, err)   # PEANUTS: the lifetime lease too (lifetime_fds)
                 finally: os.close(cr); os.close(cw)
                 self.workers.append((p, os.fdopen(pw, 'wb'), os.fdopen(pr, 'rb')))
             for p, w, r in self.workers:   # the tool and the initializer to each, once every worker is started: they import the tool at the same time
                 w.write(pickle.dumps((sys.path, tool) if argv is None else (sys.path, tool, list(argv), dict(init_globals or {})))); w.write(pickle.dumps((initializer, initargs))); w.flush()
             for p, w, r in self.workers: self._answer(p, r)   # ready, or why not
-        except BaseException:
+        except BaseException as e:
             self.shutdown(cancel=True)
+            if os.environ.get('NXPACK_LIFETIME_REQUIRED') == '1' and isinstance(e, Exception):
+                raise SystemExit(f'[RED] required compiler worker lifetime could not start: {e}') from e
             raise
         self.live = len(self.workers)
         for i, wk in enumerate(self.workers):

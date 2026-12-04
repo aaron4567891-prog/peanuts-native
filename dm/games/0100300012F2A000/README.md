@@ -4,6 +4,8 @@ Base game 1.0.0 (v0), the only version, SDK 10.4.1 (The Great Ace Attorney Chron
 
 On the Mac: the boot, the Bink opening movie, the title, Nell's introduction, a new casual campaign and the first training battle (Field Training, Troop Orders); sound, about 2.5 GB resident and 1.6–1.9 GB of Metal allocations, level over 15 minutes with no red line.
 
+On AYN Thor, a fresh 1.0.0 run reached **Field Training: Troop Orders**. Both infantry units could be selected. After firing on the Blue Moon infantry, the player’s unit had 8 HP and the enemy had 5 HP. No battle frame rate was measured.
+
 ## What it needs
 
 | Setting | Where | Why |

@@ -83,6 +83,7 @@ void dm_guest_write_prepare(void *addr, size_t size) {
 }
 
 static int fail_protect, fail_mmap;
+static uintptr_t rw_lo; static size_t rw_n;   // PEANUTS(upstream-candidate): memory_mprotect's last read-write range
 static uint64_t *failure_regs, failure_input[3];
 static int64_t failure_mapped;
 static size_t failure_heap;
@@ -92,6 +93,7 @@ static int memory_mprotect(void *addr, size_t size, int prot) {
     size_t pg = memory_getpagesize();
     assert(!((uintptr_t)addr & (pg - 1)) && !(size & (pg - 1)) && size);
     atomic_fetch_add(&protects, 1);
+    if (prot == (PROT_READ | PROT_WRITE)) { rw_lo = (uintptr_t)addr; rw_n = size; }   // PEANUTS(upstream-candidate): the last range made accessible (map_windows)
     if (fail_protect) { errno = EACCES; return -1; }
     return mprotect(addr, size, prot);
 }
@@ -364,6 +366,31 @@ static void fragmented_queries(void) {
     }
     assert(!pages(0, alias, N * P));
 }
+// PEANUTS(upstream-candidate) begin: MapPhysicalMemory opens whole windows of the alias region (hle_svc.c alias_window_open), so scattered pieces share one mapping
+static int faults_on_write(uintptr_t a) {
+    fflush(NULL); pid_t pid = fork(); assert(pid >= 0);
+    if (!pid) { signal(SIGSEGV, SIG_DFL); signal(SIGBUS, SIG_DFL); *(volatile uint8_t *)a = 1; _exit(0); }
+    int st; assert(waitpid(pid, &st, 0) == pid);
+    return !(WIFEXITED(st) && !WEXITSTATUS(st));
+}
+static void map_windows(void) {
+    const uintptr_t W = 0x40000, base = (alias + 0x1000000) & ~(W - 1);
+    size_t pg = memory_getpagesize();
+    assert(faults_on_write(base + W - 1));
+    assert(!pages(1, base + 3 * pg, P));             // one piece: its whole window opens
+    assert(rw_lo == base && rw_n == W);
+    assert(!faults_on_write(base + W - 1) && faults_on_write(base + W));
+    assert(!pages(1, base + 9 * pg, P));             // a second piece in the open window: only its own page
+    assert(rw_lo == base + 9 * pg && rw_n == pg);
+    memset((void *)(base + 3 * pg), 0x55, P);
+    assert(!pages(0, base + 3 * pg, P));             // given back beside a mapped piece: a fresh zero page, still accessible
+    assert(((uint8_t *)base)[3 * pg] == 0 && !faults_on_write(base + 3 * pg));
+    assert(!pages(1, base + 3 * pg, P) && ((uint8_t *)base)[3 * pg] == 0);
+    assert(!pages(0, base + 3 * pg, P) && !pages(0, base + 9 * pg, P));   // the window's last pieces: inaccessible again
+    assert(faults_on_write(base) && faults_on_write(base + W - 1));
+    assert(!g_alias_mapped);
+}
+// PEANUTS(upstream-candidate) end
 static void lazy_commit(void) {
     size_t n = DM_GAME_APP_POOL - DM_GAME_MEM_USED, pg = memory_getpagesize();
     char *resident = malloc(n / pg); assert(resident);
@@ -652,6 +679,7 @@ int main(int argc, char **argv) {
     alias = addresses[0]; stack = info(I_StackAddr); heap = info(I_HeapAddr);
     lazy_commit(); alias_lifecycle(); ownership(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
     guest_helper(); read_mapped_race(); hook_run();   // PEANUTS: hook_run
+    map_windows();   // PEANUTS(upstream-candidate): whole windows (map_windows)
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else reported_lower();
 #ifdef TEST_REAL_DIRTY

@@ -716,11 +716,22 @@ JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_drsSet(JNIEnv *env, jcla
 int nxhost_ndsr_status(void);   // vka_draw.c
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_ndsrStatus(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_ndsr_status ? nxhost_ndsr_status() : -1; }
 // PEANUTS: startup shader progress
-JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_prewarmSkip(JNIEnv *env, jclass cls) { (void)env; (void)cls; if (nxhost_prewarm_skip) nxhost_prewarm_skip(); }   // PEANUTS
 JNIEXPORT jlong JNICALL Java_dev_nxnative_android_Native_prewarmProgress(JNIEnv *env, jclass cls) {
     (void)env; (void)cls;
     return nxhost_prewarm_progress ? nxhost_prewarm_progress() : 0;
 }
+JNIEXPORT void JNICALL Java_dev_nxnative_android_Native_prewarmSkip(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (nxhost_prewarm_skip) nxhost_prewarm_skip();
+}
+// Background shader compilation notice: -1 when the loaded host has no counter.
+#pragma weak nxhost_warm_status
+int nxhost_warm_status(void);
+JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_warmStatus(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    return nxhost_warm_status ? nxhost_warm_status() : -1;
+}
+
 // The skipped-work notice (SkipNotice): "<percent> <causes>" once the replay's warning fired (DM_VK_SKIP_WARN), else ""
 #pragma weak nxhost_skip_status
 void nxhost_skip_status(char *buf, size_t n);   // vka_exec.c
@@ -729,7 +740,3 @@ JNIEXPORT jstring JNICALL Java_dev_nxnative_android_Native_skipStatus(JNIEnv *en
     if (nxhost_skip_status) nxhost_skip_status(buf, sizeof buf);
     return (*env)->NewStringUTF(env, buf);
 }
-// PEANUTS: the "Preparing graphics" notice (dev.peanuts.ui.WarmNotice): pipelines still waiting while draws are skipped for them, 0 = none, -1 = this host cannot say
-#pragma weak nxhost_warm_status
-int nxhost_warm_status(void);   // vka_exec.c
-JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_warmStatus(JNIEnv *env, jclass cls) { (void)env; (void)cls; return nxhost_warm_status ? nxhost_warm_status() : -1; }

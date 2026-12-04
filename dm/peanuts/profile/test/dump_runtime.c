@@ -26,6 +26,7 @@ int main(int argc, char **argv) {
     printf("args=%s\n", p->args);
     printf("env=%s\n", p->env);
     printf("fastboot_env=%s\n", p->fastboot_env);
+    printf("host_env=%s\n", p->host_env);
     printf("devtools=%s\n", p->devtools);
     printf("mem_map_limit=%d\n", (int)p->mem_map_limit);
     printf("stdalloc_cap=%llu\n", (unsigned long long)p->stdalloc_cap);
@@ -91,6 +92,7 @@ int main(int argc, char **argv) {
     printf("tex_pool_range=%d\n", (int)p->tex_pool_range);   // PEANUTS
     printf("avc_low_latency=%d\n", (int)p->avc_low_latency);   // PEANUTS
     printf("avc_reorder=%d\n", (int)p->avc_reorder);   // PEANUTS
+    printf("depth_mode=%d\n", (int)p->depth_mode);   // PEANUTS
     printf("movie_nv12_colorspace=%d\n", (int)p->movie_nv12_colorspace);   // PEANUTS
     printf("sb_gw=%d\n", (int)p->sb_gw);   // PEANUTS
     printf("tbuf_copy_off=%d\n", (int)p->tbuf_copy_off);   // PEANUTS

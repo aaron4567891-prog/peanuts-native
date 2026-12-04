@@ -443,6 +443,8 @@ def sampler_half(name):
     """The sampler of a texture name, as dmsh_build.py reflect gives the MSL <name>Smplr member: (kind, reg, off)"""
     t2 = type2_sampler(name)   # PEANUTS(upstream-candidate): the sampler ID in a uniform word (flag BF_SAMP_RAW, set by the caller)
     if t2: return abi.KIND_SAMP_UBO, t2[0], t2[1]
+    u2 = ubo_type2_tex(name)   # texture and raw sampler ID both in game uniform buffers (flag BF_SAMP_RAW, set by the caller)
+    if u2: return abi.KIND_SAMP_UBO, u2[1][0], u2[1][1]
     ut = NS['decode_ubo_tex'](name)
     if ut: return (abi.KIND_SAMP_ID, ut[1][1], 0) if ut[1][0] == 'id' else (abi.KIND_SAMP_UBO, ut[1][0], ut[1][1])
     d = NS['decode_tex'](name)
@@ -474,6 +476,18 @@ def ubo_tex_c2_sampler(name):
     d = NS['decode_tex'](name)
     return ((slots & 0xffff) - 3, (h & 0x3fff) * 4), d[1] if d and d[1] is not None else None
 # PEANUTS end
+
+
+# Handle type 2 (SeparateSamplerId) whose texture handle and raw 12-bit sampler ID are both in game uniform buffers (c[3..16]).
+# id Tech 7 (DOOM Eternal): fp_t_cb393221_2165C594 (texture handle in c[5] byte 0x1650, raw sampler ID in c[5] byte 0x165c); 16,789 bindings across 3,980 shaders.
+def ubo_type2_tex(name):
+    """-> ((tex uniform slot, byte offset), (samp uniform slot, byte offset)), or None"""
+    m = re.fullmatch(r'[a-z]+_t\w*?_cb(\d+)_([0-9A-F]+)', name)
+    if not m: return None
+    slots, h = int(m.group(1)), int(m.group(2), 16)
+    tb = slots & 0xffff; sb = (slots >> 16) - 1
+    if h >> 28 != 2 or not (3 <= tb <= 16 and 3 <= sb <= 16): return None
+    return (tb - 3, (h & 0x3fff) * 4), (sb - 3, ((h >> 14) & 0x3fff) * 4)
 
 
 def classify(stage, r, res, m):
@@ -508,6 +522,10 @@ def classify(stage, r, res, m):
     elif texlike and desc != spv.VK_UNIFORM_TEXEL and ubo_tex_c2_sampler(nm):   # PEANUTS: texture in a game uniform buffer, sampler in c2 (its sampler half: sampler_half, KIND_SAMP)
         (treg, toff), s = ubo_tex_c2_sampler(nm)
         e.update(kind=abi.KIND_SAMP, reg=s) if desc == spv.VK_SAMPLER else e.update(kind=abi.KIND_TEX_UBO, reg=treg, off=toff)
+    elif texlike and desc != spv.VK_UNIFORM_TEXEL and (u2 := ubo_type2_tex(nm)):   # texture handle and raw sampler ID in game uniform buffers
+        (treg, toff), (sreg, soff) = u2
+        if desc == spv.VK_SAMPLER: e.update(kind=abi.KIND_SAMP_UBO, reg=sreg, off=soff, flags=e['flags'] | VK['BF_SAMP_RAW'])
+        else: e.update(kind=abi.KIND_TEX_UBO, reg=treg, off=toff)
     elif texlike:
         d = NS['decode_tex'](nm)
         if not d: e['kind'] = abi.KIND_UNKNOWN
@@ -523,6 +541,7 @@ def classify(stage, r, res, m):
     if desc == spv.VK_COMBINED and e['kind'] in (abi.KIND_TEX, abi.KIND_TEX_UBO):
         e['skind'], e['sreg'], e['soff'] = sampler_half(nm)
         if type2_sampler(nm): e['flags'] |= VK['BF_SAMP_RAW']   # PEANUTS(upstream-candidate)
+        if ubo_type2_tex(nm): e['flags'] |= VK['BF_SAMP_RAW']
     return e
 
 
@@ -715,6 +734,9 @@ def finish_with(S, key, w, job, c1, data):
             res = json.load(open(os.path.join(w, key + '.res.json'))); m = S.Module(open(sp, 'rb').read())
     vcull = stage == 'gs' and S.private_viewport_mask(m)   # before strip_unused_caps: the capability goes with the output
     if stage == 'vs': S.split_input_arrays(m)   # PEANUTS(upstream-candidate): an input array as one input per attribute, which the replay can retype (vk_android_spv.py split_input_arrays)
+    elif stage == 'ps':   # PEANUTS(upstream-candidate): an indexed fragment input retains each original location's interpolation mode
+        with open(job['code'], 'rb') as f: imap = f.read(0x38)[0x18:0x38]
+        S.split_input_arrays(m, imap)
     dropped = S.strip_unused_caps(m)
     added = S.formatless_storage_caps(m)
     added += S.extended_format_caps(m)   # PEANUTS: the capability of an image format outside the base set (vk_android_spv.py)

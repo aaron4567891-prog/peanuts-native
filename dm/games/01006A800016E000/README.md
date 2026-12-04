@@ -2,6 +2,8 @@
 
 Update 13.0.5 (`v2031616`) over the base game, with its 99 DLC licences; SDK 8.2.1. Bandai Namco / Sora's engine (namespaces `app`, `lib`, `phx`, `nu`) on NVN. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`, the same `sdk` and movie builds as Catherine: Full Body ([0100BF00112C0000](../0100BF00112C0000/README.md)); the fighters' code is 98 NRO modules loaded at run time. Plays on the iPhone (IPA 17.5 GB; offline). On the Mac: the opening movie, the title, the first launch's DLC unlocks and Challenges board, the main menu, the Smash rulesets, stage select, fighter select, 2-player battles (Frigate Orpheon, Big Blue, Great Bay, Find Mii) at 60 fps with about 2.7 ms of GPU per frame and 2 GB resident (1.2 GB of Metal allocations), quitting a battle to its results and a second battle whose fighters' NROs the game loaded again.
 
+**Update 13.0.4 (`v1966080`):** `main` is `3eae0063b12fd81e99fb5980ba562970`; the movie and SDK builds are unchanged. The allocator rule matched all four functions and all eleven original instructions (the region-size cut is at `main+0x37c94ac`). Splitting its merged `data.arc` and `main` recovered exactly the 13.0.5 table's 35,012 shader keys (26,419 effects, 7,764 shader database, 752 UI, 77 program), 53 compute facts and 31,148 variation pairs. The profile therefore reuses those tables. This does not establish Android gameplay.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -26,6 +28,8 @@ No `pad_layout` key (the iPhone pad starts in the 3D layout).
 - **Resolved: the frame loop ran, but the game waited for code it loads itself** (`ro::RegisterModuleInfo` / `ro::GetBufferSize` red lines). `main` imports 1,045 `lua2cpp::create_agent_*` functions, global, that no ExeFS module defines, bound to stubs at start. The fighter, item and common scripts are 98 NRO modules in `data.arc` (`prebuilt:/nro/release/lua2cpp_<name>.nro`, 193 MB), registered by `.nrr/cross2_*.nrr`. The game loads them with `nn::ro::LoadModule` as fighters appear (common and item at boot, the opening movie's fighters, each battle's) and unloads them after.
 - **Current:** they are collected at pack time by the SHA-256s the NRRs list (`dm/tools/nro_collect.py`, among `data.arc`'s current files; the NRRs of older releases also register 666 superseded copies, which `data.arc` still holds and which are left out), rewritten like any module and loaded by the host, which binds `main`'s `lua2cpp` stubs to them. 87 need no rewrite at all, 11 have one `x18` site each. The game loads six NROs in its first 30 s and calls none of the stubs.
 - On iOS they are packed into three sections of the executable (`gen_embed.py`: `__dm_nro_x0`, `__DM_NRO_W`, `__dm_nro_x1`, and a table of their pieces, `__dm_nro_tab`), 157 MB of code; a Mach-O file has at most 255 sections, and three per NRO would pass it (`loader.c` `nro_pieces`). Played on an iPhone.
+- On Android, prepare from the base **and** the selected update so the packer reads the merged `data.arc` and `.nrr` directory. `scripts/pack_android.py` collects and rewrites the registered current modules, recording them in `nro.tsv`, not among the three ExeFS modules in `pack.tsv`. The host maps those files outside the startup module arena and activates them by hash on `nn::ro::LoadModule`. A pack with just the three ExeFS modules cannot supply the fighter code.
+- **13.0.4:** the merged `data.arc` is 17,600,869,448 bytes. Its 98 current NRO hashes exactly match `.nrr/cross2_130003.nrr`; the 13 NRRs collectively list another 666 superseded hashes. The current modules export all 1,045 `lua2cpp::create_agent_*` symbols imported by this `main`. This is pack-time coverage, not a fighter-select or battle test.
 
 ## Rewriter
 
@@ -46,6 +50,10 @@ No `pad_layout` key (the iPhone pad starts in the 3D layout).
 - The archive also keeps every earlier version of updated files, which no path leads to any more: 183,882 data blobs, 169,939 of them current (the 98 fighter NROs, 764 with their old versions, which the NRRs of older releases still list). A file's first bytes name its format: SSBH `HBSS` resources (`RDHS` shader databases, `XFUN` effect libraries, `LDOM` / `HSEM` / `LTAM` / `MINA` / `LEKS` models, meshes, materials, animations, skeletons), `EFFN` effects, `SARC` UI layouts, `BNTX`, `NUS3` sound and the NROs (`NRO0` at +0x10).
 - Shaders: 35,012 (22,197 vertex, 12,761 pixel, 53 compute, 1 geometry): GLSLC outputs in the 41 SSBH shader databases (`.nushdb`, 7,764), BNSH in the effects (`EFFN`, 26,419) and UI layouts (SARC, 752), and 77 in `main`. The split reads `data.arc`'s current files (`shader_split.py` `smash_arc_jobs`).
 
+## Android fresh-save match
+
+On a Retroid Pocket Flip 2 with Turnip v27.0.0-R1, 13.0.4 reached the opening movie, Smash ruleset selection and a timed Kirby versus CPU Yoshi match from an isolated empty save. [`new-game.keys`](new-game.keys) contains the first 178 physical controller events from this run, in presented frames. Use `DM_KEYS=@<path>` with a fresh **test** save to replay; do not reuse a personal save. A captured route is not proof of unattended playback. Stage selection and the CPU fighter can vary.
+
 ## Mac routes
 
 - The work folder's `run/ctl.sh` drives a run started with `DM_CTL` (`run/step.sh <log> <shot> <frames> <presses…>` presses, waits on the frame counter and takes a shot).
@@ -55,6 +63,7 @@ No `pad_layout` key (the iPhone pad starts in the 3D layout).
 
 General host changes first needed here; each applies to every game:
 
+- **Black screen on Android return:** [Android return waits for a reserved present](../../../docs/reference/nvn-objects.md#android-return-waits-for-a-reserved-present). The original Flip 2 process recovered after Continue; the lifecycle change has not yet been tested on-device.
 - **Elapsed time between two snapshots read as unknown** (the Spirit Board, reported by MacNativeGames): [Hooks whose return type did not match the SDK](../../../docs/reference/services.md#hooks-whose-return-type-did-not-match-the-sdk).
 - **The complete owned DLC list:** [Owned add-on content lists beyond 64 entries](../../../docs/reference/services.md#owned-add-on-content-lists-beyond-64-entries).
 - **Movie crackle:** [Vorbis output lengths at a window change](../../../docs/reference/movies.md#vorbis-output-lengths-at-a-window-change). Of about 7,300 packets in the first movie, some 420 were affected; `DM_AUDIO_DUMP` had 124 and 287 silent 512-sample blocks in the two opening movies before the fix and none after.

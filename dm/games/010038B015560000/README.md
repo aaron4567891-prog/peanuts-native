@@ -2,7 +2,10 @@
 
 Update 1.4.0 (v393216) over the base game, SDK 19.3.9 (its `sdk` is byte-identical to Hades II's, [0100A00019DE0000](../0100A00019DE0000/README.md)). Square Enix's engine on NVN: `main` imports only `nvnBootstrapLoader`, and the bundled OpenGL driver (`subsdk0`, NintendoSDK_OpenGL) is not loaded, as `main` takes nothing from it the host does not supply. Modules `main` and `sdk`. Files are loose in `resources/` and `resources_nx/` (textures `.tex`, models, CRI ADX audio, CRI USM movies decoded by the game's own CRI Mana on the CPU); CRI Mana movies and ADX audio run in the game's own code. Playable on an iPhone.
 
-Status: brought up on the Mac: initial settings, the opening movie, the prologue and the Orbonne Monastery battle up to the player's first turn, at 60 fps with no red line (about 1.4 GB resident).
+Status on 1.4.0: brought up on the Mac: initial settings, the opening movie, the prologue and the Orbonne Monastery battle up to the player's first turn, at 60 fps with no red line (about 1.4 GB resident).
+
+<!-- PEANUTS: Android preparation of 1.2.0 -->
+Update **1.2.0 (v262144)** has a different `main` (`aaaa1ed3b0a458d66ab322e166622286`) and the same SDK build as 1.4.0. The update ExeFS and imports select `main` and `sdk`; the job-pool patch below remains gated to 1.4.0. A full split of 1.2.0's `main` and 35,309 RomFS files reproduced all 306 map rows (including source offsets), 32 compute facts and 30 vertex/pixel pairs, with no supplemental pipeline pairs. Only the shader set is aliased. Boot, rendering and gameplay on 1.2.0 have not been established by the offline survey.
 
 <!-- PEANUTS: Android update 1.2.0 -->
 Update 1.2.0 (v262144) has a different `main` but the same SDK as 1.4.0. Its shader split reproduced all 306 map entries, including source offsets, 32 compute facts and 30 vertex/pixel pairs. No version-specific shader rows are needed. The job-pool patch below remains limited to 1.4.0.

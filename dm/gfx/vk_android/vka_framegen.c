@@ -289,6 +289,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     }
     F.pacer.decoupled = &nxhost_fps_decoupled && nxhost_fps_decoupled();   // the game's speed follows its measured rate (hle_fpslock.c sead_rate), not only held by the limiter
     F.pacer.min_base = (float)VKA_ENV("DM_LSFG_MIN_FPS", 30);   // its floor (live)
+    { uint64_t r = VKA_ENV("DM_VK_FG_REFRESH_CAP", 1) ? vka_refresh_ns() : 0; F.pacer.panel_hz = r ? (float)(1e9 / (double)r) : 0; }   // PEANUTS(upstream-candidate): a fixed multiplier's target (lsfg_pacer.c)
     // DM_VK_FG_REFRESH_CAP=0: no cap (a driver whose display timing reports a refresh the panel does not run at)
     uint64_t rns = VKA_ENV("DM_VK_FG_REFRESH_CAP", 1) ? vka_refresh_ns() : 0;
     uint64_t count = F.count;

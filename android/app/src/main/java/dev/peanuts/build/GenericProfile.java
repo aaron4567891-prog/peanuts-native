@@ -54,7 +54,7 @@ public final class GenericProfile {
         File seed = kept ? Kits.kept(packDir, Kits.SEED) : asset(c, new File(dir, titleId + ".seed"), installed, false);
         // The game's programs (vertex and pixel shader pairs): their shader parts are compiled before the game starts (vka_pso.c pp_prepare).
         File pairs = pairs(c, new File(dir, titleId + ".pairs"), installed, titleId, packDir);
-        File programs = kept ? Kits.kept(packDir, Kits.PROGRAMS) : asset(c, new File(dir, titleId + ".programs"), installed, false);
+        File programs = BuildConfig.NX_EMBEDDED ? null : (kept ? Kits.kept(packDir, Kits.PROGRAMS) : asset(c, new File(dir, titleId + ".programs"), installed, false));
         return java.util.Arrays.asList("DM_PROFILE_PATH=" + profile.getPath(),
                 "DM_PROFILE_SEED=" + (seed != null && seed.length() > 0 ? seed.getPath() : ""),
                 "DM_PROFILE_PAIRS=" + (pairs != null && pairs.length() > 0 ? pairs.getPath() : ""),

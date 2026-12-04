@@ -1,0 +1,29 @@
+# PEANUTS: Metroid Prime 4: Beyond (Switch 1, update 1.1.0 = v131072), SDK 19.3.15, NVN.
+# Retro Studios' engine (little-endian RFRM forms: MaterialArchive.arc and .pak/.patch archives); subsdk0 is the SDK movie library.
+title_id	010019A01E2F2000
+program_id	010019A01E2F2000
+
+name	Metroid Prime 4: Beyond
+
+build	v131072	1.1.0	main=8275fbe1ec5191c279f3a943ad8524f4	subsdk0=9c8b2c03854ffda4e33614d6f42d4a64	sdk=0cc95d4d30133833d7df439a890414de
+package	v131072
+shader_versions	v131072
+
+# every module main imports from; the host supplies rtld
+modules	main subsdk0 sdk
+romfs_marker	Preload/DuplicateData.pak
+zip_store	.arc:.pak:.patch
+
+# no system resource: the game raises SetMemoryHeapSize step by step and settles around 3.16 GB in the 4 GB layout's 3.25 GB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource
+sys_resource	0x0
+
+shader_groups	/Worlds/=worlds /Preload/=preload /UI/=ui /Patch/=patch
+shader_note	Metroid Prime 4: Beyond shaders
+
+# PEANUTS: Qualcomm system driver draws with major visual defects (see README.md); recommend Turnip
+recommend	driver.id=8	driver=18

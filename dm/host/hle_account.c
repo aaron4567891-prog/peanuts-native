@@ -7,6 +7,7 @@
 // Online accounts (network service account / Nintendo Account authorization / tokens) are out of scope and uniformly return RES_FAIL; the async context's completion event fires immediately.
 #include "hle.h"
 #include "front.h"
+#include "shared_save.h"
 
 typedef struct { uint64_t v[2]; } Uid;                 // nn::account::Uid, 16 bytes
 typedef struct { uint64_t v[3]; } UserHandle;          // nn::account::UserHandle, 24 bytes
@@ -70,6 +71,7 @@ static int user_index(const Uid *u) { users(); if (!u) return -1; for (int k = 0
 // A user's save directory under the application's save directory base (DM_SAVE, no trailing slash): base itself for k_uid (the save every earlier run kept) and for no user
 // (the device save's caller), base_user_<uid> for every other user. 1 when it is base. hle_fs.c MountSaveData / EnsureSaveData / IsSaveDataExisting
 int dm_account_save_dir(const void *uid, const char *base, char *out, size_t cap) {
+    if (dm_shared_save()) return dm_shared_account_dir(uid, out, cap);
     const Uid *u = uid;
     if (!u || uid_eq(u, &k_uid) || !(u->v[0] | u->v[1])) { snprintf(out, cap, "%s", base); return 1; }
     char h[33]; uid_hex(u, h);
@@ -78,7 +80,10 @@ int dm_account_save_dir(const void *uid, const char *base, char *out, size_t cap
 }
 // PEANUTS: the save directory of the user the game starts with (DM_USER, else the first), as dm_account_save_dir names it: what the companion runtime reads as the
 // game's save (dm/peanuts/peanuts.c rt_start), which read the first user's whoever played
-int dm_account_start_save_dir(const char *base, char *out, size_t cap) { users(); return dm_account_save_dir(&g_users[g_def].uid, base, out, cap); }
+int dm_account_start_save_dir(const char *base, char *out, size_t cap) {
+    if (dm_shared_save() && !getenv("DM_DUET_ACCOUNT_SAVE")) return dm_shared_device_dir(out, cap);
+    users(); return dm_account_save_dir(&g_users[g_def].uid, base, out, cap);
+}
 // How many users the console has (DM_USERS, else the one fixed user): hle_fs.c frees a save's mount name on Unmount only when there is more than one
 int dm_account_users(void) { users(); return g_nusers; }
 

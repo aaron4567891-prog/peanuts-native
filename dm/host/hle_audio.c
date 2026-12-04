@@ -45,6 +45,7 @@ typedef struct {
     uint64_t wd_n, wd_t;               // watchdog: callback count last seen and when it last moved (under g_aos_lock)
     int stalled, retry_ms; uint64_t retry_at;   // the device stopped calling back (or would not start): the silent sink stands in and the watchdog retries the AudioUnit at retry_at, backing off
     int host_out;                      // PEANUTS: the in-process audio renderer's output (dm_pcmout_open): no feeder ring by default (aa_open)
+    _Atomic uint64_t lr_n, lr_same, lr_diff, lr_mag;   // PEANUTS: the game's PCM as taken: non-silent frames, those with left == right, sum |L - R|, sum (|L| + |R|) / 2 (stats_log's stereo figure)
 } aout;
 
 // Registry of open outputs: suspended / resumed all at once by the front-end lifecycle (going to background).
@@ -119,6 +120,12 @@ static uint64_t pull_x(aout *a, uint8_t *dst, uint64_t n, int pad) {   // PEANUT
         }
     }
     uint64_t ns = (n0 - (pad ? 0 : n)) / 2;   // PEANUTS: the samples taken (all n0 when padded)
+    if (a->ch >= 2) {   // PEANUTS: how far left and right differ (a game that sends mono in both channels shows 100 % equal frames)
+        uint64_t fn = 0, same = 0, d = 0, m = 0;
+        for (uint64_t i = 0; i + 1 < ns; i += (uint64_t)a->ch) { int l = s16[i], r = s16[i + 1]; if (!l && !r) continue; fn++; same += l == r; d += (uint64_t)abs(l - r); m += (uint64_t)(abs(l) + abs(r)) / 2; }
+        if (fn) { atomic_fetch_add_explicit(&a->lr_n, fn, memory_order_relaxed); atomic_fetch_add_explicit(&a->lr_same, same, memory_order_relaxed);
+                  atomic_fetch_add_explicit(&a->lr_diff, d, memory_order_relaxed); atomic_fetch_add_explicit(&a->lr_mag, m, memory_order_relaxed); }
+    }
     uint32_t vb = atomic_load_explicit(&a->vol, memory_order_relaxed);
     if (vb != 0x3f800000u) {   // the output's volume (SetAudioOutVolume), as the audout session applies it to the PCM16 it plays; saturating
         float v; memcpy(&v, &vb, 4);
@@ -487,11 +494,11 @@ static uint64_t wd_stall_ns(void) {
     }
     return ns;
 }
-typedef struct { audio_stats stats; int id, ch; } audio_report;
+typedef struct { audio_stats stats; int id, ch; uint64_t lr_n, lr_same, lr_diff, lr_mag; } audio_report;   // PEANUTS: lr_*
 // Both consumers hold g_aos_lock. A local copy owns every log argument, so a slow log cannot hold up registry changes or retain a closed output.
 static int stats_take(aout *a, audio_report *r) {
     if (!atomic_load_explicit(&a->st_pending, memory_order_acquire)) return 0;
-    *r = (audio_report){a->st_report, a->id, a->ch};
+    *r = (audio_report){a->st_report, a->id, a->ch, atomic_exchange(&a->lr_n, 0), atomic_exchange(&a->lr_same, 0), atomic_exchange(&a->lr_diff, 0), atomic_exchange(&a->lr_mag, 0)};   // PEANUTS: lr_*
     atomic_store_explicit(&a->st_pending, 0, memory_order_release);
     return 1;
 }
@@ -500,6 +507,8 @@ static void stats_log(const audio_report *r) {
     LOG("audio #%d device callbacks %llu: %u–%u frames each, %.1f blocks queued on average at callback; in these %llu, %llu underruns, %.1f ms zero-padded", r->id,
         (unsigned long long)s->calls, s->fmin, s->fmax, (double)s->qsum / s->count, (unsigned long long)s->count,
         (unsigned long long)s->underruns, s->zero_bytes / (2.0 * r->ch) / (RATE / 1000.0));
+    if (r->lr_n) LOG("audio #%d the game's PCM (%d channels): %llu non-silent frames, %.1f %% of them with left == right; mean |L - R| %.1f %% of the mean level", r->id, r->ch,   // PEANUTS
+                     (unsigned long long)r->lr_n, 100.0 * r->lr_same / r->lr_n, r->lr_mag ? 100.0 * r->lr_diff / r->lr_mag : 0.0);
 }
 static void stats_drain(void) {
     audio_report reports[AOMAX]; int n = 0;

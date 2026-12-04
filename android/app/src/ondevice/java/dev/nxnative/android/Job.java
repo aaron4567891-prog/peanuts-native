@@ -44,6 +44,7 @@ final class Job {
 
     final File file;
     private JSONObject o;
+    private PrepareControl control;
 
     private Job(File file, JSONObject o) {
         this.file = file;
@@ -182,6 +183,7 @@ final class Job {
         int from = Outputs.complete(new File(dir(), "split")) ? FIRST_CHAIN_STEP : FIRST_CHAIN_STEP - 1;
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
         o.remove("shader_cache");
+        o.remove("kept_library");   // another APK may not play the kept library: this job makes its own
         o.put("apk", apk());
         if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
     }
@@ -189,6 +191,10 @@ final class Job {
     synchronized void save() throws IOException {
         try {
             o.put("updated", System.currentTimeMillis());
+            if (embedded() && control != null) {
+                control.saveJob(file, o.toString(1).getBytes(StandardCharsets.UTF_8));
+                return;
+            }
         } catch (JSONException e) {
             throw new IOException(e);
         }
@@ -219,7 +225,68 @@ final class Job {
     synchronized File work() { return new File(o.optString("work")); }
     synchronized File pack() { return new File(o.optString("pack")); }
     /** The folder of shader libraries (v-<V>/) the pack step copies from: the job's own build (ondevice/lib), or the pack's shaders/ when only the code is redone */
-    synchronized File shaderCache() { String s = o.optString("shader_cache", ""); return s.isEmpty() ? new File(dir(), "lib") : new File(s); }
+    synchronized File shaderCache() {
+        if (embedded()) {
+            try { validateEmbeddedCaches(); }
+            catch (IOException e) { throw new IllegalStateException(e.getMessage(), e); }
+            return new File(dir(), "lib");
+        }
+        String s = o.optString("shader_cache", "");
+        return s.isEmpty() ? new File(dir(), "lib") : new File(s);
+    }
+
+    /** An embedded job that keeps the published pack's library (EmbeddedGame.newJob): its v-&lt;V&gt; folder name; split and shaders are done, the worker copies
+     *  that library into this generation's own pack before the steps (PackService.work), so no cache outside the generation is ever referenced */
+    synchronized void keepLibrary(String version) throws JSONException {
+        o.put("kept_library", version);
+        stepState("split", "done");
+        stepState("shaders", "done");
+    }
+
+    synchronized String keptLibrary() { return o.optString("kept_library", ""); }
+
+    /** PEANUTS: a kept older library the in-place upgrade could not take (PackService.upgradeKeptLibrary): the job translates the shaders after all (the copy
+     *  in its pack stays, a delta source) */
+    synchronized void dropKeptLibrary() {
+        o.remove("kept_library");
+        stepState("split", "pending");
+        stepState("shaders", "pending");
+    }
+
+    /** Whether the job recorded a shader cache outside its generation (never valid for an embedded job, validateEmbeddedCaches) */
+    synchronized boolean adoptedCache() { return !o.optString("shader_cache", "").isEmpty(); }
+
+    /** The kept library inside this job's pack, null when the job keeps none or it is not there (yet) */
+    synchronized File keptLibraryFile() {
+        String v = keptLibrary();
+        File f = v.matches("v-[0-9a-f]{12}") ? new File(pack(), "shaders/" + v + "/dmsh_vk.lib") : null;
+        return f != null && f.isFile() ? f : null;
+    }
+
+    /** Embedded caches are derived from the checked generation, never adopted from persisted standalone metadata. */
+    synchronized void validateEmbeddedCaches() throws IOException {
+        if (embedded() && !o.optString("shader_cache", "").isEmpty())
+            throw new IOException("This native job refers to an adopted shader cache. Prepare a new generation; existing caches have not been moved or deleted.");
+    }
+
+    /** Embedded jobs never adopt a live pack or remember a relaxed standalone build. */
+    synchronized boolean embedded() { return o.optJSONObject("embedded") != null; }
+
+    synchronized JSONObject embeddedInfo() throws IOException {
+        try { return new JSONObject(o.getJSONObject("embedded").toString()); }
+        catch (JSONException e) { throw new IOException("The native preparation identity is missing.", e); }
+    }
+
+    synchronized void embeddedInfo(JSONObject info) throws JSONException {
+        o.put("embedded", info).put("try_anyway", false);
+    }
+
+    synchronized void control(PrepareControl value) { control = value; }
+
+    synchronized PrepareControl control() {
+        if (control == null) throw new IllegalStateException("The owned native job control has not been opened.");
+        return control;
+    }
 
     /** A folder the job may call its own (and so offer to delete): one that does not exist yet, or is empty, when the job is made */
     static boolean isNew(File dir) {
@@ -515,7 +582,8 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = Pack.guestVulkan(titleId()) || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);   // a guest Vulkan game has no library (PackService.step)
+        present[SHADERS] = Pack.guestVulkan(titleId()) ? Pack.embeddedBank(pack(), Profile.of(titleId())) == null : Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN)
+                || keptLibraryFile() != null;   // the published pack's library, copied into this generation (keepLibrary)
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
@@ -631,6 +699,8 @@ final class Job {
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
     synchronized String stepText() {
         int i = current();
+        if ((i == SHADERS || STEPS[i].equals("split")) && Pack.guestVulkan(titleId()))
+            return "Checking the embedded SPIR-V bank in the rewritten main";
         String note = note(i);
         if (i == SHADERS) {
             String stage = step(STEPS[i]).optString("stage");
@@ -690,27 +760,27 @@ final class Job {
     }
 
     /**
-     * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done. In the app's
-     * own storage, not beside the job on shared storage: no other app can put files there for the split to read, and its syncs do not go through FUSE.
-     * One folder a game; the files carry a digest of their inputs, so another job of the same game starts it over.
+     * The split's kept scan results (shader_split.py DM_SPLIT_RESUME), kept across pauses, kills and reboots until the job records the split done.
+     * Standalone retains its internal per-title cache; embedded jobs keep every bulk output in their checked selected-volume generation.
      */
     synchronized File splitScan(Context c) {
-        return new File(c.getNoBackupFilesDir(), "split.scan/" + titleId());
+        return embedded() ? new File(dir(), "split.scan") : new File(c.getNoBackupFilesDir(), "split.scan/" + titleId());
     }
 
     /** PEANUTS: an Unreal game's decoded shader code archives (shader_split.py DM_UE_DECODE, ue_ondevice.py), in the app's own storage: the decode swaps its folder in by renaming */
     synchronized File ueShaders(Context c) {
-        return new File(c.getNoBackupFilesDir(), "ue/" + titleId());
+        return embedded() ? new File(dir(), "ue") : new File(c.getNoBackupFilesDir(), "ue/" + titleId());
     }
 
-    /** The shaders step's results (Outputs.results): in the app's own storage, one folder a game */
+    /** Embedded results never consult standalone's internal or legacy per-title cache. */
     synchronized File results(Context c) {
-        return Outputs.results(dir(), c.getNoBackupFilesDir(), titleId());
+        return embedded() ? new File(dir(), "xlate") : Outputs.results(dir(), c.getNoBackupFilesDir(), titleId());
     }
 
     /** Deletes the shaders step's results, wherever results() kept them */
     synchronized void deleteResults(Context c) {
-        for (File f : Outputs.resultFolders(dir(), c.getNoBackupFilesDir(), titleId())) deleteTree(f);
+        if (embedded()) deleteTree(new File(dir(), "xlate"));
+        else for (File f : Outputs.resultFolders(dir(), c.getNoBackupFilesDir(), titleId())) deleteTree(f);
     }
 
     /** Deletes a folder of the job's own outputs: ondevice/ paths, and the pack the job made itself (Ondevice's Manage, asked first; never the dump or the saves) */

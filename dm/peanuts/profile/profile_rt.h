@@ -54,7 +54,7 @@ typedef struct {
     char id[32], name[128], romfs_marker[192];
     uint64_t program_id;
     uint64_t mem_reserve, mem_alias, mem_stack, app_pool, mem_used, sys_resource, stdalloc_cap;
-    char args[256], env[256], fastboot_env[256], devtools[256], romfs_subst[512];
+    char args[256], env[256], fastboot_env[256], host_env[256], devtools[256], romfs_subst[512];   // PEANUTS: host_env (main.c host_env_apply)
     uint32_t mem_map_limit;
     uint32_t present_display, core_preempt, alloc_big_align;
     uint32_t fps_target, fps_hold, fps_limit;
@@ -92,6 +92,7 @@ typedef struct {
     uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
     uint32_t unorm_tie_rtne;   // PEANUTS: game.tsv unorm_tie_rtne (vka_shader.c)
     uint32_t fg_grid, fg_compositor_rotate;   // PEANUTS: game.tsv fg_grid, fg_compositor_rotate (vka_present.c)
+    uint32_t depth_mode;   // PEANUTS: game.tsv depth_mode (0 unset, 1 gl, 2 zero; vka_pso.c pcl_open)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the

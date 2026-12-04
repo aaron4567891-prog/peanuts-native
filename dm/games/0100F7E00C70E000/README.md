@@ -20,11 +20,12 @@ Update 1.0.5 (v327680) over the base game 1.0.0 (v0), SDK 17.5.4. Avalanche Soft
 - **Open: the character creator's preview** shows the student as a white silhouette on green (AYN Thor, Turnip 27.0.0-R2). The save select screen draws the same student fully. Not looked into. <!-- PEANUTS -->
 - **Open: the low sea mist is missing at the cliff outside the first cave**, and a small static green patch shows on the tower ruin there. The fog volume the scene samples has the right transmittance per slice (compared with a PC capture of an Eden-based emulator); its scattered light is 2-7 times lower. Not found.
 - **Open:** the two shaders the library lacks (`more than 64 bindings in one stage`, e.g. `6d69c07dd8606f7e`); which passes use them is not known.
+- **Embedded preparation policy (1.0.5 / v327680 only):** the user approved exactly `6d69c07dd8606f7e` and `d30cc1c32b57b33f`, both currently `-` in `vk_delta.tsv`. Preparation revalidates the 65,047-key map, exact supported build identity and these declarations; any third missing shader fails. The durable prepared index and `native_shader_coverage` launch extra report the actual count (`65045/65047` with both known exceptions, or full coverage when both build). These are known rendering limitations, not an automatic gameplay-capture allowance or a wider binding ABI.
 
 ## Sound
 
-- **Resolved: voices and music muffled.** Every hardware Opus stream decoded 15-20 dB low with three of four CELT bands nearly gone: the `sdk`'s libopus read `main`'s libopus tables of the same names. [The sdk's Opus decoder read the game's libopus tables](../../../docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables). The same line of Fig's on the cliff, device output against an Eden-based emulator on the same Odin: 8-12 kHz -16.0 dB and 12-16 kHz -16.9 dB before, +2.2 / +2.2 dB after; 250-500 Hz -6.6 dB before, -0.6 dB after.
-- **Resolved with it: the title theme sounded missing** (only a thin layer at -50 to -60 dBFS against an Eden-based emulator's -30 dBFS): the same Opus loss. After the fix the title is at -27 to -45 dBFS with the low end the Eden-based emulator has (20-250 Hz +2.9 dB re 0.5-1 kHz; that emulator -0.9 dB).
+- **Resolved: voices and music muffled.** Every hardware Opus stream decoded 15-20 dB low with three of four CELT bands nearly gone: the `sdk`'s libopus read `main`'s libopus tables of the same names. [The sdk's Opus decoder read the game's libopus tables](../../../docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables). The same line of Fig's on the cliff, device output against Duet Plus 1.2.3 on the same Odin: 8-12 kHz -16.0 dB and 12-16 kHz -16.9 dB before, +2.2 / +2.2 dB after; 250-500 Hz -6.6 dB before, -0.6 dB after.
+- **Resolved with it: the title theme sounded missing** (only a thin layer at -50 to -60 dBFS against Duet Plus's -30 dBFS): the same Opus loss. After the fix the title is at -27 to -45 dBFS with the low end Duet Plus has (20-250 Hz +2.9 dB re 0.5-1 kHz; Duet Plus -0.9 dB).
 
 ## Builds
 
@@ -89,5 +90,6 @@ From the survey, before any rewrite: `main` 31,608,846 instructions (120.6 MB of
 - [A texel buffer's copy bound again after its submission](../../../docs/reference/rendering.md#a-texel-buffers-copy-bound-again-after-its-submission-android)
 - [The sdk's Opus decoder read the game's libopus tables](../../../docs/reference/audio.md#the-sdks-opus-decoder-read-the-games-libopus-tables)
 - [A table of handles longer than the translator's 32-element array](../../../docs/reference/shaders.md#a-table-of-handles-longer-than-the-translators-32-element-array-android)
+- [A table handle read through a compute uniform pointer was removed](../../../docs/reference/shaders.md#a-table-handle-read-through-a-compute-uniform-pointer-was-removed)
 - [A bindless handle spilled to local memory](../../../docs/reference/shaders.md#a-bindless-handle-spilled-to-local-memory) <!-- PEANUTS: #572 -->
 - [Prepare stops at "Finishing the pack" with EPERM on `dmsh_vk.lib.partial` on a microSD card](../../../docs/reference/packing.md#prepare-stops-at-finishing-the-pack-with-eperm-on-dmsh_vklibpartial-on-a-microsd-card-android) <!-- PEANUTS(upstream-candidate) -->

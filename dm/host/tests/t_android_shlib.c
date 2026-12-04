@@ -6,7 +6,8 @@
 #include "../../gfx/vk_android/vka_bind.h"
 #include "../../gfx/vk_android/vka_abi_compat.h"
 #include "../../gfx/vk_android/vka_gml.h"
-typedef unsigned treg_ent;   // PEANUTS(upstream-candidate): a serial is enough to check registration identity
+#include "../../gfx/vk_android/vka_tess.h"   // PEANUTS: only measured domain modes are admitted.
+typedef unsigned treg_ent;   // a serial is enough to check registration identity
 #include "../../gfx/vk_android/vka_treg.h"
 #include "../../gfx/nvn/dmsh_chain.h"
 #include "../../gfx/nvn/dmsh_chain_vk.h"
@@ -311,6 +312,19 @@ static void test_walk(void) {
         ni = vka_tabpool_ids(&s, 1, &et, &cb, rd, NULL, ids, 8, &dim);
         CHECK(ni == 3 && ids[0] == 121 && ids[1] == 122 && ids[2] == 123, "combined table textures are still made before the draw");
     }
+    // Record-strided handles retain both halves and the queue's independent pool bases.
+    {
+        vka_bstate rs = s; rs.ubo[1][0].size = sizeof g_mem; rs.tex_base = 2 << 20; rs.samp_base = 4096;
+        dmsh_vk_bind rb = {.kind = DMSH_VK_KIND_TEX_UBO, .desc = 1, .binding = 256, .count = 3, .reg = 0, .off = 0x100,
+                          .skind = DMSH_VK_KIND_SAMP_UBO, .sreg = 0, .soff = 0x100, .step = 256, .dim = 2};
+        dmsh_vk_entry re = {.stage = DMSH_VK_STAGE_FS, .bind_count = 1};
+        for (unsigned k = 0; k < 3; k++) { uint32_t h = (21 + k) | (31 + k) << 20; memcpy(g_mem + 0x100 + 256 * k, &h, 4); }
+        int nr = vka_walk(&rs, 1, &re, &rb, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
+        CHECK(nr == 3 && r[1].tid == (2 << 20) + 22 && r[1].sid == 4128 && r[2].tid == (2 << 20) + 23 && r[2].sid == 4129,
+              "record stride and pool bases: %d, %d/%d %d/%d", nr, r[1].tid, r[1].sid, r[2].tid, r[2].sid);
+        nr = vka_walk(&rs, 1, &e, b, 0, 64, rd, NULL, r, 32, NULL, why, sizeof why);
+        CHECK(nr == 13 && r[2].sid == 4099 && r[3].sid == 4107, "direct samplers retain the second pool: %d/%d", r[2].sid, r[3].sid);
+    }
     // An image whose handle the game keeps in its uniform buffer (DMSH_VK_KIND_IMG_UBO; Unreal Engine 5.6 on the Switch 2, Orbitals' compute shaders: c[3] word 2): a storage
     // image of the handle's texture ID with the pool base, as tex_ubo's and upstream's IMGU; a zero handle binds nothing
     {
@@ -522,6 +536,18 @@ static void test_gml(void) {
 }
 
 int main(void) {
+    {   // PEANUTS: never use a different library chain, malformed key or substring of another profile field.
+        FILE *f = tmpfile();
+        if (!f) return 1;
+        fputs("name\tvk_tess_triangles\t123456789abc\t0000000000000001\n"
+              "vk_tess_triangles\tabcdef123456\t0000000000000002\n"
+              "vk_tess_triangles\t123456789abc\t0000000000000003bad\n"
+              "vk_tess_triangles\t123456789abc\t00123456789abcde\r\n", f);
+        rewind(f);
+        uint64_t keys[1] = {0};
+        CHECK(vka_tess_keys(f, "123456789abc", keys, 1) == 1 && keys[0] == 0x00123456789abcdeull, "only the exact TES and Vulkan chain match");
+        fclose(f);
+    }
     test_made();
     test_entry_hash();
     test_compat();

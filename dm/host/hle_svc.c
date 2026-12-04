@@ -331,6 +331,52 @@ static void alias_initialize(uint64_t off, size_t size) {
     for (uint64_t h = off / pg, last = (off + size - 1) / pg; h <= last; ++h)
         g_alias_exposed[h >> 6] |= UINT64_C(1) << (h & 63);
 }
+// PEANUTS(upstream-candidate) begin: MapPhysicalMemory opens whole windows of the alias region (docs/reference/memory.md, "Scattered MapPhysicalMemory pieces fill
+// the process's memory maps"). Every piece mapped with its own mprotect is a mapping of its own between inaccessible neighbours, and Linux gives a process
+// vm.max_map_count (65,530) of them. Unreal Engine 4 commits its heap in scattered 4 KiB pieces (Hogwarts Legacy: over 100,000 under Duet Plus, an emulator with the same
+// SVC), which takes the process past the limit: the next mprotect fails with ENOMEM and the host stops (FATAL SVC 0x2c). A window holding any mapped page is accessible
+// whole, so neighbouring pieces share one mapping; its pages the guest has not mapped are only writable early, as a 16 KiB host page's neighbours are (the page bitmap,
+// what the guest sees and what counts against the pool do not change). A page given back inside a window that still holds mapped pages becomes a fresh accessible zero
+// page (no split); a window that holds none becomes inaccessible again. DM_ALIAS_MAP_WINDOW_KB (read once): the window, 256 by default; 0 maps each piece on its own
+static uintptr_t alias_window(void) {
+    static uintptr_t w = 1;
+    if (w == 1) { const char *e = getenv("DM_ALIAS_MAP_WINDOW_KB"); uint64_t kb = e && *e ? strtoull(e, NULL, 0) : 256; w = kb && !(kb & (kb - 1)) ? (uintptr_t)(kb << 10) : 0;
+                  if (w <= (uintptr_t)getpagesize()) w = 0; }
+    return w;
+}
+static int alias_window_empty(uintptr_t w, uintptr_t W) {   // no page of the window [w, w + W) is mapped (clipped to the region)
+    uintptr_t lo = w > (uintptr_t)g_alias ? w : (uintptr_t)g_alias, hi = w + W < (uintptr_t)g_alias + g_alias_cap ? w + W : (uintptr_t)g_alias + g_alias_cap;
+    return (uint64_t)alias_unmapped(lo - (uintptr_t)g_alias, hi - lo) == (hi - lo) >> 12;
+}
+// Map: [*lo, *hi) (host pages) grows to the whole windows at its ends that hold no mapped page yet; the windows between are inside it already
+static void alias_window_open(uintptr_t *lo, uintptr_t *hi) {
+    uintptr_t W = alias_window(), al = (uintptr_t)g_alias, ae = al + g_alias_cap;
+    if (!W) return;
+    uintptr_t first = *lo & ~(W - 1), last = (*hi - 1) & ~(W - 1);
+    if (alias_window_empty(first, W)) *lo = first > al ? first : al;
+    if (alias_window_empty(last, W)) *hi = last + W < ae ? last + W : ae;
+}
+// Unmap (the bits already cleared): the host pages [lo, hi) the guest has no page left in go back to the system: in a window that still holds mapped pages as fresh
+// accessible zero pages, in one that holds none with the whole window, inaccessible. Their exposure bits are cleared where the range now holds zero pages
+static void alias_exposed_clear(uintptr_t lo, uintptr_t hi) {
+    uintptr_t pg = (uintptr_t)getpagesize();
+    for (uint64_t h = (lo - (uintptr_t)g_alias) / pg, last = (hi - 1 - (uintptr_t)g_alias) / pg; h <= last; ++h) g_alias_exposed[h >> 6] &= ~(UINT64_C(1) << (h & 63));
+}
+static void alias_window_release(uintptr_t lo, uintptr_t hi) {
+    uintptr_t W = alias_window(), al = (uintptr_t)g_alias, ae = al + g_alias_cap;
+    if (!W) { if (guest_release(lo, hi)) alias_exposed_clear(lo, hi); return; }   // fresh zero pages: alias_initialize has nothing to clear when they are mapped again
+    for (uintptr_t w = lo & ~(W - 1); w < hi; w += W) {
+        uintptr_t wl = w > al ? w : al, wh = w + W < ae ? w + W : ae, l = lo > wl ? lo : wl, h = hi < wh ? hi : wh;
+        if (alias_window_empty(w, W)) { if (guest_release(wl, wh)) alias_exposed_clear(wl, wh); continue; }
+        if (dm_gfx_guest_release(l, h) || mmap((void *)l, h - l, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != MAP_FAILED) {
+            plat_mem_name_guest((void *)l, h - l); alias_exposed_clear(l, h);   // (named: it merges with the window's other pages)
+        } else {   // the pages keep their old bytes and stay accessible; alias_initialize clears them when they are mapped again
+            int err = errno; static _Atomic int nred; if (atomic_fetch_add(&nred, 1) < 8) LOG("[RED] guest memory %#lx+%#lx not given back (errno %d): it stays resident", (unsigned long)l, (unsigned long)(h - l), err);
+            maps_red("UnmapPhysicalMemory mmap", l, h - l, err);
+        }
+    }
+}
+// PEANUTS(upstream-candidate) end
 
 static int memory_contains(uint64_t base, uint64_t capacity, uint64_t addr, uint64_t size) {
     return addr >= base && size <= capacity && addr - base <= capacity - size;
@@ -890,18 +936,16 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (changed && mhi > mlo) {
             if (commit) {
                 dm_gfx_guest_open((void *)mlo, mhi - mlo);
-                if (mprotect((void *)mlo, mhi - mlo, PROT_READ | PROT_WRITE)) {
-                    int err = errno; maps_red("MapPhysicalMemory mprotect", mlo, mhi - mlo, err);
+                uintptr_t plo = mlo, phi = mhi; alias_window_open(&plo, &phi);   // PEANUTS(upstream-candidate): whole windows (alias_window_open)
+                if (mprotect((void *)plo, phi - plo, PROT_READ | PROT_WRITE)) {   // PEANUTS(upstream-candidate): the window
+                    int err = errno; maps_red("MapPhysicalMemory mprotect", plo, phi - plo, err);   // PEANUTS(upstream-candidate): the window
                     die("SVC %#x mprotect %p+%#zx errno=%d", num, (void *)a, size, err);
                 }
                 dm_guest_write_prepare((void *)mlo, mhi - mlo);
             } else {
                 // the bits go first: a host reader (dm_guest_read_mapped) that finds a page mapped must not find it inaccessible
                 unmap_d = alias_pages(off, size, 0) * 4096; unmapped_bits = 1;
-                if (guest_release(mlo, mhi)) {   // fresh zero pages: alias_initialize has nothing to clear when they are mapped again
-                    for (uint64_t h = (mlo - (uintptr_t)g_alias) / pg, last = (mhi - 1 - (uintptr_t)g_alias) / pg; h <= last; ++h)
-                        g_alias_exposed[h >> 6] &= ~(UINT64_C(1) << (h & 63));
-                }
+                alias_window_release(mlo, mhi);   // PEANUTS(upstream-candidate): by windows (alias_window_release); fresh zero pages need no clearing when mapped again
             }
         }
         if (commit && changed) alias_initialize(off, size);

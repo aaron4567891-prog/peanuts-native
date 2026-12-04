@@ -423,6 +423,23 @@ final class Nup {
         return String.format(Locale.ROOT, "%016X", p.titleId);
     }
 
+    /** A collection member included at base/program/N; conventional, single-program NUPs do not have this tree. */
+    boolean hasProgram(String titleId) throws IOException {
+        Pkg p = base();
+        int n = Profile.program(titleId);
+        if (p == null || n == 0 || p.titleId != (Long.parseUnsignedLong(titleId, 16) & ~255L)) return false;
+        Node npdm = lookup(p, "program/" + n + "/exefs/main.npdm");
+        if (npdm == null || npdm.dir || npdm.size > 1 << 20) return false;
+        return Pack.programId(read(npdm, -1), file + ":base/program/" + n + "/exefs/main.npdm").equals(titleId);
+    }
+
+    String programRomfs(String titleId) throws IOException {
+        if (!hasProgram(titleId)) return null;
+        String path = "program/" + Profile.program(titleId) + "/romfs";
+        Node d = lookup(base(), path);
+        return d == null || !d.dir || d.childCount == 0 ? null : spec(file, "base", path);
+    }
+
     // ---- The tree ----
 
     private Node node(Source r, long id) throws IOException {

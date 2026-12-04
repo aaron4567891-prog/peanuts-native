@@ -1,7 +1,7 @@
 # kind: evidence  Bayonetta 3 shaders (PlatinumGames shader objects in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
 # column 5 records where each key first appears; this game has no PC version to pair with
 package	index	stage	dm_ctl_sha16	source
-ds_core.bin	0	domain	d890451d38d9edde	/root_000.pkz/shader.dat/DS_HMFlower00_XXXXXXXX.dso#PGSO
+ds_core.bin	0	domain	d890451d38d9edde	/v131072/root_000.pkz/shader.dat/DS_HMFlower00_XXXXXXXX.dso#PGSO
 ds_core.bin	1	domain	9251d4b4fa4f5511	/root_000.pkz/shader.dat/DS_Vanish05_XXXXWXXX.dso#PGSO
 ds_core.bin	2	domain	de621a435f49739c	/root_000.pkz/shader.dat/DS_Vanish05_XXXXWXXXN.dso#PGSO
 ds_core.bin	3	domain	ec2392b0678dc00d	/root_000.pkz/shader.dat/DS_Vanish05_XXXXXXXX.dso#PGSO
@@ -370,7 +370,7 @@ ps_core.bin	349	pixel	d616c5b58ba1267a	/root_000.pkz/shader.dat/PS_FP_HMEye_XXXX
 ps_core.bin	350	pixel	35a24c040aa1c6a1	/root_000.pkz/shader.dat/PS_FP_HMEye_XXXXXXXXXN.pso#PGSO
 ps_core.bin	351	pixel	101165bd42a82f2e	/root_000.pkz/shader.dat/PS_FP_HMFlower00_XDXXXXXXXG.pso#PGSO
 ps_core.bin	352	pixel	c9f420f93471553d	/root_000.pkz/shader.dat/PS_FP_HMFlower00_XXXXXXXXX.pso#PGSO
-ps_core.bin	353	pixel	ba0ebb82f3796ba1	/root_000.pkz/shader.dat/PS_FP_HMFlower00_XXXXXXXXXG.pso#PGSO
+ps_core.bin	353	pixel	ba0ebb82f3796ba1	/v131072/root_000.pkz/shader.dat/PS_FP_HMFlower00_XXXXXXXXXG.pso#PGSO
 ps_core.bin	354	pixel	1f319d748b9fc11c	/root_000.pkz/shader.dat/PS_FP_HMFrame00_XXXWXXXXDaX.pso#PGSO
 ps_core.bin	355	pixel	aba3307d02bfa068	/root_000.pkz/shader.dat/PS_FP_HMFrame00_XXXWXXXXDbX.pso#PGSO
 ps_core.bin	356	pixel	7e7545f486577c7e	/root_000.pkz/shader.dat/PS_FP_HMFrame00_XXXWXXXXR.pso#PGSO
@@ -2724,7 +2724,7 @@ vs_core.bin	301	vertex	30e054e7a6ded3a2	/root_000.pkz/shader.dat/VS_HMFlower00_S
 vs_core.bin	302	vertex	71036ec64db29667	/root_000.pkz/shader.dat/VS_HMFlower00_XXIXXXX.vso#PGSO
 vs_core.bin	303	vertex	dec0d467e24d0095	/root_000.pkz/shader.dat/VS_HMFlower00_XXIXXXXT.vso#PGSO
 vs_core.bin	304	vertex	2aac8b2621375bcf	/root_000.pkz/shader.dat/VS_HMFlower00_XXXXXXX.vso#PGSO
-vs_core.bin	305	vertex	69168da800e7e076	/root_000.pkz/shader.dat/VS_HMFlower00_XXXXXXXG.vso#PGSO
+vs_core.bin	305	vertex	69168da800e7e076	/v131072/root_000.pkz/shader.dat/VS_HMFlower00_XXXXXXXG.vso#PGSO
 vs_core.bin	306	vertex	c5e89f3f1f6b696c	/root_000.pkz/shader.dat/VS_HMFlower00_XXXXXXXT.vso#PGSO
 vs_core.bin	307	vertex	5013c6b343576c37	/root_000.pkz/shader.dat/VS_HMFlower00_XXXXXXXTG.vso#PGSO
 vs_core.bin	308	vertex	9f3f7fbfd358bfa8	/root_000.pkz/shader.dat/VS_HMFrame00_SXXXWXX.vso#PGSO
@@ -6425,3 +6425,8 @@ vs_eff.bin	1186	vertex	2fde974abf5e4085	/root_000.pkz/shaderefflayout.dat/Effect
 vs_eff.bin	1187	vertex	e7298ebda9f33a48	/root_000.pkz/shaderefflayout.dat/EffectLayout_StaticModel_PNT_T0.vso#PGSO
 vs_eff.bin	1188	vertex	1bb454acd402f8e6	/root_000.pkz/shaderefflayout.dat/EffectLayout_StaticModel_PN_T0.vso#PGSO
 vs_eff.bin	1189	vertex	06d66de551f4ce98	/root_000.pkz/shaderefflayout.dat/EffectLayout_StaticModel_P_T0.vso#PGSO
+ds_core.bin	6	domain	9095f70e7144d171	/v0/root_000.pkz/shader.dat/DS_HMFlower00_SXXXXXXXG.dso#PGSO
+ds_core.bin	7	domain	2fc2dfb77cbbfd69	/v0/root_000.pkz/shader.dat/DS_HMFlower00_XXXXXXXX.dso#PGSO
+ds_core.bin	8	domain	58f4741a134ddd83	/v0/root_000.pkz/shader.dat/DS_HMFlower00_XXXXXXXXG.dso#PGSO
+vs_core.bin	857	vertex	9ca129d68fb5d65a	/v0/root_000.pkz/shader.dat/VS_HMFlower00_XXXXXXXG.vso#PGSO
+ps_eff.bin	987	pixel	acc299f062cdbf84	/v0/root_000.pkz/autoshadereff.dat/PS_PSMASKEDGEMULDISTORTIONCOLOR_SXXMXXXRXXXDX.pso#PGSO

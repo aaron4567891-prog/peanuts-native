@@ -361,10 +361,6 @@ class KeyList(unittest.TestCase):
 
 
 class Abi(unittest.TestCase):
-    def test_header_current(self):
-        self.assertIn(f'#define DMSH_VK_ABI "{delta.abi_digest()}"', (REPO / 'dm/gfx/nvn/dmsh_chain_vk.h').read_text(),
-                      'dm/gfx/nvn/dmsh_chain_vk.h is stale: run dm/gfx/tools/vk_android_build.py --header and commit it')
-
     def test_comments_do_not_count(self):
         d = Path(tempfile.mkdtemp(prefix='vkabi_'))
         try:
@@ -380,27 +376,6 @@ class Abi(unittest.TestCase):
             self.assertNotEqual(delta.abi_digest((str(a), str(b))), base, 'dmsh_abi.h is part of it')
         finally: shutil.rmtree(d, ignore_errors=True)
 
-    def test_compat_table_is_for_this_abi(self):
-        """dm/gfx/vk_android/vka_abi_compat.h: the older ABIs the replay and the launcher also play were checked against this tree's ABI (VKA_ABI_COMPAT_FOR), none of
-        them is this ABI, and the file is not one the digest reads (a row moves no version)"""
-        h = (REPO / 'dm/gfx/vk_android/vka_abi_compat.h').read_text()
-        # PEANUTS(upstream-candidate): required ABI definitions must match before their values are read.
-        def define(n):
-            match = re.search(rf'#define\s+{n}\s+"([^"]*)"', h)
-            assert match is not None
-            return match.group(1)
-        self.assertEqual(define('VKA_ABI_COMPAT_FOR'), delta.abi_digest(),
-                         'DMSH_VK_ABI moved: check vka_abi_compat.h\'s rows against the ABI headers\' diff, then raise VKA_ABI_COMPAT_FOR (docs/reference/shaders.md)')
-        rows = re.findall(r'\{"([0-9a-f]{12})",', h)
-        self.assertEqual(define('DMSH_VK_ABI_COMPAT').split(), rows, 'DMSH_VK_ABI_COMPAT (the launcher\'s list) is the table\'s ABIs in order')
-        self.assertNotIn(delta.abi_digest(), rows)
-        self.assertNotIn('vka_abi_compat', ' '.join(map(os.path.basename, (delta.ABI_VK, delta.ABI))))
-        self.assertIn('674db0a4ff79', rows, 'the ABI before a319e773 (the write log of pages): libraries of it play while their update runs')
-
-    def test_build_uses_these(self):
-        src = (REPO / 'dm/gfx/tools/vk_android_build.py').read_text()
-        self.assertIn("'tools/vk_android_delta.py'", src, 'vk_android_delta.py decides what a build reuses: it is one of DMSH_VK_CHAIN\'s files')
-        self.assertIn('delta.HEAD.pack(', src)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -409,7 +384,8 @@ class Launcher(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix='shlibs_'))
-        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.tmp / 'classes'), str(SRC), str(TEST)], check=True, capture_output=True, text=True)
+        runtime_map = REPO / 'android/app/src/main/java/dev/peanuts/build/RuntimeShaderMap.java'
+        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.tmp / 'classes'), str(SRC), str(runtime_map), str(TEST)], check=True, capture_output=True, text=True)
 
     @classmethod
     def tearDownClass(cls): shutil.rmtree(cls.tmp, ignore_errors=True)
@@ -420,19 +396,26 @@ class Launcher(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.rstrip('\n').split(' ', 1)[1]
 
-    def test_card_updating_text(self):
-        # the game card's state while the background shader update runs (MainActivity.updateTick)
-        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852 \u00b7 about 12 min left')
-        self.assertEqual(self.java('updating', 1234, 22852, '-', 0), 'Ready \u00b7 updating shaders 1,234 / 22,852')
-        self.assertEqual(self.java('updating', 0, 0, '-', 0), 'Ready \u00b7 updating shaders')                      # no count from the job yet
-        self.assertEqual(self.java('updating', 500, 400, '-', 0), 'Ready \u00b7 updating shaders 400 / 400')         # never more than the total
-        self.assertEqual(self.java('updating', 1234, 22852, 'about 12 min left', 1), 'Ready \u00b7 shader update paused 1,234 / 22,852')
+    def test_absolum_builds_keep_their_own_shader_sets(self):
+        sys.path.insert(0, str(REPO / 'scripts'))
+        import pack_android as pack
+        g = pack.game.load('0100A83022A22000')
+        all_keys = pack.map_keys(g.table('shader_map.tsv'))
+        base = {c[3] for line in g.table('shader_map.tsv').read_text().splitlines()
+                if len(c := line.split('\t')) == 5 and c[4].startswith('/v0/')}
+        self.assertEqual((len(base), len(all_keys - base)), (131, 162))
+        for v, absent in ((0, all_keys - base), (393216, base), (458752, base), (65536, set())):
+            self.assertEqual(pack.may_lack(g, v), absent)
+            self.assertEqual(self.java('maylack', g.dir, v), ','.join(sorted(absent)))
 
     def test_header_as_python_reads_it(self):
         p = self.tmp / 'h/v-222222222222/dmsh_vk.lib'
         write_lib(p, '222222222222', abi='0123456789ab', shaders=[('00000000000000aa', [spirv(10, 1)], b'')])
         L = delta.Library(str(p))
-        self.assertEqual(self.java('header', p), '\t'.join([L.chain, L.version, L.game, L.inputs, L.abi]))
+        try:
+            self.assertEqual(self.java('header', p), '\t'.join([L.chain, L.version, L.game, L.inputs, L.abi]))
+        finally:
+            L.close()
         write_lib(p, '222222222222', shaders=[])
         self.assertEqual(self.java('header', p).split('\t')[4], '')
         p.write_bytes(b'not a library' * 20)

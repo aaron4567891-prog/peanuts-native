@@ -71,6 +71,26 @@ static void fastboot_apply(void) {
     }
     free(s);
 }
+// PEANUTS: the profile's host_env: KEY=VALUE host switches (separated by spaces or tabs) this game runs with by default, set only where the environment
+// (env.txt, the game's Extra environment, an Advanced switches row) does not set them already, so a player's own line always wins. Bayonetta 3:
+// DM_VK_PACE_PANEL=0 DM_VK_PRESENT_GRID=0, so its cutscenes run at 30.000 fps against their real-time voices on a panel slower than 60.000 Hz
+#ifdef __ANDROID__
+#pragma weak nxhost_env_changed
+void nxhost_env_changed(void);
+#endif
+static void host_env_apply(void) {
+    if (!*DM_GAME_HOST_ENV) return;
+    char *s = strdup(DM_GAME_HOST_ENV), *save = NULL; if (!s) return;
+    for (char *kv = strtok_r(s, " \t", &save); kv; kv = strtok_r(NULL, " \t", &save)) {
+        char *eq = strchr(kv, '='); if (!eq) continue; *eq = 0;
+        int had = getenv(kv) != NULL; if (!had) setenv(kv, eq + 1, 0);
+        LOG("profile host_env: %s=%s%s", kv, had ? getenv(kv) : eq + 1, had ? " (set by the environment, kept)" : "");
+    }
+    free(s);
+#ifdef __ANDROID__
+    if (nxhost_env_changed) nxhost_env_changed();   // the replay's cached switches (some read before this, with the window) read the environment again
+#endif
+}
 static void host_preload(int argc, char **argv) {
 #ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host (-PnxGenericHost=true): load the title's profile before anything below reads
     // DM_GAME_* (a profile/schema mismatch is a hard stop, never a silent default). DM_PROFILE_PATH is set by the launcher (GameActivity/PackService) beside DM_ROMFS;
@@ -85,6 +105,7 @@ static void host_preload(int argc, char **argv) {
 #endif
     g_t0_ns = proc_start_mono_ns();
     fastboot_apply();
+    host_env_apply();   // PEANUTS
     flags_init();
     if (argc < 2) die("usage: dmhost <dir> [mod...] [-- game arguments...]");
     // Time zone: the game converts absolute time to local time along two paths, both ending in the host libc -- nn::time::ToCalendarTime (hle_time.c, localtime_r) and the guest libc's

@@ -107,7 +107,6 @@ On Linux and macOS (x86-64 or arm64) the builder does that step itself for the g
 | Game | What the PC does | Checked |
 |---|---|---|
 | Pokémon Legends: Arceus (`01001F5010DFA000`) | decodes its Oodle Kraken archives with `unoodle` | 12,851 of 12,851 shader keys |
-| Pokémon Legends: Z-A (`0100F43008C44000`) | decodes its Trinity packs with `unoodle` | 28,603 of 28,603 shader keys on 2.0.2 with Mega Dimension |
 | Captain Tsubasa 2: World Fighters (`01009720213B0000`) | decodes its IoStore shader libraries with `unoodle` | 21,903 of 21,903 shader keys on version 1.0.6 |
 | Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2 (`0100AD80208A8000`) | reads inline IoStore shaders with `unoodle` | 128,449 shader keys on 1.80 |
 | FINAL FANTASY RESONANCE (`0100606026F12000`) | decodes its Unreal shader libraries (Oodle Mermaid) with `unoodle` | 73,496 of 73,496 keys on x86-64 Linux and on arm64 macOS; the shader package is the phone's byte for byte (Linux) |

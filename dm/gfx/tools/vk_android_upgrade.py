@@ -234,7 +234,13 @@ HOPS = [('c679ddfbc5db', 'c9337a3f4e01', '3d4e8bb1e1e8', '3d4e8bb1e1e8', hop_dua
         # bb3158fb: a domain shader's tessellation mode (primitive, spacing, vertex order) from its control section (+0x738/+0x73c/+0x744), which no library keeps (not in
         # the entry, the c1 bytes or the module: the old module holds the translator's default modes). Only domain modules change (finish, tess_modes_set), so a library
         # without a domain shader is this version's but for the header; one with any is refused
-        ('68162be2976c', '327c6383b614', '288a138fa7d1', '288a138fa7d1', pure_restamp, has_stage(VK['STAGE_TES']))]
+        ('68162be2976c', '327c6383b614', '288a138fa7d1', '288a138fa7d1', pure_restamp, has_stage(VK['STAGE_TES'])),
+        # PEANUTS: the same three tools changes over this fork's DMSH_CHAIN (10420969bdb3, the translator with the local-memory handle fix), whose libraries have
+        # versions of their own: the Duet distribution's 6874df3070a8 (0.1.7 with this fork) to this tree's. Each version is the tools digest at upstream's commit
+        # of that change (0e3fbbc1, 281219b1, 029fff9f) over this chain; check_header keeps refusing a library of another DMSH_CHAIN
+        ('6874df3070a8', '8216564a1b8e', '3d4e8bb1e1e8', '3d4e8bb1e1e8', hop_dual_store, None),
+        ('8216564a1b8e', '9c8876fc00b4', '3d4e8bb1e1e8', '288a138fa7d1', hop_type2_sampler, None),
+        ('9c8876fc00b4', '0826c32ac311', '288a138fa7d1', '288a138fa7d1', pure_restamp, has_stage(VK['STAGE_TES']))]
 
 
 def path_of(version, abi, target=None, hops_table=None):

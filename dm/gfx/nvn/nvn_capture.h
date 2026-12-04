@@ -57,6 +57,14 @@ static inline int cap_obj_kind(uint64_t v) { uint64_t t = v >> 56; return t > 0x
 static inline uint64_t cap_obj_index(uint64_t v) { return v & ((1ull << 56) - 1); }
 
 // Chunk payloads
+// PEANUTS: Vulkan SUBM optionally ends in this queue snapshot, taken before its first command. No pointers or guest command bytes.
+#define CAP_PATCH_TAG CAP_TAG('P', 'T', 'C', 'H')
+typedef struct { uint32_t tag; int32_t points; uint64_t queue; } cap_submit_patch;
+int cap_read_submit(const void *data, uint64_t bytes, uint32_t *nh, cap_submit_patch *patch);
+typedef struct { op_hdr set; int32_t points, pad; op_hdr end; } cap_patch_list;
+static inline cap_patch_list cap_patch_begin(int32_t points) {
+    return (cap_patch_list){{OP_PATCH_SIZE, 16}, points, 0, {OP_END, 8}};
+}
 typedef struct { uint32_t index, kind; uint64_t old_lo, size; } cap_regn;   // kind 0: pool storage, 1: memory a record points to outside the pools (deferred handles, event words)
 typedef struct { uint64_t mem, size; } cap_padd;                             // mem: CAP_ADDR
 typedef struct { uint32_t index, flags; uint64_t mem, size; int32_t vmode, pad; } cap_pobj;

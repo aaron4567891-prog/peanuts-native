@@ -561,6 +561,11 @@ void nxhost_rumble_route(int player, bool on) { dm_haptics_route(player, on); }
 
 // ---- Lifecycle ----
 static pthread_mutex_t g_lc_mu = PTHREAD_MUTEX_INITIALIZER;
+// PEANUTS: one FIFO per game process, not per Activity. Only posting and the requested pause flag
+// need this lock. The worker owns the applied state below and never holds the lock across a drain.
+static plat_queue_t *g_lc_queue;
+static int g_pause_requested;
+enum { LC_AUDIO_LOST = 6, LC_AUDIO_GAINED, LC_AUDIO_ROUTE };
 // The app is suspended while it is in the background (onStop) or paused (the user's Pause, or the screen coming back with pause-on-return on: events 4 / 5): the guest clock
 // frozen, the graphics drained and gated, the guest threads stopped (dm_guest_suspend), audio suspended, and the game told Background (focus 3, after OutOfFocus 2 as the
 // system does). Coming out of it (neither left) the game is OutOfFocus (2), and InFocus (1) only once the activity is resumed as well
@@ -615,33 +620,47 @@ static void suspend_apply(const char *why) {
         if (g_resumed) dm_focus_set(1);
     }
 }
-void nxhost_audio_interrupt(bool on) {
-    pthread_mutex_lock(&g_lc_mu);
-    if (g_intr != on) { g_intr = on; LOG("audio: %s", on ? "focus lost (interruption)" : "focus back"); audio_apply(); dm_haptics_suspend(DM_HAPTICS_INTERRUPTED, on); }
-    pthread_mutex_unlock(&g_lc_mu);
-}
-void nxhost_audio_route_changed(void) { LOG("audio: the output device changed; opening the streams again"); dm_audio_reset(); }
 static void input_release(void) {   // what is held when the app leaves the screen is let go: the game must not see a button stuck down
     pthread_mutex_lock(&g_mu);
     for (int p = 0; p < DM_PLAYERS; p++) if (g_slots.owner[p]) { memset(&g_pad[p], 0, sizeof g_pad[p]); g_pad[p].map = pad_map(); dm_pad_set_player(p, 0, 0, 0, 0, 0); }
     touch_release_all();
     pthread_mutex_unlock(&g_mu);
 }
-void nxhost_lifecycle(int ev) {
-    pthread_mutex_lock(&g_lc_mu);
+static void lifecycle_apply(void *arg) {
+    int ev = (int)(intptr_t)arg;
     switch (ev) {
-    case 0: g_resumed = 0; input_release(); if (!g_susp) dm_focus_set(2); dm_haptics_suspend(DM_HAPTICS_INACTIVE, 1); break;   // onPause
+    case 0: g_resumed = 0; if (!g_susp) dm_focus_set(2); dm_haptics_suspend(DM_HAPTICS_INACTIVE, 1); break;                       // onPause
     case 1: g_bg = 1; suspend_apply(g_pause ? "background (paused)" : "background"); break;                                    // onStop
     case 2: g_bg = 0; suspend_apply("foreground"); if (g_pause) LOG("[lifecycle] foreground, paused: the game waits for a tap"); break;   // onStart
     case 3: g_resumed = 1; dm_haptics_suspend(DM_HAPTICS_INACTIVE, 0); if (!g_susp) dm_focus_set(1); break;                     // onResume
-    case 4: if (!g_pause) { g_pause = 1; input_release(); suspend_apply("paused"); } break;                                   // Pause (the in-game panel, or the return)
+    case 4: if (!g_pause) { g_pause = 1; suspend_apply("paused"); } break;                                                     // Pause (the in-game panel, or the return)
     case 5: if (g_pause) { g_pause = 0; suspend_apply("continued"); } break;                                                    // the tap that continues
-    default: LOG("[RED] nxhost_lifecycle: unknown event %d", ev);
+    case LC_AUDIO_LOST: case LC_AUDIO_GAINED: {
+        int on = ev == LC_AUDIO_LOST;
+        if (g_intr != on) { g_intr = on; LOG("audio: %s", on ? "focus lost (interruption)" : "focus back"); audio_apply(); dm_haptics_suspend(DM_HAPTICS_INTERRUPTED, on); }
+        break;
     }
+    case LC_AUDIO_ROUTE: LOG("audio: the output device changed; opening the streams again"); dm_audio_reset(); break;
+    }
+}
+static void lifecycle_post(int ev) {
+    pthread_mutex_lock(&g_lc_mu);
+    if (!g_lc_queue) g_lc_queue = plat_queue_create("dm-lifecycle");
+    // Release now: a delayed onPause must not clear new foreground input. A recreated Activity
+    // also needs the last requested pause without waiting for a reserved present ticket.
+    if (ev == 0 || (ev == 4 && !g_pause_requested)) input_release();
+    if (ev == 4 || ev == 5) g_pause_requested = ev == 4;
+    plat_queue_async(g_lc_queue, lifecycle_apply, (void *)(intptr_t)ev);
     pthread_mutex_unlock(&g_lc_mu);
 }
+void nxhost_lifecycle(int ev) {
+    if (ev < 0 || ev > 5) { LOG("[RED] nxhost_lifecycle: unknown event %d", ev); return; }
+    lifecycle_post(ev);
+}
+void nxhost_audio_interrupt(bool on) { lifecycle_post(on ? LC_AUDIO_LOST : LC_AUDIO_GAINED); }
+void nxhost_audio_route_changed(void) { lifecycle_post(LC_AUDIO_ROUTE); }
 int nxhost_paused(void) {
-    pthread_mutex_lock(&g_lc_mu); int p = g_pause; pthread_mutex_unlock(&g_lc_mu);
+    pthread_mutex_lock(&g_lc_mu); int p = g_pause_requested; pthread_mutex_unlock(&g_lc_mu);
     return p;
 }
 

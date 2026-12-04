@@ -84,7 +84,7 @@ def tsv_rows(path):
 # and not paced, or fps_owned_default); since then they start at FrameRateCaps.defaultLimit (60 fps), the owner's call of 2026-11-24
 OWNED_BEFORE = {
     '01001B300B9BE000', '01002C9022770000', '01004D300C5AE000', '01006000040C2000', '010065301A2E0000', '010069401ADB8000', '01006AE02236C000',
-    '01006F600FFC8000', '01006F8002326000', '01007A2027548000', '010085500130A000', '010097F018538000', '0100DAE01E4C8000', '0100F7E00C70E000',
+    '01006F600FFC8000', '01006F8002326000', '01007A2027548000', '010085500130A000', '010097F018538000', '0100ACD0163D0000', '0100DAE01E4C8000', '0100F7E00C70E000',
     '01008FE00E2F6000',   # PEANUTS: One Piece Pirate Warriors 4 (#714): 30 and 60 fps both at normal game speed on the contributor's runs
     '010021C000B6A000',   # PEANUTS: The Binding of Isaac: Afterbirth+ (#1188): 20, 30 and 60 fps at normal game speed with Repentance on an AYN Thor; starts at 60
     '0100C9302832C000',   # PEANUTS: K-Pop Rising 1.0.6962: Game owned and 60 fps verified on Thor.
@@ -124,7 +124,8 @@ class StatsCapJvm(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); (d / 'stub').mkdir()
             (d / 'stub/BuildConfig.java').write_text(stub)
-            srcs = [SRC / f'{n}.java' for n in ('Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs', 'FrameRateCaps')]
+            srcs = [SRC / f'{n}.java' for n in ('Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nacp', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs', 'FrameRateCaps')]
+            srcs += [SRC.parent.parent / 'peanuts/build/RuntimeShaderMap.java', SRC / 'EmbeddedInput.java']   # PEANUTS: ShaderLibs and DumpLayout's dependencies in this fork
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

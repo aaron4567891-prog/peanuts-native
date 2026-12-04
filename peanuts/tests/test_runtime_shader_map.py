@@ -26,8 +26,16 @@ public final class RuntimeShaderMapTest {
             if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
             else if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
-            else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], java.util.Arrays.asList(args[4].split(","))));
-            else if (args.length > 3) System.out.println(RuntimeShaderMap.missingStatic(new FileInputStream(args[0]), args[1], new File(args[2])));
+            else if (args.length > 3 && args[3].equals("bootstrap")) {
+                RuntimeShaderMap.requireCaptureBootstrap(new FileInputStream(args[0]), args[1], 327680, new File(args[2]));
+                System.out.println("capture only");
+            }
+            else if (args.length > 3 && args[3].startsWith("coverage=")) {
+                RuntimeShaderMap.Coverage c = RuntimeShaderMap.coverage(new FileInputStream(args[0]), args[1], Long.parseLong(args[3].substring(9)), new File(args[2]));
+                System.out.println(c.text());
+            }
+            else if (args.length > 4) System.out.println(RuntimeShaderMap.matchesBuild(new FileInputStream(args[0]), args[1], args[3].substring(7), java.util.Arrays.asList(args[4].split(","))));
+            else if (args.length > 3) System.out.println(RuntimeShaderMap.missingStatic(new FileInputStream(args[0]), args[1], new File(args[2]), args[3].substring(7)));
             else if (args.length > 2) System.out.println(RuntimeShaderMap.missing(new FileInputStream(args[0]), args[1], new File(args[2])));
             else System.out.println(RuntimeShaderMap.compilesAtRunTime(new FileInputStream(args[0]), args[1]));
         } catch (IOException e) {
@@ -42,7 +50,7 @@ public final class RuntimeShaderMapTest {
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def detect(self, entries, title, library=None, static=False, builds=None):
+    def detect(self, entries, title, library=None, static=False, builds=None, coverage_version=None, bootstrap=False, pack_version=''):
         archive = self.root / 'tools.zip'
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
             for name, text in entries.items():
@@ -50,8 +58,12 @@ public final class RuntimeShaderMapTest {
         args = ['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', str(archive), title]
         if library is not None:
             args.append(str(library))
+        if bootstrap:
+            args.append("bootstrap")
         if static:
-            args.append("static")
+            args.append(f"static={pack_version}")
+        if coverage_version is not None:
+            args.append(f"coverage={coverage_version}")
         if builds is not None:
             args.append(builds)
         r = subprocess.run(args,
@@ -99,15 +111,26 @@ public final class RuntimeShaderMapTest {
         header = bytearray(128)
         struct.pack_into('<II', header, 0, 0x4B56534D, 1)
         header[40:56] = title.encode('ascii')
-        struct.pack_into('<II', header, 72, len(keys), 128)
-        rows = bytearray()
+        keys = sorted(keys, key=lambda item: int(item[0], 16))
+        count = len(keys)
+        bind_off = 128 + 64 * count
+        mod_off = bind_off
+        module_count = sum(modules for _, modules in keys)
+        blob_off = (mod_off + 16 * module_count + 15) // 16 * 16
+        struct.pack_into('<IIIIIIQQ', header, 72, count, 128, 0, bind_off, module_count, mod_off, blob_off, 20 * module_count)
+        rows, mods, blob = bytearray(), bytearray(), bytearray()
         for key, modules in keys:
             entry = bytearray(64)
             struct.pack_into('<Q', entry, 0, int(key, 16))
             entry[17] = modules
+            struct.pack_into('<I', entry, 20, len(mods) // 16)
             rows += entry
+            for variant in range(modules):
+                mods += struct.pack('<IIIBBH', len(blob), 20, 20, variant, 0, 0)
+                blob += struct.pack('<IIIII', 0x07230203, 0x00010000, 0, 1, 0)
         p = self.root / 'dmsh_vk.lib'
-        p.write_bytes(header + rows)
+        data = header + rows + mods
+        p.write_bytes(data + bytes(blob_off - len(data)) + blob)
         return p
 
     def test_adopted_three_houses_library_missing_runtime_shaders(self):
@@ -121,8 +144,14 @@ public final class RuntimeShaderMapTest {
         # No job.json is needed: the incomplete library itself is sufficient evidence.
         lib = self.library(title, [(key, 1) for key in sorted(static)])
         self.assertEqual(self.detect(entries, title, lib), '9')
+        entries[f'dm/games/{title}/game.tsv'] = (REPO / f'dm/games/{title}/game.tsv').read_text()
+        self.assertEqual(self.detect(entries, title, lib, bootstrap=True), 'capture only')
+        self.assertIn('9 required IDs missing', self.detect(entries, title, lib, coverage_version=327680))
+        swapped = (static - {min(static)}) | {min(runtime)}
+        self.assertTrue(self.detect(entries, title, self.library(title, [(k, 1) for k in swapped]), bootstrap=True).startswith('error:'))
         lib = self.library(title, [(key, 1) for key in sorted(static | runtime)])
         self.assertEqual(self.detect(entries, title, lib), '0')
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=327680), '1372/1372 native shaders (complete)')
 
     def test_entry_without_modules_is_still_missing(self):
         title = '0100000000000001'
@@ -132,13 +161,106 @@ public final class RuntimeShaderMapTest {
         lib = self.library(title, [('ffffffffffffffff', 1)])
         self.assertEqual(self.detect(entries, title, lib), '0')
 
+    def profile(self, title='0100000000000001'):
+        return {
+            f'dm/games/{title}/game.tsv': 'build\tv0\t1.0.0\tmain=' + 'a' * 32 + '\nshader_versions\tv0 v1\n',
+            f'dm/games/{title}/shader_map.tsv':
+                'vs_base.bin\t0\tvertex\t0000000000000001\t/base/file\n'
+                'vs_later.bin\t1\tvertex\t0000000000000002\t/v1/file\n'
+                'vs_optional.bin\t2\tvertex\t0000000000000003\t/optional/file\n',
+            f'dm/games/{title}/shader_optional.tsv': '0000000000000003\toptional in registered builds\n',
+        }
+
+    def test_embedded_applies_version_and_declared_optional_membership(self):
+        title = '0100000000000001'
+        entries = self.profile(title)
+        lib = self.library(title, [('1', 1)])
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=0), '1/1 native shaders (complete)')
+        # Neither a selected set nor a capture source excuses a required current-version shader.
+        entries[f'dm/games/{title}/shader_seen.tsv'] = '0000000000000002\n'
+        entries[f'dm/games/{title}/shader_map.tsv'] += 'vs_capture.bin\t3\tvertex\t0000000000000004\t/glslc_capture/boot.glslc\n'
+        self.assertIn('required IDs missing: [0000000000000004]', self.detect(entries, title, lib, coverage_version=0))
+        self.assertTrue(self.detect(entries, title, lib, coverage_version=2).startswith('error: '))
+        self.assertTrue(self.detect({'README': 'no profile'}, title, lib, coverage_version=0).startswith('error: '))
+
+    def test_embedded_shared_key_is_not_exclusive_to_another_version(self):
+        title = '0100000000000001'
+        entries = self.profile(title)
+        entries[f'dm/games/{title}/shader_map.tsv'] += 'vs_shared.bin\t3\tvertex\t0000000000000002\t/base/shared\n'
+        lib = self.library(title, [('1', 1)])
+        self.assertIn('0000000000000002', self.detect(entries, title, lib, coverage_version=0))
+
+    def test_sky_embedded_coverage_requires_overlapping_keys(self):
+        title = '01002C9022770000'
+        root = f'dm/games/{title}/'
+        entries = {root + name: (REPO / root / name).read_text() for name in ('game.tsv', 'shader_map.tsv')}
+        rows = [c for c in (line.split('\t') for line in entries[root + 'shader_map.tsv'].splitlines())
+                if len(c) >= 5 and c[0].endswith('.bin')]
+        absent_107 = {'d73bbf5447ad0a87', '2e782502668d7cea', 'e263c58c8ed74c8a', '174db9aa7660c808',
+                      'f2f1ad1cd2632736', '97af144af2725b76', '49debe757bdabeff', '1903d5554aad3454', '453d5d926b12938b'}
+        keys_107 = {c[3] for c in rows} - absent_107
+        lib = self.library(title, [(key, 1) for key in keys_107])
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=393216), '6602/6602 native shaders (complete)')
+        ids_107 = 'main=8963a531fa7f27a52323081ace0f2f6e,subsdk0=fc537f0b21c880e89d6f247d22a150ca,sdk=148394139d9d26ca8afd5c9ba5d30601'
+        self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=393216, builds=ids_107), 'true')
+        self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=458752, builds=ids_107), 'false')
+        self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=393216), '0')
+        for key in ('69e046bcfd7a826b', 'ba4980cf236273e4'):
+            lib = self.library(title, [(k, 1) for k in keys_107 - {key}])
+            self.assertIn(f'required IDs missing: [{key}]', self.detect(entries, title, lib, coverage_version=393216))
+            self.assertEqual(self.detect(entries, title, lib, static=True, pack_version=393216), '1')
+        lib = self.library(title, [(c[3], 1) for c in rows if not c[4].startswith('/v196608/')])
+        self.assertEqual(self.detect(entries, title, lib, static=True), '0')
+
+    def test_embedded_rejects_zero_modules_and_truncated_blob_or_module_ranges(self):
+        title = '0100000000000001'
+        entries = self.profile(title)
+        lib = self.library(title, [('1', 0)])
+        self.assertIn('zero-module', self.detect(entries, title, lib, coverage_version=0))
+        lib = self.library(title, [('1', 1)])
+        lib.write_bytes(lib.read_bytes()[:-1])
+        self.assertTrue(self.detect(entries, title, lib, coverage_version=0).startswith('error: '))
+        lib = self.library(title, [('1', 1)])
+        damaged = bytearray(lib.read_bytes())
+        struct.pack_into('<I', damaged, 128 + 64, 0xffffffff)
+        lib.write_bytes(damaged)
+        self.assertIn('truncated shader module', self.detect(entries, title, lib, coverage_version=0))
+        lib = self.library(title, [('1', 1)])
+        damaged = bytearray(lib.read_bytes())
+        damaged[-20:] = bytes(20)
+        lib.write_bytes(damaged)
+        self.assertIn('Invalid shader module payload', self.detect(entries, title, lib, coverage_version=0))
+
+    def test_hogwarts_only_reviewed_pair_and_contract_may_be_omitted(self):
+        title = '0100F7E00C70E000'
+        root = f'dm/games/{title}/'
+        entries = {root + name: (REPO / root / name).read_text()
+                   for name in ('game.tsv', 'shader_map.tsv', 'vk_delta.tsv')}
+        keys = {c[3] for c in (line.split('\t') for line in entries[root + 'shader_map.tsv'].splitlines())
+                if len(c) >= 5 and c[0].endswith('.bin')}
+        self.assertEqual(len(keys), 65047)
+        approved = {'6d69c07dd8606f7e', 'd30cc1c32b57b33f'}
+        lib = self.library(title, [(key, 1) for key in keys - approved])
+        result = self.detect(entries, title, lib, coverage_version=327680)
+        self.assertEqual(result, '65045/65047 native shaders with 2 known exceptions: 6d69c07dd8606f7e, d30cc1c32b57b33f')
+        third = min(keys - approved)
+        lib = self.library(title, [(key, 1) for key in keys - approved - {third}])
+        self.assertTrue(self.detect(entries, title, lib, coverage_version=327680).startswith('error: '))
+        self.assertTrue(self.detect(entries, title, lib, coverage_version=0).startswith('error: '))
+        lib = self.library(title, [(key, 0 if key == '6d69c07dd8606f7e' else 1) for key in keys])
+        self.assertIn('zero-module', self.detect(entries, title, lib, coverage_version=327680))
+        lib = self.library(title, [(key, 1) for key in keys])
+        self.assertEqual(self.detect(entries, title, lib, coverage_version=327680), '65047/65047 native shaders (complete)')
+        entries[root + 'vk_delta.tsv'] = entries[root + 'vk_delta.tsv'].replace('6d69c07dd8606f7e\t-', '6d69c07dd8606f7e\t' + '0' * 16)
+        self.assertIn('exception contract changed', self.detect(entries, title, lib, coverage_version=327680))
+
     def test_invalid_library_does_not_report_complete(self):
         title = '0100000000000001'
         entries = {f'dm/games/{title}/shader_map.tsv': 'vs_runtime.bin\t0\tvertex\t1234\t/glslc_capture/a.glslc\n'}
         lib = self.library('0100000000000002', [('1234', 1)])
         self.assertTrue(self.detect(entries, title, lib).startswith('error: '))
         lib = self.library(title, [('1234', 1)])
-        lib.write_bytes(lib.read_bytes()[:-1])
+        lib.write_bytes(lib.read_bytes()[:128 + 63])
         self.assertTrue(self.detect(entries, title, lib).startswith('error: '))
 
     def test_profile_without_captures_does_not_need_library(self):

@@ -25,6 +25,7 @@ final class Profile {
     String delta = "";   // the shader delta manifest's "from" rows: "version=shaders to translate", ',' between them (ShaderLibs.toTranslate)
     String stamp = "";   // its "stamp" rows: "version:old SHA-256:new SHA-256", ';' between them (ShaderLibs.restamp)
     String resolution = "";   // what Game resolution sets (build.gradle resolutionOf): "window", "scale:<choice>=<scale>/<console|handheld>,…" or "" (nothing: not offered)
+    String guestVulkanVersion = "";   // Switch builds that use a native Vulkan loader, not the updates’ NVN driver
     String gpuTs = "submission";   // game.tsv gpu_timestamps (build.gradle gpuTsOf): "segment" or "submission", what the host does without DM_NVN_GPU_TS (Game settings › GPU timing)
     String window = "";   // game.tsv android_window (build.gradle windowOf): the default Game resolution when the player chose none (Prefs.gameWindow), "" for the main screen's
     boolean vegetationDetail;
@@ -696,6 +697,7 @@ final class Profile {
             p.localPlay = c.length > 45 ? c[45] : "";   // PEANUTS: local_play (Peanuts Local)
             p.threadTuning = c.length > 46 ? c[46] : "";   // PEANUTS: android_thread_tuning
             p.fpsCeilingOnly = c.length > 47 && c[47].equals("1");   // PEANUTS: fps_ceiling_only (the profile's timing gates follow its presentation limit)
+            p.guestVulkanVersion = c.length > 48 ? c[48] : "";   // PEANUTS: this fork's column after fps_ceiling_only (guest_vulkan_version)
             out.add(p);
         }
         return Collections.unmodifiableList(out);
@@ -736,6 +738,8 @@ final class Profile {
     static String missing(String titleId, String name) {
         if (of(titleId) != null) return null;
         Profile other = otherPrograms(titleId).isEmpty() ? null : otherPrograms(titleId).get(0);
+        if (other != null && other.titleId.startsWith(titleId.substring(0, 2)))
+            return "This dump of " + titleId + " does not contain " + other.name + " (program " + program(other.titleId) + "). Import the complete collection to include that program.";
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
             return "These game files hold only the Switch game. This app version runs " + other.name + ", which they do not hold. Dump the game again with its "   // PEANUTS: build text in the player's words (0.1.8)
                     + "Nintendo Switch 2 Edition upgrade, then add the new game files.";

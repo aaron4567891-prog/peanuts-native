@@ -93,9 +93,9 @@ final class Upstream {
 
     // ---- Pack / titles ----
 
-    /** Pack.titleIdOf(game): a .nup's or a dump folder's base title id */
+    /** The game the folder's card actually prepares, which may be a supported collection member. */
     static String titleIdOf(File game) throws ReflectiveOperationException {
-        return str(call(k("Pack"), null, "titleIdOf", new Class<?>[] {File.class}, game));
+        return str(call(k("Pack"), null, "playableIdOf", new Class<?>[] {File.class}, game));
     }
 
     /** Pack.read(dir), or null when it does not read */

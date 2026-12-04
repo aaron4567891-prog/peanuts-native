@@ -52,7 +52,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [13 Sentinels: Aegis Rim](01003FC01670C000/README.md) | `01003FC01670C000` | 1.10 | 11.4.3 | Vanillaware's engine | NVN |
 | [13 Sentinels: Aegis Rim, Asian release](01008D7016438000/README.md) | `01008D7016438000` | 1.00 (base) | 11.4.3 | Vanillaware's engine | NVN |
 | [13 Sentinels: Aegis Rim, Japanese release](010045C014650000/README.md) | `010045C014650000` | 1.00 (base) | 10.8.2 | Vanillaware's engine | NVN |
-| [Absolum](0100A83022A22000/README.md) | `0100A83022A22000` | 1.1.2 | 18.3.2 | FNA / .NET NativeAOT (FNA3D's NVN driver) | NVN |
+| [Absolum](0100A83022A22000/README.md) | `0100A83022A22000` | 1.0.0 (base), 1.1.1, 1.1.2 | 18.3.2 | FNA / .NET NativeAOT | SDL GPU / Vulkan (base); NVN (updates) |
 | [Ace Attorney Investigations Collection](010005501E68C000/README.md) | `010005501E68C000` | 1.0.0.2 | 17.5.3 | Unity 2022.3.17f1 IL2CPP | NVN |
 | [Advance Wars 1+2: Re-Boot Camp](0100300012F2A000/README.md) | `0100300012F2A000` | 1.0.0 (base) | 10.4.1 | Unity 2020.2.1f3 IL2CPP | NVN |
 | [AI: THE SOMNIUM FILES](010089B00D09C000/README.md) | `010089B00D09C000` | 1.0.1 | 6.4.2 | Unity 2017.4.17f1 IL2CPP | NVN |
@@ -75,6 +75,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Blasphemous](0100698009C6E000/README.md) | `0100698009C6E000` | 1.0.8 | 8.3.1 | Unity 2017.4.28f1 IL2CPP, FMOD | NVN |
 | [Blasphemous 2](010040801A4C8000/README.md) | `010040801A4C8000` | 1.0.8 | 15.3.2 | Unity 2021.3.20f1 IL2CPP, FMOD | NVN |
 | [Bluey: The Videogame](01008C2019598000/README.md) | `01008C2019598000` | 1.0.13 | 19.3.14 | Unity 2022.3.62f2 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Borderlands 3 Ultimate Edition](01009970122E4000/README.md) | `01009970122E4000` | 1.0.3 | 16.2.3 | Unreal Engine 4.20 (Gearbox / Saber / Fractured Byte), Havok, Wwise, Bink 2 | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Brain Memory Training Academy](0100F5D01DA3A000/README.md) | `0100F5D01DA3A000` | 1.0.0 (base) | 16.2.4 | Unity 2022.3.5f1 IL2CPP | NVN |
 | [Broforce](010060A00B53C000/README.md) | `010060A00B53C000` | 1.1.3167 | 5.4.0 | Unity 2017.4.7f1 IL2CPP, FMOD | NVN <!-- PEANUTS: a Peanuts profile, run on Android only --> |
 | [Captain Tsubasa 2: World Fighters](01009720213B0000/README.md) | `01009720213B0000` | 1.0.6 | 18.3.1 | Unreal, Wwise | NVN <!-- PEANUTS: Peanuts-only profile --> |
@@ -89,12 +90,14 @@ One row per profile; the notes are each profile's `README.md`.
 | [Crash Team Racing Nitro-Fueled](0100F9F00C696000/README.md) | `0100F9F00C696000` | 1.0.15 | 8.2.0 | Vicarious Visions' Alchemy | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [CRISIS CORE –FINAL FANTASY VII– REUNION](01004BC0166CC000/README.md) | `01004BC0166CC000` | 1.0.0 | 13.3.0 | Unreal Engine 4.27 | NVN <!-- PEANUTS: Android bring-up --> |
 | [Cult of the Lamb](01002E7016C46000/README.md) | `01002E7016C46000` | 1.5.28 | 19.3.14 | Unity 2022.3.62f3 IL2CPP, FMOD | NVN |
+| [CRISIS CORE –FINAL FANTASY VII– REUNION](01004BC0166CC000/README.md) | `01004BC0166CC000` | 1.0.0 | 13.3.0 | Unreal Engine 4.27 | NVN <!-- PEANUTS: Android bring-up --> |
 | [Cuphead](0100A5C00D162000/README.md) | `0100A5C00D162000` | 1.3.7 | 5.5.0 | Unity 2017.4.9f1 IL2CPP | NVN |
 | [DARK SOULS: REMASTERED](01004AB00A260000/README.md) | `01004AB00A260000` | 1.0.3 | 4.5.0 | FromSoftware's engine | NVN |
 | [DAVE THE DIVER](010097F018538000/README.md) | `010097F018538000` | 1.0.6.1267 | 20.5.29 | Unity 6000.0.52f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Devil May Cry 3 Special Edition](01007B600D5BC000/README.md) | `01007B600D5BC000` | 1.0.0, 1.0.1 | 8.2.0 | Capcom MT Framework, FMOD, NintendoSDK_movie | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Dead Cells](0100646009FBE000/README.md) | `0100646009FBE000` | 1.25.0 | 13.3.5 | Heaps / HashLink (HL/C) | NVN |
 | [DEAD OR ALIVE Xtreme 3 Scarlet](01009CC00C97C000/README.md) | `01009CC00C97C000` | 1.0.6 | 6.4.2 | Koei Tecmo's KTGL | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles](0100309016E7A000/README.md) | `0100309016E7A000` | 1.53 (update over base 1.0.0) | 10.4.0 | Unreal Engine 4 | NVN <!-- PEANUTS --> |
 | [Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2](0100AD80208A8000/README.md) | `0100AD80208A8000` | 1.80 | 16.2.3 | Unreal Engine 5.3.2 | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Diablo III: Eternal Collection](01001B300B9BE000/README.md) | `01001B300B9BE000` | 2.7.7.92380 | 8.2.0 | Blizzard's engine, FMOD | NVN |
 | [Digimon Story Time Stranger](010062E01FE0C000/README.md) | `010062E01FE0C000` | 1.2.2 | 20.5.21 | Media.Vision's engine (MVGL archives), CRIWARE | NVN <!-- PEANUTS: Peanuts-only profile --> |
@@ -103,11 +106,13 @@ One row per profile; the notes are each profile's `README.md`.
 | [Donkey Kong Bananza](040074A01BF12000/README.md) | `040074A01BF12000` | v458752 (Switch 2) | 20.5.19 (Ounce) | Nintendo EPD (sead / agl / gsys) | NVN2 |
 | [Donkey Kong Country Returns HD](01009D901BC56000/README.md) | `01009D901BC56000` | 1.1.0 | 18.3.5 | Unity 6000.0.28f1 IL2CPP | NVN |
 | [Donkey Kong Country: Tropical Freeze](0100C1F0051B6000/README.md) | `0100C1F0051B6000` | 1.0.2 | 4.4.0 | Retro Studios' engine | NVN |
+| [DOOM Eternal](0100B1A00D8CE000/README.md) | `0100B1A00D8CE000` | 1.15 | 12.3.1 | id Tech 7, Havok, Wwise | NVN |
 | [Double Dragon Revive](01006AE02236C000/README.md) | `01006AE02236C000` | 1.0.0, N1.10 | 18.3.1 | Unreal Engine 5.4.3 | NVN <!-- PEANUTS: host bring-up; Android gameplay unverified --> |
 | [DRAGON BALL FIGHTERZ](0100A250097F0000/README.md) | `0100A250097F0000` | 1.0.0 (base) | 4 | Unreal Engine 4.18 (RED) | NVN <!-- PEANUTS: Android bring-up --> |
 | [DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET](010051C0134F8000/README.md) | `010051C0134F8000` | 1.70 | 9.3.1 | Unreal Engine 4 | NVN <!-- PEANUTS: Android bring-up --> |
 | [DRAGON QUEST I & II HD-2D Remake](0100D7C01F254000/README.md) | `0100D7C01F254000` | 1.0.2 | 18.3.2 | Unreal Engine 4.27.2 | NVN |
 | [DRAGON QUEST III HD-2D Remake](01003E601E324000/README.md) | `01003E601E324000` | 1.1.2 | 16.2.6 | Unreal Engine 4.27 | NVN |
+| [Dragon Quest Monsters: The Dark Prince](0100A77018EA0000/README.md) | `0100A77018EA0000` | 1.0.0 (bring-up; stalls on Odin 2 and Thor) | 13.3.5 | Unity 2020.3.32f1 | NVN <!-- PEANUTS: base-game bring-up profile --> |
 | [DRAGON QUEST VII Reimagined](0100A9D01C446000/README.md) | `0100A9D01C446000` | 1.2.0 | 19.3.1 | Unreal Engine 4.27 | NVN |
 | [DRAGON QUEST XI S: Echoes of an Elusive Age – Definitive Edition](01006C300E9F0000/README.md) | `01006C300E9F0000` | 1.0.4 | 7.3.2 | Unreal Engine 4.18 | NVN |
 | [EA SPORTS FC 27](0100C49025D3E000/README.md) | `0100C49025D3E000` | 1.8d.6523 | 22.2.0 | Frostbite 2025.1.2 (its NVN renderer in an NRO) | NVN |
@@ -136,6 +141,8 @@ One row per profile; the notes are each profile's `README.md`.
 | [Hyrule Warriors: Age of Imprisonment](04003F40232DE000/README.md) | `04003F40232DE000` | v196608 (Switch 2) | 20.5.15 (Ounce) | Koei Tecmo's KTGL | NVN2 |
 | [Hyrule Warriors: Definitive Edition](0100AE00096EA000/README.md) | `0100AE00096EA000` | 1.0.1 | 3.5.1 | Koei Tecmo's KTGL | NVN |
 | [K-Pop Rising - Dream to Shine](0100C9302832C000/README.md) | `0100C9302832C000` | 1.0.6962 | 22.2.5 | Unity 6000.3.19f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Kingdom Hearts Final Mix](010090C022978001/README.md) | `010090C022978001` | 1.0.0 (collection program 1) | 20.5.24 | Embedded SPIR-V | Guest Vulkan; desktop-prepared Android folder pack <!-- PEANUTS --> |
+| [Kingdom Hearts II Final Mix](010090C022978003/README.md) | `010090C022978003` | 1.0.0 (collection program 3) | 20.5 | Embedded SPIR-V | Guest Vulkan; bring-up <!-- PEANUTS: not certified playable --> |
 | [Kirby Air Riders](040077201BE50000/README.md) | `040077201BE50000` | v458752 (Switch 2) | 20.5.26 (Ounce) | Its own engine (`phx`, `Aurora`) | NVN2 |
 | [Kirby Star Allies](01007E3006DDA000/README.md) | `01007E3006DDA000` | 4.0.0a | 4.4.1 | HAL Laboratory's engine (NintendoWare) | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Kirby and the Forgotten Land](01004D300C5AE000/README.md) | `01004D300C5AE000` | 1.1.0 | 11.4.0 | HAL Laboratory's engine (NintendoWare) | NVN |
@@ -160,6 +167,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Mario vs. Donkey Kong](0100B99019412000/README.md) | `0100B99019412000` | 1.0.1 (cartridge base) | 15.3.0 | Nintendo (sead / agl / gsys) | NVN |
 | [Master Detective Archives: RAIN CODE](0100149019460000/README.md) | `0100149019460000` | 1.4.0 | 14.3.0 | Unreal Engine 4 | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Metroid Dread](010093801237C000/README.md) | `010093801237C000` | 2.1.0 | 11.4.3 | MercurySteam's engine | NVN |
+| [Metroid Prime 4: Beyond](010019A01E2F2000/README.md) | `010019A01E2F2000` | 1.1.0 (Switch; Android bring-up) | 19.3.15 | Retro Studios' engine | NVN |
 | [Metroid Prime Remastered](010012101468C000/README.md) | `010012101468C000` | 1.0.0 (base) | 12.3.1 | Retro Studios' engine | NVN |
 | [Mighty Morphin Power Rangers: Rita's Rewind](0100CAC01C2E4000/README.md) | `0100CAC01C2E4000` | 1.0.7 (Android bring-up) | 17.5.4 | Digital Eclipse | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Mina the Hollower](0100DCD01F306000/README.md) | `0100DCD01F306000` | 1.0.0 | 21.4.3 | Yacht Club Games' engine (YCD containers) | NVN <!-- PEANUTS: Peanuts-only profile --> |
@@ -191,6 +199,8 @@ One row per profile; the notes are each profile's `README.md`.
 | [Pepper Grinder](0100B98019068000/README.md) | `0100B98019068000` | 1.0.4 | 16.2.4 | Construct 2 game on MP2 Games' runtime (Chowdren) | NVN <!-- PEANUTS: a Peanuts profile, run on Android only --> |
 | [Persona 4 Golden](010062B01525C000/README.md) | `010062B01525C000` | 1.0.2 | 14.3.0 | Atlus in-house (CRI middleware) | NVN |
 | [Persona 5 Royal](01005CA01580E000/README.md) | `01005CA01580E000` | 1.0.2 | 13.3.2 | Atlus GFD / Needle (CRI middleware) | NVN |
+| [Persona 5 Strikers](0100801011C3E000/README.md) | `0100801011C3E000` | 1.0.0 (base) | 8.3.2 | Koei Tecmo KTGL / MOTOR | NVN <!-- PEANUTS --> |
+| [Persona 5 Tactica](010087701B092000/README.md) | `010087701B092000` | 1.1.0 (update over base 1.0.0) | 16.2.0 | Unity 2021.3.23f1 | NVN <!-- PEANUTS --> |
 | [PICROSS S](0100BA0003EEA000/README.md) | `0100BA0003EEA000` | 1.6.2 | 13.3.2 | Unity 2019.4.35f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [PICROSS S GENESIS & Master System edition](010089701567A000/README.md) | `010089701567A000` | 1.1.0 | 10.4.1 | Unity 2019.4.8f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [PICROSS S2](0100C9600A88E000/README.md) | `0100C9600A88E000` | 1.5.3 | 13.3.2 | Unity 2019.4.35f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
@@ -218,6 +228,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Portal 2](0100ABD01785C000/README.md) | `0100ABD01785C000` | 1.0.3 | 13.3.0 | Valve's Source engine (21 NROs) | NVN |
 | [PRAGMATA](0400C76024710000/README.md) | `0400C76024710000` | v196608 (Switch 2) | 20.5.15 (Ounce) | RE Engine, Havok, Wwise | NVN2 |
 | [Raging Loop](010020400E1C2000/README.md) | `010020400E1C2000` | 1.0.0 (base) | 7.3.2 | Unity 2018.3.10f1 IL2CPP | NVN |
+| [Red Dead Redemption](01007820196A6000/README.md) | `01007820196A6000` | v458752 | 15.3.2 | Rockstar RAGE | NVN <!-- PEANUTS: Peanuts-only profile -->
 | [Resident Evil 4](010099A00BC1E000/README.md) | `010099A00BC1E000` | v131072 | 5.4.0 | Capcom's RE4 HD code on nn::gfx (CRI Atom / Mana) | NVN |
 | [Resident Evil 4](0400569027BF4000/README.md) | `0400569027BF4000` | v131072 (Switch 2) | 21.4.3 (Ounce) | RE Engine, Havok, Wwise | NVN2 |
 | [Resident Evil 6](01002A000CD48000/README.md) | `01002A000CD48000` | 2.0.0 | 6.5.0 | Capcom MT Framework | NVN <!-- PEANUTS(upstream-candidate) --> |
@@ -264,14 +275,17 @@ One row per profile; the notes are each profile's `README.md`.
 | [SUPER ROBOT WARS Y](010063301BD50000/README.md) | `010063301BD50000` | 1.4.1 | 18.3.5 | Unity 2022.3.44f1 IL2CPP, CRIWARE | NVN |
 | [Super Smash Bros. Ultimate](01006A800016E000/README.md) | `01006A800016E000` | 13.0.5 | 8.2.1 | Bandai Namco / Sora's engine | NVN |
 | [Taiko Risshiden V DX](0100346017304000/README.md) | `0100346017304000` | 1.1.1 | 12.3.3 | Koei Tecmo's KTGL | NVN |
+| [Tales of Eternia Remastered](010006E0230AC000/README.md) | `010006E0230AC000` | 2.1.0 (v131072) | 21.4.4 | Unity 6000.0.66f2 IL2CPP, CRIWARE | NVN |
 | [Team Sonic Racing](010092B0091D0000/README.md) | `010092B0091D0000` | 1.0.3 | 5.6.0 | Sumo Digital's engine, Wwise | NVN |
 | [Tetris Effect: Connected](0100DE501433A000/README.md) | `0100DE501433A000` | 2.0.2.2 | 13.3.2 | Unreal Engine 4 (IoStore), Wwise | NVN <!-- PEANUTS: Peanuts-only profile; runs on Turnip, system driver untested --> |
 | [The Binding of Isaac: Afterbirth+](010021C000B6A000/README.md) | `010021C000B6A000` | 1.7.9b | 13.3.5 | Nicalis' KAGE engine, shaders compiled at run time (GLSLC) | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [The Elder Scrolls V: Skyrim](01000A10041EA000/README.md) | `01000A10041EA000` | v393216 | 14.3.0 | Bethesda's Creation Engine | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [The Great Ace Attorney Chronicles](010036E00FB20000/README.md) | `010036E00FB20000` | 1.0.0 (base) | 10.4.1 | Capcom's MT Framework | NVN |
 | [The Hundred Line -Last Defense Academy-](010093C0215B4000/README.md) | `010093C0215B4000` | 1.2.1 (plays: title, story and the first battle on a Retroid Pocket Nova, Turnip T30) | 18.3.2 | Media.Vision's engine (MVGL archives), CRIWARE | NVN <!-- PEANUTS: a profile of this fork, packed on a PC, checked on one device only --> |
 | [THE HOUSE OF THE DEAD: Remake](010088401495E000/README.md) | `010088401495E000` | 1.1.0 | 13.3.2 | Unity 2020.3.25f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [THE HOUSE OF THE DEAD 2: Remake](01007A3024D10000/README.md) | `01007A3024D10000` | 1.0.2 | 19.3.5 | Unity 2022.3.55f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [The Legend of Heroes: Trails beyond the Horizon](01007B102141A000/README.md) | `01007B102141A000` | 1.0.6 (update over base 1.0.0; bring-up) | 20.5.21 | Nihon Falcom | NVN <!-- PEANUTS --> |
+| [The Legend of Heroes: Trails through Daybreak](010040C01D248000/README.md) | `010040C01D248000` | 1.0.1 (update over base 1.0.0; bring-up) | 15.3.2 | Nihon Falcom | NVN <!-- PEANUTS --> |
 | [The Legend of Heroes: Trails through Daybreak II](0100F6701FED4000/README.md) | `0100F6701FED4000` | 1.0.0 (base; bring-up) | 17.5.6 | Nihon Falcom | NVN <!-- PEANUTS --> |
 | [The Legend of Zelda: Breath of the Wild](01007EF00011E000/README.md) | `01007EF00011E000` | 1.9.0 | 20.5.22 | Nintendo EPD (sead / agl / gsys / ksys, Havok) | NVN |
 | [The Legend of Zelda: Echoes of Wisdom](01008CF01BAAC000/README.md) | `01008CF01BAAC000` | 1.1.0 | 20.5.1 | NintendoWare (G3d / Ui2d / Vfx) | NVN |
@@ -282,7 +296,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [The Witcher 3: Wild Hunt — Complete Edition](01003D100E9C6000/README.md) | `01003D100E9C6000` | 4.04b | 15.3.0 | REDengine 3 (Saber Interactive port), Havok, Wwise | NVN <!-- PEANUTS: from nxnative's RU profile, EU edition --> |
 | [Tiebreak: Official Game of the ATP and WTA](010008301AA96000/README.md) | `010008301AA96000` | 1.5.0 | 19.3.3 | Big Ant Studios' engine | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Tomodachi Life: Living the Dream](010051F0207B2000/README.md) | `010051F0207B2000` | 1.0.4 | 20 | Nintendo | NVN |
-| [Trails in the Sky 1st Chapter](01002C9022770000/README.md) | `01002C9022770000` | 1.0.7, 1.0.8 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
+| [Trails in the Sky 1st Chapter](01002C9022770000/README.md) | `01002C9022770000` | 1.0.4, 1.0.7, 1.0.8 | 19.3.13 / 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [Trails in the Sky 2nd Chapter](01007A2027548000/README.md) | `01007A2027548000` | 1.0.3 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [TRIANGLE STRATEGY](0100CC80140F8000/README.md) | `0100CC80140F8000` | 1.1.1 | 12.3.2 | Unreal Engine 4.27 | NVN |
 | [Unicorn Overlord](010069401ADB8000/README.md) | `010069401ADB8000` | 1.05 | 16.2.4 | Vanillaware's engine | NVN |
@@ -298,6 +312,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Yoru, Tomosu](0100C2901153C000/README.md) | `0100C2901153C000` | v0 (base, Japanese release) | 9.5.0 | Nippon Ichi Software's engine on nn::gfx (NintendoWare Atk / Font) | NVN |
 | [Yoshi and the Mysterious Book](0400245021D2C000/README.md) | `0400245021D2C000` | 1.0.2 (Switch 2) | 20.5.15 (Ounce) | Unreal Engine 5.4.4 | NVN2 |
 | [Yoshi's Crafted World](01006000040C2000/README.md) | `01006000040C2000` | 1.0.1 | 4.4.1 | Unreal Engine 4.18 era (Good-Feel) | NVN |
+| [Ys X: Nordics](0100BAC01E57E000/README.md) | `0100BAC01E57E000` | 1.0.0 (base) | 17.5.8 | Nihon Falcom | NVN | <!-- PEANUTS -->
 
 ## Keys
 
@@ -310,6 +325,8 @@ One row per profile; the notes are each profile's `README.md`.
 | `nro_build <ver> <NRO name>=<build ID>…` | The build IDs of the NROs a version's game loads (from its RomFS, or decoded by `main` at run time), for the per-build rows of the profile's `patches.py` that name them (the rewriter keys an NRO's rewrite by its own build ID). Not part of the `build` row: the launcher's dump check and the NSP script look for every `build` module in the ExeFS. Mario Tennis Fever: `nro0`'s size gate |
 | `package` | The version the profile's tables, prewarm list and notes were made on. The NSP script packs the newest version in the folder (`-p` / `PACKAGE` picks another) |
 | `shader_versions` | Versions whose union the shader tables are (base game first). A registered version is built from the profile as it is only when all of them are in the folder; otherwise from a derived profile, with tables from the packed version alone |
+| `shader_set_alias <version> <source version>` | Both builds must be listed in `shader_versions`. Use the source version's tags in the map for their identical required shader set; the build IDs are still checked independently. Use direct aliases, never chains. |
+| `shader_key_versions <key> <version> <version>…` | Override a union map key's source-version tag for the exact listed builds when several versions share that key. The source location and code build IDs stay unchanged. |
 | `modules` | Code modules rewritten and loaded, in load order. `rtld` is replaced by the host |
 | `romfs_marker` | A path that must exist in the RomFS; empty checks the directory itself for a program without a data section (ANIMAL WELL) |
 | `romfs_check <path> <line> <expected>` | A RomFS file line that tells this version's patched RomFS from another version's data, where `romfs_marker` cannot (a file every version has). `<line>` counts from 1; `<expected>` is the line's text, or `main`: the line is the start (16 hex digits or more) of the build ID of the `main` the RomFS is for. Rows may repeat. The Android launcher checks them before Prepare and on the game's card (`RomfsCheck.java`), for folders and `.nup` files in any layout. Donkey Kong Bananza: `System/RegionLangMask.txt 4 main` |
@@ -320,8 +337,10 @@ One row per profile; the notes are each profile's `README.md`.
 | `game_args` | Arguments the game gets when the command line gives none (the iOS app, the NSP script's Mac runs), split at spaces; `dmhost <dir> -- …` overrides them. The SDK hands them to the game before `nninitStartup`, as on hardware (`main.c`). No profile sets any now: Unreal's engine region, which `-SwitchVirtualAddressSpaceSize=` sized until 2026-10-31, gets what the alias region has room for from the rewriter's gate (`dm/tools/ue_region.py`) |
 | `game_env` | `KEY=VALUE` pairs, separated by spaces, that the game's `getenv` returns (`hle_os.c`; any other name goes to the SDK's own `getenv`, whose environment is empty as on Horizon). For runtimes that take their settings from the environment. Absolum (.NET NativeAOT) sets `DOTNET_GCRegionRange=60000000`: the GC reserves 5 × its heap hard limit as its region range otherwise, 3.75 GB, which only the Switch's 64 GB alias region holds. `DM_GAME_ENV` overrides it, also from `Documents/env.txt` |
 | `fastboot_env` | `KEY=VALUE` host switches, separated by spaces, that `DM_FASTBOOT=1` sets for a test run (`main.c` `fastboot_apply`; a switch the environment or `env.txt` sets wins): the scripted input and marker that take the game to its test scene as fast as it allows, so agents write one line instead of a list of presses. Donkey Kong Bananza: A every 12 frames from the first present, a `[mark]` at its first level's 3D frames, and no presses after that ([android/TESTING.md](../../android/TESTING.md#fast-test-runs)) |
+| `host_env` | `KEY=VALUE` host switches, separated by spaces, that the game runs with by default (`main.c` `host_env_apply`, at start; a switch the environment, `env.txt`, the game's Extra environment or an Advanced switches row sets wins, and each is logged as `profile host_env: KEY=VALUE`). For a game that needs a host switch away from its default and a player should not have to know it. Bayonetta 3: `DM_VK_PACE_PANEL=0 DM_VK_PRESENT_GRID=0`, so its cutscenes run at 30.000 fps against their real-time voices <!-- PEANUTS --> |
 | `link_play` | `1` offers the Android launcher's Link Play join settings for a checked profile; absent or 0 hides the row. It does not enable networking: the saved choice defaults to Off. The host remains generic; this flag only controls the launcher UI |
 | `local_play` | PEANUTS: Android, Peanuts Local's Play together (`dev.peanuts.local.LdnGames`, read through `Profile.localPlay`). Without the row a game whose main imports `nn::ldn` gets Play together, marked Not tested yet. `0`: no Play together (a game that imports `nn::ldn` without local play). `tested` first: marked Tested. The fields after it (or all of them, without `tested`) are the game's words for the Play together steps, `\|` between them: its short name, its local mode, where the player's name shows (`local_play tested Mario Kart\|Wireless Play\|race`) |
+| `vk_tess_triangles` | `<Vulkan chain>` and `<domain shader key>` (separate tab fields). The compiled guest TES was checked to use a triangle domain, equal spacing and CCW winding; the named translator produced those modes with Vulkan's winding inversion. Android's replay reads these rows from the pack's `game.tsv`. Unverified keys and other chains are refused. Up to 32 keys per chain. <!-- PEANUTS --> |
 | `time_of_day` | `1` shows the Android launcher's Time of day row on the game's Game tab, for a game whose day/night cycle follows the user clock (`DM_TIME`, the host's `hle_time.c`). The setting is the one in Settings › System; the key only adds the row where it matters. Absent or 0: no row. |
 | `variant` | `<name>` `<modules>` `<label>`: a variant of the game's code, the cuts of `patches.py` `VARIANT_CUTS[<name>]` on top of its own. Prepare rewrites those modules (`main`, or several separated by commas) a second time into `<pack>/<name>/` (`pack_android.py` `rewrite_variants`), so the pack holds both; `DM_PATCH_VARIANT=<name>` loads them. A label `w:h` makes it a native aspect mod: the launcher's Game settings › Aspect ratio offers it and shows the picture at that aspect (`DM_VK_PICTURE_ASPECT`). See "Native aspect variants" below |
 | `variant` labelled `<rate>fps`, `variant_romfs` | PEANUTS: Android. A variant labelled `60fps` (`variant 60 main 60fps`) is what the frame limit list's cap of that rate starts, in place of an aspect ratio: Game owned plays the game as it is, the cap starts `<pack>/<name>/` (`DM_PATCH_VARIANT`) with one frame a display tick (`DM_PRESENT_INTERVAL=display`), and a change applies at the next start (`Profile.fpsVariant`, `GameActivity.settingsEnv`). `variant_romfs <name> <rows file>` names the variant's changed game files as rows of changed bytes against the player's own files (`dm/tools/romfs_rows.py`): the pack step applies them into `<pack>/<name>/romfs/`, which the start passes first in `DM_ROMFS_OVERLAY`. The pack step lists a variant in `pack.tsv` (`variant <name> <overlay or ->`) only when its modules were rewritten with cuts for their builds and its rows applied; the launcher starts no other (another game version starts Game owned, with a line in the log). Animal Crossing: New Horizons' 60 fps (`01006F8002326000/speedfix60`) is the example |
@@ -370,6 +389,7 @@ One row per profile; the notes are each profile's `README.md`.
 | `fps_limit_min` | Android menu lower bound, 20 (default) or 30. Use 30 when reviewed timing corrections do not preserve activity below 30 rendered FPS. Incompatible saved lower selections normalize to 30; Game owned remains available. |
 | `fps_limit_max` | Android launcher opt-in for higher frame-limit targets. Set `90` or `120`. The default maximum is 60. Use `fps_limit` for a tested time-based game. High targets require the display's high-refresh mode and remain ceilings: Android offers a cap above 60 only up to the highest refresh rate of the display the game runs on (a saved one above it is kept and runs at that rate). <!-- PEANUTS --> Sandrock exposes 90 and 120 with a 60 fps default. |
 | `fps_limit_present 1` | Android marks display pacing as experimental in Game settings and the in-game panel because setting a cap can change game speed. With `fps_limit`, the game starts at the default cap when no choice is saved, as in Pokopia. Without `fps_limit` the game gets the frame limit list up to `fps_limit_max` (60 without one) and the default is 60 fps (30 when its caps have no 60; Game owned before 0.1.8's release, now a choice). Selecting a numeric cap opts in to display pacing on the next launch, as in Diablo III (120) and Trails in the Sky 1st Chapter (60). Before 0.1.8 this needed a `fps_limit_max` above 60, and the four max-60 profiles had no caps; a cap saved then keeps its meaning (`Prefs.migrateFpsCap`). <!-- PEANUTS --> |
+| `thermal_cap 1` | Android: the launcher passes `DM_THERMAL_CAP=1`, so while Android reports a severe thermal status or worse a frame limit above 30 and a frame step hold 30 fps, back 30 s after it is moderate or below; the in-game panel says so while it holds. Opt-in per game: other games read no thermal status on Android. For a game that heats a phone into its GPU throttle at 40 to 60, as Hogwarts Legacy. <!-- PEANUTS --> |
 | `fps_owned_default 1` | Before 0.1.8's release, Android started the game Game owned (its own pacing, no reviewed memory writes) until the player picked a frame rate; since then it starts at 60 fps (30 when its caps have no 60, `FrameRateCaps.defaultLimit`) and Game owned is a choice; the limits from `fps_limit` and `fps_limit_max` stay offered. It was for a game whose elapsed-time plan holds on fast phones but collapses on slower ones, as Kirby and the Forgotten Land (GitHub issue #153). <!-- PEANUTS --> |
 | `thermal_cap 1` | Android: the launcher passes `DM_THERMAL_CAP=1`, so while Android reports a severe thermal status or worse a frame limit above 30 and a frame step hold 30 fps, back 30 s after it is moderate or below; the in-game panel and the stats page say so while it holds. Opt-in per game: other games read no thermal status on Android. For a game that heats a phone into its GPU throttle at 40 to 60, as Hogwarts Legacy. <!-- PEANUTS --> |
 | `fps_step_elapsed 1` | The Android launcher enables display pacing and keeps the frame-step hooks active at high caps. Use with a build-gated elapsed-time clock in the rewriter and host, as in ASTRAL CHAIN 1.0.1. |

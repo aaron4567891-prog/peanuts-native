@@ -40,7 +40,7 @@ class Packaged(unittest.TestCase):
     """The tool reaches the phone the way vk_android_build.py does: in assets/pack/tools.zip (build.gradle nxPackTools), unpacked to repo/ and run by path"""
     def tools_globs(self):
         g = read(GRADLE)
-        block = g[g.index("def toolsZip = tasks.register('nxPackTools', Zip) {"):]
+        block = g[g.index("toolsZip = tasks.register('nxPackTools', Zip) {"):]   # PEANUTS: assigned to a def above in this fork
         block = block[:block.index("archiveFileName = 'tools.zip'")]
         inc = [x for line in re.findall(r"^\s*include (.+)$", block, re.M) for x in re.findall(r"'([^']+)'", line)]
         exc = [x for line in re.findall(r"^\s*exclude (.+)$", block, re.M) for x in re.findall(r"'([^']+)'", line)]
@@ -62,7 +62,7 @@ class Packaged(unittest.TestCase):
         self.assertFalse(self.packaged('dm/gfx/tools/__pycache__/vk_android_upgrade.cpython-314.pyc'))
 
     def test_the_packer_runs_it_by_that_path(self):
-        up = method(read(PACK), '    private void upgrade(Message m) {')
+        up = method(read(PACK), '    private dev.peanuts.build.ShaderUpgrade.Result runUpgrade(')   # PEANUTS: MSG_UPGRADE's and an embedded job's (upgradeKeptLibrary)
         self.assertIn('engine.run(dev.peanuts.build.ShaderUpgrade.TOOL, argv, log.getPath())', up)
 
     @unittest.skipUnless(TOOL.is_file(), 'vk_android_upgrade.py not written yet')
@@ -138,7 +138,8 @@ class Wiring(unittest.TestCase):
         self.assertLess(held.index('Pack.libraryProblem(w.pack(), w.titleId()) == null && w.doneByUpgrade()'), held.index('startForegroundService(again)'))
 
     def test_the_build_settings_that_make_its_bytes(self):
-        up = method(read(PACK), '    private void upgrade(Message m) {')
+        self.assertIn('runUpgrade(title, new File(pack), from0, log)', method(read(PACK), '    private void upgrade(Message m) {'))
+        up = method(read(PACK), '    private dev.peanuts.build.ShaderUpgrade.Result runUpgrade(')   # PEANUTS: shared with an embedded job's kept library
         self.assertIn('PackEngine.setenv("DMSH_VK_ZSTD_LEVEL", "3");', up)   # as the shaders step: the result must be a full build's byte for byte
         self.assertRegex(read(PACK), r'PackEngine\.setenv\("DMSH_VK_ZSTD_LEVEL", "3"\);   // PEANUTS: the library')
         self.assertIn('BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI', up)
@@ -164,6 +165,39 @@ class Wiring(unittest.TestCase):
         self.assertIn('then.run();', u)
         self.assertIn('WAIT_MS', u)
         self.assertIn('onServiceDisconnected', u)
+
+
+class EmbeddedKept(unittest.TestCase):
+    """PEANUTS: an embedded Prepare that keeps an older Vulkan chain's library upgrades it in place, or translates the shaders when it cannot (Batman: Arkham
+    Knight after Duet 1.4.8 to 1.4.10 on an Odin 2, 2026-11-25: v-6874df3070a8 kept as it was, no v-0826c32ac311 made)"""
+    GAME = APP / 'main/java/dev/nxnative/android/EmbeddedGame.java'
+    JOB = APP / 'ondevice/java/dev/nxnative/android/Job.java'
+
+    def test_the_worker_upgrades_the_copy_before_the_steps(self):
+        p = read(PACK)
+        work = method(p, '    private void work() {')
+        copy, up, drop = (work.index(x) for x in ('copyKeptLibrary(j);', 'upgradeKeptLibrary(j);', 'dropMissing(j, "before it goes on");'))
+        self.assertLess(copy, up); self.assertLess(up, drop)
+        self.assertIn('if (j.embedded() && j.keptLibraryFile() != null && !engine.simulated()) upgradeKeptLibrary(j);', work)
+        kept = method(p, '    private void upgradeKeptLibrary(Job j) throws IOException {')
+        # this version's library already there (kept, or an earlier run's upgrade): nothing to do; else the pack's own copy, never the published pack
+        self.assertIn('if (j.keptLibrary().equals("v-" + cur) || dev.peanuts.build.ShaderUpgrade.target(j.pack(), cur).isFile()) return;', kept)
+        self.assertIn('ShaderUpgrade.candidates(j.pack(), j.titleId(), cur,', kept)
+        self.assertIn('runUpgrade(j.titleId(), j.pack(), libs, log)', kept)
+        self.assertLess(kept.index('r.code == dev.peanuts.build.ShaderUpgrade.UPGRADED'), kept.index('j.dropKeptLibrary();'))
+        self.assertRegex(kept, r'UPGRADED\) \{\n[^\n]*\n\s*return;')   # upgraded: the kept job goes on without translating
+
+    def test_no_path_translates(self):
+        drop = method(read(self.JOB), '    synchronized void dropKeptLibrary() {')
+        for x in ('o.remove("kept_library");', 'stepState("split", "pending");', 'stepState("shaders", "pending");'): self.assertIn(x, drop)
+
+    def test_only_an_upgradable_library_is_kept_and_the_estimate_says_so(self):
+        g = read(self.GAME)
+        kept = method(g, '    static File keptLibrary(Context c, String title, long version) {')
+        self.assertIn('dev.peanuts.build.BuiltWith.upgrades(lib.getParentFile().getName().substring(2), BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_CHAIN) ? lib : null', kept)
+        est = method(g, '    public static String estimate(Context context, String titleId, long inputBytes) throws IOException {')
+        self.assertIn('(olderLibrary(kept) ? "updated for this app version" : "kept")', est)
+        self.assertIn('File kept = force ? null : keptLibrary(c, title, version);', g)   # newJob: the same decision as the estimate
 
 
 class Unchecked(unittest.TestCase):

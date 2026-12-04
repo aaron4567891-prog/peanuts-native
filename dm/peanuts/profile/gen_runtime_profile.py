@@ -29,7 +29,7 @@ SCALAR = {
     'ID': ('id', 'str'), 'NAME': ('name', 'str'), 'PROGRAM_ID': ('program_id', 'int'), 'NMOD': ('nmod', 'int'),
     'ROMFS_MARKER': ('romfs_marker', 'str'), 'MEM_RESERVE': ('mem_reserve', 'int'), 'MEM_ALIAS': ('mem_alias', 'int'),
     'MEM_STACK': ('mem_stack', 'int'), 'APP_POOL': ('app_pool', 'int'), 'MEM_USED': ('mem_used', 'int'), 'SYS_RESOURCE': ('sys_resource', 'int'),
-    'ARGS': ('args', 'str'), 'ENV': ('env', 'str'), 'FASTBOOT_ENV': ('fastboot_env', 'str'), 'DEVTOOLS': ('devtools', 'str'),
+    'ARGS': ('args', 'str'), 'ENV': ('env', 'str'), 'FASTBOOT_ENV': ('fastboot_env', 'str'), 'HOST_ENV': ('host_env', 'str'), 'DEVTOOLS': ('devtools', 'str'),   # PEANUTS: HOST_ENV
     'MEM_MAP_LIMIT': ('mem_map_limit', 'int'), 'STDALLOC_CAP': ('stdalloc_cap', 'int'), 'PRESENT_DISPLAY': ('present_display', 'int'),
     'CORE_PREEMPT': ('core_preempt', 'int'), 'ALLOC_BIG_ALIGN': ('alloc_big_align', 'int'), 'FPS_TARGET': ('fps_target', 'int'),
     'FPS_HOLD': ('fps_hold', 'int'), 'FPS_LIMIT': ('fps_limit', 'int'), 'UE_TEXTURE_POOL': ('ue_texture_pool', 'int'),
@@ -57,6 +57,7 @@ SCALAR = {
     'TBUF_COPY_OFF': ('tbuf_copy_off', 'int'),   # PEANUTS: vka_draw.c tbuf_view (game.tsv tbuf_copy)
     'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
     'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
+    'DEPTH_MODE': ('depth_mode', 'int'),   # PEANUTS: vka_pso.c pcl_open (game.tsv depth_mode: 0 unset, 1 gl, 2 zero)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -76,7 +77,7 @@ KNOWN = set(SCALAR) | set(PRESENCE) | ARRAY_NAMES
 LAYOUT = [
     ('magic', 'u32'), ('schema', 'u32'), ('id', 'char[32]'), ('name', 'char[128]'), ('romfs_marker', 'char[192]'), ('program_id', 'u64'),
     ('mem_reserve', 'u64'), ('mem_alias', 'u64'), ('mem_stack', 'u64'), ('app_pool', 'u64'), ('mem_used', 'u64'), ('sys_resource', 'u64'), ('stdalloc_cap', 'u64'),
-    ('args', 'char[256]'), ('env', 'char[256]'), ('fastboot_env', 'char[256]'), ('devtools', 'char[256]'), ('romfs_subst', 'char[512]'),
+    ('args', 'char[256]'), ('env', 'char[256]'), ('fastboot_env', 'char[256]'), ('host_env', 'char[256]'), ('devtools', 'char[256]'), ('romfs_subst', 'char[512]'),   # PEANUTS: host_env
     ('mem_map_limit', 'u32'), ('present_display', 'u32'), ('core_preempt', 'u32'), ('alloc_big_align', 'u32'), ('fps_target', 'u32'), ('fps_hold', 'u32'), ('fps_limit', 'u32'),
     ('ue_texture_pool', 'u32'), ('ue_fps_cvar', 'char[32]'), ('present_snap', 'u32'), ('pso_mtl4', 'u32'), ('enc_thread', 'u32'),
     ('pad_layout', 'u32'), ('opmode', 'u32'), ('perf_boost', 'u32'), ('tex_flush_upload', 'u32'), ('shader_key_skip_off', 'u64'), ('shader_key_skip_len', 'u64'),
@@ -102,6 +103,7 @@ LAYOUT = [
     ('avc_reorder', 'u32'),   # PEANUTS
     ('unorm_tie_rtne', 'u32'),   # PEANUTS
     ('fg_grid', 'u32'), ('fg_compositor_rotate', 'u32'),   # PEANUTS
+    ('depth_mode', 'u32'),   # PEANUTS
 ]
 
 
@@ -399,7 +401,7 @@ def build_profile_bytes(g, modules_override=None):
     p.raw(unq(val('ID')), 32); p.raw(unq(val('NAME')), 128); p.raw(unq(val('ROMFS_MARKER')), 192)
     p.u64(as_int(val('PROGRAM_ID')))
     for n in ('MEM_RESERVE', 'MEM_ALIAS', 'MEM_STACK', 'APP_POOL', 'MEM_USED', 'SYS_RESOURCE', 'STDALLOC_CAP'): p.u64(as_int(val(n)))
-    p.raw(unq(val('ARGS')), 256); p.raw(unq(val('ENV')), 256); p.raw(unq(val('FASTBOOT_ENV')), 256); p.raw(unq(val('DEVTOOLS')), 256); p.raw(unq(val('ROMFS_SUBST')), 512)
+    p.raw(unq(val('ARGS')), 256); p.raw(unq(val('ENV')), 256); p.raw(unq(val('FASTBOOT_ENV')), 256); p.raw(unq(val('HOST_ENV')), 256); p.raw(unq(val('DEVTOOLS')), 256); p.raw(unq(val('ROMFS_SUBST')), 512)   # PEANUTS: HOST_ENV
     p.u32(as_int(val('MEM_MAP_LIMIT')))
     for n in ('PRESENT_DISPLAY', 'CORE_PREEMPT', 'ALLOC_BIG_ALIGN', 'FPS_TARGET', 'FPS_HOLD', 'FPS_LIMIT'): p.u32(as_int(val(n)))
     p.u32(as_int(val('UE_TEXTURE_POOL'))); p.raw(unq(val('UE_FPS_CVAR')), 32)
@@ -486,6 +488,7 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(as_int(val('AVC_REORDER')))   # PEANUTS
     p.u32(as_int(val('UNORM_TIE_RTNE')))   # PEANUTS
     p.u32(as_int(val('FG_GRID'))); p.u32(as_int(val('FG_COMPOSITOR_ROTATE')))   # PEANUTS
+    p.u32(as_int(val('DEPTH_MODE')))   # PEANUTS
 
     out, _ = p.finish()
     return out

@@ -50,6 +50,9 @@ uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t t
 // L < 16 moves to nibble L of map, or with nibble 0xf becomes a Private (0, 0, 0, 1). A malloc'd copy (*out_nw words; *moved / *consts the original locations of each kind);
 // NULL with err empty when nothing changes, NULL with the reason in err when it cannot be made
 uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t *out_nw, uint32_t *moved, uint32_t *consts, char *err, size_t errn);
+// PEANUTS: half-precision conversions (GLSL.std.450 PackHalf2x16 / UnpackHalf2x16) made exact for fp16 subnormals, for a device that flushes them (vka_spvpatch.c vka_spv_fp16_exact):
+// a malloc'd copy (*out_nw words; *sites the instructions rewritten); NULL with err empty when the module has none, NULL with the reason in err when it cannot be rewritten
+uint32_t *vka_spv_fp16_exact(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
 // PEANUTS begin: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool instead (vka_spvpatch.c vka_spv_table_pool): per table
 // its array's set 0 binding, the uniform buffer's set 0 binding and the byte offset of the table's entry 0 in it. The array's variable becomes one sampler; each read
 // loads entry k's handle from the buffer and takes its texture ID's element of the pool's sampled images (set pool_set, binding pool_binding, IDs clamped to max_id).
@@ -67,4 +70,11 @@ uint32_t *vka_spv_precise_depth(const uint32_t *words, size_t count, size_t *out
 // every source lane in its quad) made quad swaps and broadcasts, which keep helper invocations (vka_spvpatch.c vka_spv_quad_shfl). A malloc'd copy (*out_nw words; *sites
 // the calls replaced); NULL with err empty when there is none, NULL with the reason in err when it cannot be rewritten
 uint32_t *vka_spv_quad_shfl(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
+// Multi-target global-memory helpers that bounds-check a non-c0 uniform-buffer pointer (SBUF_UBO) using Cbuf(slot, off+2) as a buffer size before falling back to GMEM_MAP:
+// game UBOs carry raw 64-bit pointers without a size word, so the following UBO word falsely matches addresses in other pools and reads out of bounds (returning 0) instead of
+// reaching GMEM_MAP. Bypass those checks so the helper goes directly to its GMEM_MAP fallback. NULL with err empty when nothing matches.
+uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint64_t sbuf_ubo_mask, uint32_t gmem_binding, size_t *out_nw, int *sites, char *err, size_t errn);
+// Constant read extent (in 16-byte vec4 elements, 1..4096; 0 = dynamic/unknown) of each set-0 CBUF binding (base_binding + slot, slot in cbuf_mask) that has Ryujinx's
+// uniform struct { vec4[N] } (ArrayStride 16) layout and is only indexed by compile-time constants. Lets ubo_desc shadow only the bytes the shader can read.
+void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]);
 // PEANUTS end

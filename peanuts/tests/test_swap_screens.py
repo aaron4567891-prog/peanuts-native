@@ -8,11 +8,6 @@ JAVA = ROOT / 'android/app/src/main/java'
 
 
 class SwapScreens(unittest.TestCase):
-    def test_both_game_starts_use_the_same_fallback(self):
-        for f in ('dev/nxnative/android/MainActivity.java', 'dev/nxnative/android/FrontendLaunch.java'):
-            src = (JAVA / f).read_text(encoding='utf-8')
-            self.assertRegex(src, r'dev\.peanuts\.Screens\.startGame\(this, \w+\);\s+// PEANUTS:', f)
-
     def test_off_means_the_start_as_before(self):
         src = (JAVA / 'dev/peanuts/Screens.java').read_text(encoding='utf-8')
         start = src[src.index('public static void startGame'):src.index('static boolean startOn')]

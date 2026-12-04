@@ -110,8 +110,13 @@ final class BuildCheck {
             File f = module(game, version, m);
             return new Mod(f, null, null, rel(game, f), null);
         }
-        if (version.startsWith("program/"))   // a program pack: a .nup holds program 0 only
-            return new Mod(null, null, null, version + "/exefs/" + m, "a .nup holds program 0 only; this pack's " + version + " is read from a dump folder");
+        if (version.startsWith("program/")) {
+            String path = version + "/exefs/" + m;
+            try {
+                Nup n = Nup.open(game);
+                return new Mod(null, n, n.base() == null ? null : n.lookup(n.base(), path), "base/" + path, null);
+            } catch (IOException e) { return new Mod(null, null, null, "base/" + path, e.getMessage()); }
+        }
         long v;
         try { v = Long.parseLong(version); } catch (NumberFormatException e) { v = -1; }
         String sel = v < 0 ? "update/" + version : DumpLayout.selector(game, v, false), label = sel + "/exefs/" + m;

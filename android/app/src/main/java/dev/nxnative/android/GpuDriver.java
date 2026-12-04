@@ -51,6 +51,75 @@ final class GpuDriver {
 
     static File root(Context c) { return new File(c.getFilesDir(), "gpu_drivers"); }
 
+    // Process-local: inspection/cancellation never changes either launcher's stored selection.
+    private static String embeddedTitle, embeddedChoice;
+    private static Info embeddedDriver;
+
+    static String embeddedChoice(String titleId) {
+        return titleId != null && titleId.equals(embeddedTitle) ? embeddedChoice : null;
+    }
+
+    /** Called before loading the host. A recreated Activity must keep the original run's driver. */
+    static synchronized void pinEmbedded(Context c, String titleId, String value) throws IOException {
+        if (titleId == null || titleId.isEmpty() || value == null || value.isEmpty())
+            throw new IOException("native launch has no explicit GPU driver selection");
+        String choice = value.equals("system") ? SYSTEM : value;
+        if (embeddedTitle != null) {
+            if (!embeddedTitle.equals(titleId) || !embeddedChoice.equals(choice))
+                throw new IOException("another native GPU driver is already pinned in this process");
+            return;
+        }
+        Info driver = choice.equals(SYSTEM) && value.equals("system") ? null : embeddedInstalled(c, value);
+        embeddedDriver = driver;
+        embeddedChoice = choice;
+        embeddedTitle = titleId;
+    }
+
+    private static Info embeddedInstalled(Context c, String id) throws IOException {
+        File dir = DriverZip.directChild(root(c), id);
+        JSONObject m = meta(new File(dir, "meta.json"));
+        embeddedMeta(m);
+        DriverZip.library(dir, m.optString("libraryName", ""));
+        return new Info(dir, m);
+    }
+
+    /** Exact meta.json schema used by the emulator driver inventory, checked again at the executable boundary. */
+    private static void embeddedMeta(JSONObject m) throws IOException {
+        if (m == null) throw new IOException("native GPU driver has no valid meta.json");
+        java.util.Map<String, Object> fields = new java.util.HashMap<>();
+        for (String key : new String[] {"name", "description", "author", "vendor", "driverVersion", "libraryName", "minApi"})
+            fields.put(key, m.opt(key));
+        DriverZip.embeddedFields(fields, android.os.Build.VERSION.SDK_INT);
+    }
+
+    /** Bounded transactional import only; never selects a driver or invokes the emulator. Closes the input stream. */
+    static String installEmbedded(Context c, InputStream in, String fallbackName) throws IOException {
+        if (in == null) throw new IOException("cannot open native GPU driver package");
+        if (ExitWatch.alive(c, 0)) throw new IOException("Close the running native game before installing another driver.");
+        File dir = DriverZip.install(root(c), in, fallbackName, json -> {
+            try {
+                JSONObject m = new JSONObject(new String(json, StandardCharsets.UTF_8));
+                embeddedMeta(m);
+                return new String[] {m.optString("name", ""), m.optString("libraryName", "")};
+            } catch (JSONException e) { throw new IOException("native GPU driver has malformed meta.json", e); }
+        });
+        // A folder ID may now contain different bytes: no readiness facts from its previous contents survive.
+        if (!Prefs.of(c).edit().remove("vk_facts@" + dir.getName()).commit())
+            throw new IOException("Cannot invalidate readiness facts for the replaced native driver.");
+        return embeddedInstalled(c, dir.getName()).dir.getName();
+    }
+
+    /** Last driver line wins in the loader; embedded runs discard every raw override before adding the pinned one. */
+    static void embeddedEnv(Context c, String titleId, List<String> env) throws IOException {
+        if (embeddedChoice(titleId) == null) throw new IOException("native GPU driver was not pinned for this title");
+        env.removeIf(line -> line.substring(0, line.indexOf('=') < 0 ? line.length() : line.indexOf('=')).trim().equals("DM_VK_DRIVER"));
+        if (embeddedDriver == null) env.add("DM_VK_DRIVER=system");
+        else {
+            Info checked = embeddedInstalled(c, embeddedDriver.dir.getName());
+            env.add("DM_VK_DRIVER=" + checked.dir.getPath());
+        }
+    }
+
     /** The installed drivers, by folder name */
     static List<Info> installed(Context c) {
         List<Info> out = new ArrayList<>();
@@ -66,6 +135,7 @@ final class GpuDriver {
 
     /** The picked driver, null = the system's (also when the picked one was removed) */
     static Info selected(Context c) {
+        if (embeddedTitle != null) return embeddedDriver;
         String s = Prefs.of(c).getString("gpu_driver", "");
         if (s.isEmpty()) return null;
         for (Info i : installed(c)) if (i.dir.getName().equals(s)) return i;
@@ -88,6 +158,7 @@ final class GpuDriver {
     /** The driver a game starts with: its own pick, else the recommended one for this phone (Prefs.recommendedDriver: only one installed here), else the default; null = the
      *  system's (also when the picked one was removed) */
     static Info selected(Context c, String titleId) {
+        if (embeddedChoice(titleId) != null) return embeddedDriver;
         String s = choice(c, titleId);
         if (s == null) s = Prefs.recommendedDriver(c, titleId);
         if (s == null) return selected(c);
@@ -106,6 +177,7 @@ final class GpuDriver {
 
     // PEANUTS begin: match the launch driver's overrides before creating a Vulkan device.
     static boolean launchesSystem(Context c, String titleId) {
+        if (embeddedChoice(titleId) != null) return embeddedDriver == null;
         List<String> lines = new ArrayList<>();
         env(c, titleId, lines);
         lines.addAll(AdvancedSettings.lines(c, titleId, GameActivity.PROTECTED));

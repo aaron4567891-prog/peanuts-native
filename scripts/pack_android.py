@@ -24,6 +24,7 @@
 # on DKB with -J 12. Without a package (the default folder or --shader-pkg) the dump is split into it first (split_shaders), and the split must hold every shader of the
 # profile's shader_map.tsv; vk_android_build.py reads each shader from the package by its key, so a package of another split (base, update and DLC RomFS together) builds the
 # same library and one that lacks a shader stops the build. --no-shaders leaves them out.
+# For multi-version profiles these two default paths live under android-shaders/v<game version>/: a base split or library may omit shaders its update requires.
 # --in-process (the phone's packer, android/ONDEVICE.md: an app may not start programs, and its process must not fork): the rewriter runs in this Python, one module after the other
 # (runpy, with DM_REWRITE_J=1), and the shader library is not built here (it must be current in the cache, or --no-shaders).
 # Each module is rewritten into <out>/.rewrite-<module>/ and moved into the pack when complete, its <module>.android.key last (a module without its key is
@@ -435,17 +436,23 @@ def shader_versions(g):
 def other_versions(g, ver):
     """The listed versions other than the dump's (ver: a number), when the dump's version is listed; else [] (a single-version profile, a version the tables were not made from)"""
     listed = shader_versions(g)
-    return [v for v in listed if v != f'v{ver}'] if ver is not None and f'v{ver}' in listed else []
+    if not listed: return []   # PEANUTS: a single-version profile (no shader_versions row) has no aliases either
+    sets = game.shader_sets(g, listed)
+    selected = sets.get(f'v{ver}')
+    return [v for v in dict.fromkeys(sets.values()) if v != selected] if selected else []
 
 
 def other_version_keys(g, ver):
-    """The keys of the profile's shader_map.tsv whose source is tagged with a listed version other than the dump's: shaders only those versions have"""
+    """The keys of the profile's shader_map.tsv that belong only to other listed versions."""
     others, keys, f = other_versions(g, ver), set(), g.dir / 'shader_map.tsv'
     if not others or not f.is_file(): return keys
+    membership = game.shader_key_membership(g, f'v{ver}')
     tagged = lambda s: any(s.startswith(f'/{v}/') or (i := s.find(f'@{v}')) >= 0 and not s[i + len(v) + 1:i + len(v) + 2].isdigit() for v in others)
     with open(f, encoding='utf-8') as h:
         for c in (l.rstrip('\n').split('\t') for l in h):
-            if len(c) > 4 and c[0].endswith('.bin') and tagged(c[4]): keys.add(c[3])
+            if len(c) <= 4 or not c[0].endswith('.bin'): continue
+            belongs = membership.get(c[3])
+            if belongs is False or (belongs is None and tagged(c[4])): keys.add(c[3])
     return keys
 
 
@@ -653,7 +660,8 @@ def _run_in_process_once(script, args, env, log, progress, mode):   # PEANUTS: r
 # PEANUTS begin: the phone's rewrite on its fast cores (issue #120, peanuts/docs/INCREMENTAL-BUILD.md "The rewrite on the fast cores")
 REWRITE_RERUN = 75                 # the worker's exit when its tool asked to be run again: the variables are on its last line, after RERUN_LINE
 RERUN_LINE = 'pn-rewrite-rerun '   # (a tool's own exit 75, or such a line alone, is not a rerun)
-REWRITE_BOOT = ('import json, runpy, sys\n'
+from split_pool import LIFETIME_CHECK, lifetime_fds   # PEANUTS: an embedded (owned) Prepare's rewrite worker takes the lifetime lease, as the split's and Oodle's do
+REWRITE_BOOT = LIFETIME_CHECK + ('import json, runpy, sys\n'
                 'sys.argv = sys.argv[1:]; sys.path.insert(0, sys.argv[0].rsplit("/", 1)[0])\n'
                 'try: runpy.run_path(sys.argv[0], run_name="__main__")\n'
                 'except SystemExit as e:\n'
@@ -693,7 +701,7 @@ def _rewrite_worker_once(cmd, script, args, env, log, progress, mode):   # pn_re
         tee = ProgressTee(f, sys.stdout, *progress) if progress else f
         p = subprocess.Popen(cmd + ['-c', REWRITE_BOOT, str(script)] + [str(a) for a in args], env={**os.environ, **env},
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='backslashreplace',
-                             start_new_session=True)
+                             start_new_session=True, pass_fds=lifetime_fds(cmd))   # PEANUTS: without the lease nxpack_worker stops ("preparation lifetime unavailable: Bad file descriptor")
         # the pipe is read in a thread: a stop (an exception the packer raises in this thread, at its next bytecode) reached a read of it only with the
         # worker's next line, and in_forks' parent prints one only as each child is done (ACNH's spin phase on two workers: about 30 s), past the 20 s
         # after which PackService ends the process (found in review); a read that fails (the log's storage full) ends the worker here as before
@@ -1149,15 +1157,23 @@ def shader_work(a, work):
     return a.shader_cache.resolve().parent / 'work' if a.shader_cache else work / 'android-shaders' / 'work'
 
 
+def shader_paths(a, g, work):
+    root = work / 'android-shaders'
+    if not (a.shader_cache and a.shader_pkg) and len(shader_versions(g)) > 1:
+        root /= f'v{a.pack_ver}'
+    return a.shader_cache or root / 'lib', a.shader_pkg or root / 'pkg'
+
+
 def pack_shaders(a, g, work, out, vdir, parts=None, aoc=()):
     """shaders/v-<V>/ in the pack: an up-to-date library from the cache (built there first when it is missing or stale, from the shader package, split from the dump
     first when there is none and --shader-pkg names none). → the library path in the pack, or None"""
     require_shaders(g)   # PEANUTS: an empty map without the profile's word for it is no library to pack
     v = vk_chain(); name = VK_PREFIX + v
-    cache = (a.shader_cache or work / 'android-shaders' / 'lib').resolve(); lib = cache / name
+    cache, pkg = shader_paths(a, g, work)
+    cache = cache.resolve(); lib = cache / name
     dst = out / 'shaders' / name
     stage('checking the saved shaders')  # PEANUTS: build text in the player's words (0.1.8)
-    pkg = (a.shader_pkg or work / 'android-shaders' / 'pkg').resolve()
+    pkg = pkg.resolve()   # PEANUTS: shader_paths' package (a version's own with more than one shader version), before the package check (#670)
     current = library_current(lib, g)
     if current and not package_current(lib, pkg):   # PEANUTS: the profile's inputs are the same, the package is not (#670)
         print(f'shaders: {lib} was built from another shader package than {pkg}: building it again', flush=True); current = False
@@ -1310,8 +1326,7 @@ def main():
     ap = argparse.ArgumentParser(description='Pack a dumped game for the Android launcher: its code modules rewritten with --target android, no RomFS')
     ap.add_argument('game', type=Path, help='the game folder (base/exefs, base/romfs or an update\'s romfs, updates/<version>/, dlc/), or a .nup file')
     ap.add_argument('--version', type=int, help='the update version to pack (default: the newest in updates/; 0 = the base game)')
-    ap.add_argument('--program', type=int, default=0, help='pack program n > 0 of a dump folder (a Switch 2 Edition\'s program 1: updates/<version>/program/1/ in the console\'s layout) instead of the game '
-                                                            '(program 0): its own profile and pack folder; program 0\'s newest RomFS and the add-ons are named beside its own RomFS')
+    ap.add_argument('--program', type=int, default=0, help='pack a member instead of program 0, from its dump folder or a v0 NUP with base/program/<index>/{exefs,romfs}')
     ap.add_argument('--out', type=Path, help='the pack folder (default: <game folder>/../<title ID>-work/android-pack)')
     ap.add_argument('-j', type=int, default=2, help='modules rewritten at once (default 2)')
     ap.add_argument('--shader-cache', type=Path, help='the folder of Vulkan shader libraries v-<V>/ (default: <title ID>-work/android-shaders/lib, the <title ID>-work beside or holding the pack folder)')
@@ -1348,9 +1363,12 @@ def main():
         app0, conorig = app, None
         vdir = folder   # PEANUTS(upstream-candidate): both version branches replace this before use; keep the path's type explicit
         if a.program:   # program n > 0: its package program/<n> stands where a version folder would; program 0's newest RomFS is its "conorig"
-            if pack_dump.nup.is_nup(folder): raise Error(f'--program {a.program}: {folder} is a .nup, which holds program 0 only; pack from the dump folder (updates/<version>/program/{a.program}/)')
-            found = pack_dump.program_dir(folder, a.program)
-            if found is None: raise Error(f'{folder}: no program/{a.program}/exefs/main.npdm in updates/<version>/ or base/ (the console\'s layout, docs/agents/01-extract.md)')
+            if pack_dump.nup.is_nup(folder) or a.program == 3:   # PEANUTS: collection members use their exact PID and both v0 trees.
+                if a.version: raise Error(f'--program {a.program}: nonzero update versions are not supported')
+                found = (0, pack_dump.base_member(folder, a.program, app0, vers))
+            else:
+                found = pack_dump.program_dir(folder, a.program)
+                if found is None: raise Error(f'{folder}: no program/{a.program}/exefs/main.npdm in updates/<version>/ or base/')
             ver, vdir = found
             conorig = pack_dump.version_part(folder, vers, max(vers, default=0), 'romfs')
             app = pack_dump.program_id(vdir / 'exefs/main.npdm')

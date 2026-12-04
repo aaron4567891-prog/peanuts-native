@@ -163,11 +163,16 @@ public final class FrontendLaunch extends Activity {
         }
         if (notBuilt[0]) { home(new java.io.File(g.gameDir)); return; }
         // PEANUTS end
-        Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", pack).putExtra("frontend", true);   // PEANUTS: pack, not g.packDir
-        dev.peanuts.Screens.startGame(this, play);   // PEANUTS: Swap screens falls back to the current display if Android refuses the other one (#131)
-        dev.peanuts.GameReturn.remember(this, g.titleId, g.name, g.gameDir, pack);   // PEANUTS: the app's icon goes back to this game while it runs (GameReturn)
-        finish();
+        // PEANUTS begin: Save sync first, then start on the selected display.
+        String played = pack;
+        dev.peanuts.sync.PeanutsSaveSync.beforeLaunch(this, () -> {
+            Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", played).putExtra("frontend", true);
+            dev.peanuts.Screens.startGame(this, play);
+            dev.peanuts.GameReturn.remember(this, g.titleId, g.name, g.gameDir, played);
+            finish();
+        });
+        // PEANUTS end
     }
 
     /** Home, with the game when there is one (MainActivity.fromFrontend: its card's Play, or the steps a picked game takes) */

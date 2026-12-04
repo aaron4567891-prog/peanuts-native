@@ -10,6 +10,7 @@
 #include "vka_present_rot.h"
 #include "vka_depthcopy_spv.h"
 #include "vka_mclear_spv.h"   // PEANUTS
+#include "vka_depthpack_spv.h"   // PEANUTS(upstream-candidate): packed depth-stencil readback
 #include "vka_t2tpath.h"
 #include "vka_qsched.h"
 #include "vka_skipwarn.h"
@@ -174,6 +175,12 @@ void vka_rp_queue_activate(uint64_t serial) {
     for (i = 0; i < g_nqs; i++) if (g_qs[i].serial == serial) { S = g_qs[i]; return; }
     memset(&S, 0, sizeof S); S.serial = serial;
 }
+// PEANUTS: lookup only, on the replay owner. Sampling a queue must not activate it (or evict another queue's bindings).
+int32_t vka_rp_patch_points(uint64_t queue_serial) {
+    if (S.serial == queue_serial) return S.d.patch_points;
+    for (int i = 0; i < g_nqs; i++) if (g_qs[i].serial == queue_serial) return g_qs[i].d.patch_points;
+    return 0;
+}
 void vka_rp_queue_forget(uint64_t serial) {
     for (int i = 0; i < g_nqs; i++) if (g_qs[i].serial == serial) { g_qs[i] = g_qs[--g_nqs]; break; }
     if (S.serial == serial) memset(&S, 0, sizeof S);
@@ -266,9 +273,13 @@ static void oq_reset(void) {   // OP_RESET_COUNTER(SAMPLES_PASSED)
 }
 static int oq_report(uint64_t ad, uint32_t t) {   // OP_REPORT_COUNTER(SAMPLES_PASSED): 1 = counted (its segment goes to the completion thread), 0 = the constant 1
     g_oqs_rep++;
-    if (!oq_on() || !g_oq_count) { g_oqs_const++; return 0; }
+    if (!oq_on()) { g_oqs_const++; return 0; }
     // No command buffer (a GPU hang: its effects run at once on the CPU, vka_fence_cpu): the constant 1, not an empty segment's 0; the segment stays open for the next counted report
     if (!g_cb) { g_oqs_const++; return 0; }
+    // NVN's samples-passed counter is cumulative from queue start even if a game never calls ResetCounter(SAMPLES_PASSED)
+    // (UE3 / BioShock Infinite computes End - Start across pairs of ReportCounter calls without resetting). Starting the
+    // running count on the first report lets End - Start reflect real GPU sample counts instead of 1 - 1 = 0.
+    if (!g_oq_count) { g_oq_count = 1; g_oq_fresh = 1; g_oq_seg0 = g_oq_head; g_oq_lost = 0; }
     // On Qualcomm 891.14, closing the depth pass after a counted query keeps Ocarina of Time's cave geometry stable.
     // Store and reload the attachments through vka_rp_end. The reported count and its completion fence still use the regular query path.
     int split = g_oq_open && vka_rp_depth(NULL, NULL) &&
@@ -809,7 +820,11 @@ int mtl_wait_acq(uint64_t fence, uint64_t timeout_ns) { return vka_wait_done(fen
 void mtl_finish(void) { vka_wait_done(vka_fence_last(), UINT64_MAX); }
 void mtl_present_flush(void);
 void vka_pso_pause(int on);
-void mtl_drain(void) { vka_pso_pause(1); vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); }
+void mtl_drain(void) {
+    // PEANUTS: replay can still be recording the submission before a reserved present ticket
+    // and waiting for a pipeline worker. Let those workers finish before parking them.
+    vka_pso_save(1); mtl_present_flush(); mtl_finish(); if (vka_ok()) vka_queue_idle(); vka_pso_pause(1);
+}
 
 // ---------- Buffers ----------
 // PEANUTS: DM_VK_ADDR_WATCH=<hex guest address> (diagnostic, live): the GPU copies, fills and inline updates whose destination covers that address are logged (the first 64), to find
@@ -1171,6 +1186,79 @@ static void clear_tex(const p_clear_tex *c) {
 }
 
 // ---------- Copies ----------
+// PEANUTS(upstream-candidate): Vulkan copies depth and stencil into separate planes; NVN's buffer has interleaved texels.
+// Pack on the queue, before the game's fence can complete. A CPU read of the scratch here would race the copy (or require a stall).
+static VkPipeline g_dsp_pipe; static VkPipelineLayout g_dsp_lay;
+static int depthpack_pipeline(void) {
+    if (g_dsp_pipe) return 1;
+    if (!V.push_desc) return 0;
+    VkDescriptorSetLayoutBinding binding = {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo di = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR, .bindingCount = 1, .pBindings = &binding};
+    VkDescriptorSetLayout set;
+    if (vk.vkCreateDescriptorSetLayout(V.dev, &di, NULL, &set)) return 0;
+    VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 5 * sizeof(uint32_t)};
+    VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &set, .pushConstantRangeCount = 1, .pPushConstantRanges = &push};
+    VkResult r = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &g_dsp_lay);
+    vk.vkDestroyDescriptorSetLayout(V.dev, set, NULL);
+    if (r) return 0;
+    VkShaderModuleCreateInfo si = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof vka_depthpack_comp, .pCode = vka_depthpack_comp};
+    VkShaderModule module = VK_NULL_HANDLE;
+    r = vk.vkCreateShaderModule(V.dev, &si, NULL, &module);
+    if (!r) {
+        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"}, .layout = g_dsp_lay};
+        r = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &g_dsp_pipe);
+    }
+    if (module) vk.vkDestroyShaderModule(V.dev, module, NULL);
+    if (r) { vk.vkDestroyPipelineLayout(V.dev, g_dsp_lay, NULL); g_dsp_lay = VK_NULL_HANDLE; g_dsp_pipe = VK_NULL_HANDLE; }
+    return r == VK_SUCCESS;
+}
+static void copy_ds(const p_copy_b2t *c, vka_img *im, unsigned lv, unsigned l0, VkBuffer b, VkDeviceSize o, size_t row, size_t img, int nz, int is3d) {
+    uint32_t w = (uint32_t)c->r.width, h = (uint32_t)c->r.height, bpp = im->f.bpb;
+    // Turnip loses a one-pixel stencil copy when the two aspect outputs share a copy-alignment unit in one command.
+    // Use the driver's preferred copy alignment for both planes; split large copies by rows to respect storage/dispatch limits.
+    VkDeviceSize ca = V.props.limits.optimalBufferCopyOffsetAlignment; if (ca < 4) ca = 4;
+    uint64_t cap = V.props.limits.maxStorageBufferRange > ca + 2 ? (V.props.limits.maxStorageBufferRange - ca - 2) / (5 + bpp) : 0;
+    uint64_t dispatch = (uint64_t)V.props.limits.maxComputeWorkGroupCount[0] * 64;
+    if (cap > dispatch) cap = dispatch;
+    if (cap / w == 0 || row < (size_t)w * bpp || (o | row | img) % 4 || !depthpack_pipeline()) {
+        VRED_ONCE("packed depth-stencil readback cannot pack its buffer layout or make its pipeline"); return;
+    }
+    uint32_t band = cap / w > h ? h : (uint32_t)(cap / w);
+    VkDeviceSize align = V.props.limits.minStorageBufferOffsetAlignment; if (align < ca) align = ca;
+    for (int z = 0; z < nz; z++) for (uint32_t y = 0; y < h; y += band) {
+        uint32_t nh = h - y < band ? h - y : band, count = w * nh;
+        VkDeviceSize stencil = ((VkDeviceSize)count * 4 + ca - 1) / ca * ca, packed = stencil + ((count + 3ull) & ~3ull), bytes = packed + (VkDeviceSize)count * bpp;
+        vka_span s;
+        if (!vka_scratch(bytes, align, &s)) return;
+        VkBufferImageCopy r[2] = {
+            {s.off, 0, 0, {VK_IMAGE_ASPECT_DEPTH_BIT, lv, is3d ? 0 : l0 + (uint32_t)c->r.zoffset + z, 1},
+                {c->r.xoffset, c->r.yoffset + (int)y, is3d ? c->r.zoffset + z : 0}, {w, nh, 1}},
+        };
+        r[1] = r[0]; r[1].bufferOffset += stencil; r[1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+        vk.vkCmdCopyImageToBuffer(g_cb, im->img, VK_IMAGE_LAYOUT_GENERAL, s.buf, 2, r);
+        vka_barrier(g_cb);
+        VkDescriptorBufferInfo db = {s.buf, s.off, bytes};
+        VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &db};
+        uint32_t pc[5] = {count, (uint32_t)(stencil / 4), (uint32_t)(packed / 4), bpp / 4, im->d.format == 0x35 && im->f.vk == VK_FORMAT_D32_SFLOAT_S8_UINT};
+        vk.vkCmdBindPipeline(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_dsp_pipe);
+        vk.vkCmdPushDescriptorSetKHR(g_cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_dsp_lay, 0, 1, &wr);
+        vk.vkCmdPushConstants(g_cb, g_dsp_lay, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
+        vk.vkCmdDispatch(g_cb, (count + 63) / 64, 1, 1);
+        vka_barrier(g_cb);
+        if (row == (size_t)w * bpp) {
+            VkBufferCopy bc = {s.off + packed, o + (VkDeviceSize)z * img + y * row, (VkDeviceSize)count * bpp};
+            vk.vkCmdCopyBuffer(g_cb, s.buf, b, 1, &bc);
+        } else for (uint32_t j = 0; j < nh; j++) {
+            VkBufferCopy bc = {s.off + packed + (VkDeviceSize)j * w * bpp, o + (VkDeviceSize)z * img + (y + j) * row, (VkDeviceSize)w * bpp};
+            vk.vkCmdCopyBuffer(g_cb, s.buf, b, 1, &bc);
+        }
+        vka_barrier(g_cb);
+        vka_dyn_invalidate();   // the helper replaced the game's compute pipeline / descriptor state
+    }
+    static int logged;
+    if (logged < 4) { logged++; VLOG("packed depth-stencil readback: format %#x Vulkan %u, %ux%ux%d at %d,%d,%d level %u layer %u, row %zu image %zu", im->d.format, im->f.vk, w, h, nz, c->r.xoffset, c->r.yoffset, c->r.zoffset, lv, l0, row, img); }
+}
 static VkImageAspectFlags copy_aspect(const vka_img *im, const char *what) {
     if (im->f.kind == 0 || im->f.kind == 1 || im->f.kind == 2) return VK_IMAGE_ASPECT_COLOR_BIT;
     if (im->f.vk == VK_FORMAT_D16_UNORM || im->f.vk == VK_FORMAT_D32_SFLOAT) return VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -1186,7 +1274,9 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
     if (to_tex) vka_tex_own(im, g_cb);
     // PEANUTS: DM_RES_SCALE: the buffer's texels are the texture's size, so a scaled image is made 1x first (and its shape stays 1x: vka_resscale.inc)
     if (im->rsc && !vka_tex_rs_down(im, g_cb, to_tex ? RS_WHY_B2T : RS_WHY_T2B)) { vka_rs_st.skip++; VRED_ONCE("res scale: a buffer copy with scaled texture serial %llu was left out (it could not be made 1x then)", (unsigned long long)im->serial); return; }
-    VkImageAspectFlags asp = copy_aspect(im, to_tex ? "buffer → texture copy" : "texture → buffer copy"); if (!asp) return;
+    // PEANUTS(upstream-candidate): a readback packs the two Vulkan aspects into the guest's depth-stencil format.
+    int packed = !to_tex && (im->d.format == 0x35 || im->d.format == 0x36) && (im->f.vk == VK_FORMAT_D24_UNORM_S8_UINT || im->f.vk == VK_FORMAT_D32_SFLOAT_S8_UINT);
+    VkImageAspectFlags asp = packed ? im->aspect : copy_aspect(im, to_tex ? "buffer → texture copy" : "texture → buffer copy"); if (!asp) return;
     if (im->samples > 1) { VRED_ONCE("buffer copy of a multisampled texture"); return; }
     const vka_fmt *f = &im->f;
     unsigned lv = c->has_view && c->view.set_levels ? c->view.base_level : 0, l0 = c->has_view && c->view.set_layers ? c->view.min_layer : 0;
@@ -1200,6 +1290,8 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
     uint64_t span = img * (size_t)(nz - 1) + row * (rows - 1) + (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb;
     VkBuffer b; VkDeviceSize o;
     if (!vka_gpu_addr(c->src, span, &b, &o)) { static _Atomic int nr; if (atomic_fetch_add(&nr, 1) < 8) VRED("%s at %#llx (%llu bytes) is not in placed guest RAM", to_tex ? "buffer → texture copy source" : "texture → buffer copy destination", (unsigned long long)c->src, (unsigned long long)span); return; }   // PEANUTS: resolve virtual pool buffers
+    // PEANUTS(upstream-candidate): aspect copies followed by GPU packing preserve queue order and padded guest rows/layers.
+    if (packed) { vka_tex_gw_opaque(c->src, span); copy_ds(c, im, lv, l0, b, o, row, img, nz, is3d); g_stat_ops++; return; }
     vka_span s = {0}; VkDeviceSize al = asp == VK_IMAGE_ASPECT_COLOR_BIT ? (f->bpb % 4 == 0 ? f->bpb : f->bpb % 2 == 0 ? 2 * f->bpb : 4 * f->bpb) : 4;   // a whole block and a multiple of 4
     int bounce = o % al != 0 || (img % row) != 0;   // Vulkan wants block-aligned offsets and layers a whole number of rows apart
     if (bounce) {
@@ -1407,10 +1499,30 @@ static void copy_t2t(const p_copy_t2t *c) {
         // as nvn_mtl.m's copy_t2t draws it. The Legend of Zelda: Link's Awakening copies its B10G11R11 frame into the RGBA8 window every frame, the same size and 4 bytes a texel:
         // copied bit for bit, the packed float bits showed as rainbow bands over the whole picture (Thor, 2026-11-11); the blit below converts them
         static _Atomic int noted_; if (tsf.vk != tdf.vk && !atomic_exchange(&noted_, 1)) VLOG("texture copy between formats of one size, %#x → %#x (Vulkan %u → %u): copied as bits, not converted", c->src->d.format, c->dst->d.format, s->f.vk, d->f.vk);   // PEANUTS: tsf / tdf (above)
-        VkImageCopy r = {ss, {c->sr.xoffset, c->sr.yoffset, s3 ? c->sr.zoffset : 0}, ds, {c->dr.xoffset, c->dr.yoffset, d3 ? c->dr.zoffset : 0}, {(uint32_t)c->sr.width, (uint32_t)c->sr.height, s3 ? (uint32_t)nz : 1}};
+        // Clamp plain copy extents to both source and destination level dimensions. NVN clips CopyTextureToTexture to
+        // the subresource extents; passing an oversized region (e.g. BioShock Infinite resolving 960x540 and 480x270
+        // targets with a 1920x1080 region) to vkCmdCopyImage is undefined in Vulkan and overflows out of the
+        // destination image on Adreno.
+        uint32_t sw, sh, dw, dh; level_size(s, sl, &sw, &sh); level_size(d, dl, &dw, &dh);
+        uint32_t rw = 0, rh = 0;
+        if (!t2t_clamp_extent(c->sr.xoffset, c->sr.yoffset, c->dr.xoffset, c->dr.yoffset, c->sr.width, c->sr.height, sw, sh, dw, dh, &rw, &rh)) {
+            VRED_ONCE("texture copy with no region inside both textures: not done"); return;
+        }
+        uint32_t sd = s3 ? (s->depth >> sl ? s->depth >> sl : 1) : 1, dd = d3 ? (d->depth >> dl ? d->depth >> dl : 1) : 1;
+        int64_t rz = s3 || d3 ? (int64_t)nz : 1;
+        if (s3 && rz > (int64_t)sd - c->sr.zoffset) rz = (int64_t)sd - c->sr.zoffset;
+        if (d3 && rz > (int64_t)dd - c->dr.zoffset) rz = (int64_t)dd - c->dr.zoffset;
+        if (rz <= 0) { VRED_ONCE("texture copy with no depth region inside both textures: not done"); return; }
+        if ((int)rw != c->sr.width || (int)rh != c->sr.height) {
+            static _Atomic int clamped_; if (!atomic_exchange(&clamped_, 1))
+                VLOG("texture copy %dx%d clamped to %ux%u (src serial %llu %ux%u, dst serial %llu %ux%u)",
+                     c->sr.width, c->sr.height, rw, rh, (unsigned long long)s->serial, sw, sh, (unsigned long long)d->serial, dw, dh);
+        }
+        VkImageCopy r = {ss, {c->sr.xoffset, c->sr.yoffset, s3 ? c->sr.zoffset : 0}, ds, {c->dr.xoffset, c->dr.yoffset, d3 ? c->dr.zoffset : 0}, {rw, rh, (uint32_t)rz}};
         vk.vkCmdCopyImage(g_cb, s->img, VK_IMAGE_LAYOUT_GENERAL, d->img, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+        p_copy_t2t c_cl = *c; c_cl.sr.width = c_cl.dr.width = (int)rw; c_cl.sr.height = c_cl.dr.height = (int)rh;
         // PEANUTS(upstream-candidate): a copy mirrored into storage is not a GPU-only write to the destination.
-        if (vka_tex_mirror_mip(c, s, d)) { g_stat_ops++; vka_barrier(g_cb); return; }
+        if (vka_tex_mirror_mip(&c_cl, s, d)) { g_stat_ops++; vka_barrier(g_cb); return; }
     } else {   // a scaled, mirrored or format-changing copy: a blit (filtered with LINEAR_FILTER), or a draw into a depth format that is no blit destination (vka_t2tpath.h)
         // PEANUTS: the format the blit writes, which is asked for BLIT_DST: the destination's image, or the scratch image of the destination texture's format the copy
         // goes through below (a texture whose image has another format, or an sRGB destination of a linear source: sconv_image, one layer of a 2D colour texture)

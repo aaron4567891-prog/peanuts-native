@@ -60,7 +60,7 @@ class Service(unittest.TestCase):
     def test_wiring(self):
         self.assertIn('RewriteBesidePlan.allowed(checking, engine.simulated(), pyLib, mem.workers, ramMb, j.memLevel()', self.src)
         self.assertIn('if (fail == BESIDE) { save(j, true); continue; }', self.src)
-        self.assertIn('String fail = joining ? joinBeside(j) : step(j, i);', self.src)
+        self.assertIn('String fail = joining ? joinBeside(j) : step(j, i, captureWork);', self.src)
         self.assertRegex(self.src, r'while \(\(i = nextStep\(j\)\) >= 0\)')
         self.assertIn('stopBeside(j);', self.src)
         self.assertIn('RewriteBeside.stopLeftover(besidePid(j));', self.src)

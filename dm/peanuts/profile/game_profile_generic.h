@@ -40,6 +40,7 @@
 #define DM_GAME_ARGS (g_profile.args)
 #define DM_GAME_ENV (g_profile.env)
 #define DM_GAME_FASTBOOT_ENV (g_profile.fastboot_env)
+#define DM_GAME_HOST_ENV (g_profile.host_env)   // PEANUTS
 #define DM_GAME_DEVTOOLS (g_profile.devtools)
 #define DM_GAME_MEM_MAP_LIMIT (g_profile.mem_map_limit)
 #define DM_GAME_STDALLOC_CAP (g_profile.stdalloc_cap)
@@ -89,6 +90,7 @@
 #define DM_GAME_TEX_POOL_RANGE ((int)g_profile.tex_pool_range)   // PEANUTS
 #define DM_GAME_AVC_LOW_LATENCY (g_profile.avc_low_latency)   // PEANUTS
 #define DM_GAME_AVC_REORDER ((int)g_profile.avc_reorder)   // PEANUTS
+#define DM_GAME_DEPTH_MODE ((int)g_profile.depth_mode)   // PEANUTS
 #define DM_GAME_MOVIE_NV12_COLORSPACE ((int)g_profile.movie_nv12_colorspace)   // PEANUTS
 #define DM_GAME_SB_GW (g_profile.sb_gw)   // PEANUTS
 #define DM_GAME_TBUF_COPY_OFF (g_profile.tbuf_copy_off)   // PEANUTS

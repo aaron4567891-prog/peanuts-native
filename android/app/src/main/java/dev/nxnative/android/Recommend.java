@@ -201,7 +201,7 @@ final class Recommend {
 
     /** A frame rate cap value as the launcher stores it: a limited game's PACE_CAPS value (60 is 0), else FPS_CAPS'; null for none */
     static Integer cap(String v, boolean limited) {
-        if (limited) { int i = index(PACE, v); return i < 0 ? null : i == 0 ? 0 : Integer.parseInt(v); }
+        if (limited) { if ("own".equals(v)) return -2; int i = index(PACE, v); return i < 0 ? null : i == 0 ? 0 : Integer.parseInt(v); }   // PEANUTS: own = FrameRateCaps.GAME_OWNED (-2), as capName writes it
         int i = index(CAPS, v);
         return i < 0 ? null : i == 0 ? 0 : Integer.parseInt(v);
     }

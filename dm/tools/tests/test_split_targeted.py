@@ -22,7 +22,7 @@ import shader_split as ss   # its magics and skey; the splits below run it as a 
 if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
 
-GAME = '0100F00DF00D0000'   # a profile only this test has (DM_GAMES_DIR)
+GAME = '0100F00DF00D0000'   # a profile only this test has
 BUILD = bytes(range(0x10, 0x20))
 TABLES = ('shader_map.tsv', 'shader_facts.tsv', 'shader_pairs.tsv', 'pso_pairs.tsv')
 
@@ -151,7 +151,7 @@ class Targeted(unittest.TestCase):
 
     def split(self, name, targeted, resume=None, files=None):
         out = self.tmp / name
-        env = dict(os.environ, DM_GAME=GAME, DM_GAMES_DIR=str(self.tmp / 'profiles'), J='1', DM_SPLIT_SELECTED='0')
+        env = dict(os.environ, DM_GAME=self.prof.name, DM_GAMES_DIR=str(self.prof.parent.resolve()), J='1', DM_SPLIT_SELECTED='0')
         for k in ('DM_SPLIT_RESUME', 'DM_SPLIT_TARGETED', 'DM_SPLIT_FILES'): env.pop(k, None)
         if files: env['DM_SPLIT_FILES'] = str(files)
         if targeted: env['DM_SPLIT_TARGETED'] = '1'
@@ -294,6 +294,23 @@ class Targeted(unittest.TestCase):
         actual, log = self.split('update-with-missing-source', True)
         self.assertIn('and the dump has no such file: every file is scanned', log)
         self.same(present, actual)
+
+    def test_shared_recorded_source_is_read_and_required_for_the_selected_version(self):
+        full, _ = self.split('full', False)
+        self.profile_from(full)
+        m = self.prof / 'shader_map.tsv'
+        m.write_text(m.read_text().replace('\t/Shader/pack.sarc/', '\t/v65536/Shader/pack.sarc/'))
+        t = self.prof / 'game.tsv'
+        t.write_text(t.read_text().replace('build\tv0', 'build\tv327680')
+                     + 'build\tv65536\t1.0.0\tmain=' + '12' * 16
+                     + '\nbuild\tv458752\t1.0.2\tmain=' + '34' * 16 + '\nshader_versions\tv65536 v327680 v458752\n'
+                     + ''.join(f'shader_key_versions\t{self.key(s)}\tv65536\tv327680\n' for s in (vs(2), ps(2))))
+        actual, log = self.split('shared-targeted', True)
+        self.assertIn('targeted split: its tables match the profile for v327680', log)
+        self.same(full, actual)
+        (self.rom / 'Shader/pack.sarc').unlink()
+        _, log = self.split('shared-missing', True)
+        self.assertIn('and the dump has no such file: every file is scanned', log)
 
     def test_a_named_file_missing_takes_the_full_scan(self):
         full, _ = self.split('full', False); self.profile_from(full)

@@ -20,7 +20,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_qsched.h"
-#include "../nvn/nvn_mtl.h"
+#include "vka_capture.h"   // PEANUTS: ordered queue snapshot during capture (also includes nvn_mtl.h)
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -35,12 +35,12 @@ void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns) { if (room_ns) *room_
 uint64_t vka_worker_sub_cpu(void) { return atomic_load(&g_sub_cpu_all); }   // a recording time far above it: the replay thread was blocked in the submission, not busy
 static uint64_t thread_cpu_ns(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 
-enum { J_SUB = 1, J_PRESENT, J_FORGET, J_WAIT, J_PROG_FORGET };
+enum { J_SUB = 1, J_PRESENT, J_FORGET, J_WAIT, J_PROG_FORGET, J_CAP_PATCH };   // PEANUTS
 typedef struct {
     int kind;
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
-    qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
+    union { qs_wsnap *ws; cap_submit_patch *patch; }; int nws;   // J_SUB: WAIT_SYNC snapshots; PEANUTS: J_CAP_PATCH returns the queue's state
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
 } job_t;
@@ -329,6 +329,8 @@ static void *worker_main(void *arg) {
             if (qon) { qs_force_all(&g_qs, QS_WHY_PRESENT); qs_publish(); }
             vka_qtrace(QT_PRESENT, 0, 0, j.ticket, 0, 0, 0, 0, NULL);
             vka_present_fill(j.ticket, &j.t, j.period, j.has_crop ? j.crop : NULL);
+        } else if (j.kind == J_CAP_PATCH) {   // PEANUTS: after earlier queue switches and finalizations; do not switch the active queue.
+            j.patch->points = vka_rp_patch_points(j.serial);
         } else if (j.kind == J_FORGET) {
             if (qon) { qs_force_all(&g_qs, QS_WHY_FORGET); qs_publish(); }
             vka_rp_queue_forget(j.serial);
@@ -358,13 +360,25 @@ static int up(void) {
     VLOG("replay worker: submissions and presents are replayed on their own thread, at most %d frame%s behind the game (DM_VK_WORKER=0: inline)", g_frames, g_frames == 1 ? "" : "s");
     return 1;
 }
-static void push(const job_t *j) {
+static uint64_t push(const job_t *j) {   // PEANUTS: return this job's completion ticket for synchronous capture reads
     uint64_t t0 = wns();
     pthread_mutex_lock(&g_mu);
     while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
     { uint64_t w = wns() - t0; g_room_ns += w; atomic_fetch_add_explicit(&g_room_all, w, memory_order_relaxed); }
-    g_q[g_qin % NJOB] = *j; g_qin++; if (j->kind == J_PRESENT) g_pres_in++;
+    g_q[g_qin % NJOB] = *j; uint64_t ticket = ++g_qin; if (j->kind == J_PRESENT) g_pres_in++;
     pthread_cond_broadcast(&g_cv);
+    pthread_mutex_unlock(&g_mu);
+    return ticket;
+}
+
+// PEANUTS: called under the game's submit lock after the previous submission fence is done. The worker still owns the queue table.
+void vka_cap_queue_patch(cap_submit_patch *patch) {
+    *patch = (cap_submit_patch){.tag = CAP_PATCH_TAG, .queue = g_pend_serial};
+    if (!up()) { patch->points = vka_rp_patch_points(g_pend_serial); return; }
+    job_t j = {.kind = J_CAP_PATCH, .serial = g_pend_serial, .patch = patch};
+    uint64_t ticket = push(&j);
+    pthread_mutex_lock(&g_mu);
+    while (g_qout < ticket) pthread_cond_wait(&g_cv, &g_mu);
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -394,7 +408,7 @@ static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, i
 // ---------- The mtl_* calls of the host's submit (hle_nvn.c nvnQueueSubmitCommands) and present ----------
 // Replayed inline (DM_VK_WORKER=0, or no worker thread), on the game's thread: with the host's FPCR (vka_fpenv.h) for the recording and what the driver compiles
 // meanwhile, and the game's put back before the call returns to it
-void mtl_queue_activate(uint64_t serial) { if (up()) g_pend_serial = serial; else { uint64_t f = vka_fp_host(NULL); vka_rp_queue_activate(serial); vka_fp_back(f); } }
+void mtl_queue_activate(uint64_t serial) { g_pend_serial = serial; if (!up()) { uint64_t f = vka_fp_host(NULL); vka_rp_queue_activate(serial); vka_fp_back(f); } }   // PEANUTS: keep the pending capture's queue in inline mode too
 void mtl_set_queue_origin_lower_left(int on) { if (up()) g_pend_origin = on != 0; else vka_rp_set_queue_origin(on); }
 void mtl_queue_forget(uint64_t serial) { if (up()) { job_t j = {J_FORGET}; j.serial = serial; push(&j); } else { uint64_t f = vka_fp_host(NULL); vka_rp_queue_forget(serial); vka_fp_back(f); } }
 void mtl_prog_forget(const prog_t *p) { if (up()) { job_t j = {J_PROG_FORGET}; j.serial = (uint64_t)(uintptr_t)p; push(&j); } else { uint64_t f = vka_fp_host(NULL); vka_rp_prog_forget(p); vka_fp_back(f); } }

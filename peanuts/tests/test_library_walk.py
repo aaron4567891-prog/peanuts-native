@@ -79,6 +79,9 @@ TREE = [
     'One Version/exefs/main.npdm',
     'One Version/exefs/sdk',
     'One Version/romfs/data.bin',
+    'Program Dump/base/program/0/exefs/main',
+    'Program Dump/updates/update.nsp',
+    'Program Patch/base/program/0/exefs/main.npdm',
     # mods loose in the game folder that bring a whole main of their own (igawa6's review of #249): no sdk, so no dump
     'Loose Code Mod/exefs/main',
     'Loose Code Mod/exefs/main.npdm',
@@ -106,12 +109,12 @@ TREE = [
     'Update Only/updates/196608/romfs/data.bin',
 ]
 
-DUMPS = ['Kart', 'One Version', 'Ounce', 'Ounce Data', 'Update Only']
+DUMPS = ['Kart', 'One Version', 'Ounce', 'Ounce Data', 'Program Dump', 'Update Only']
 
 # The mains with an NSO header (the others are empty files): the issue's layout, one version's folder updated to 1.9.0 on a PC; an OunceCake base of the
 # base game; a base of a build the game's profile does not list
 MAINS = {'One Version/exefs/main': V190, 'Ounce/base/program/0/exefs/main': V0, 'Ounce Data/base/program/0/program/exefs/main': OTHER}
-VERSIONS = {'One Version': 1114112, 'Ounce': 0, 'Ounce Data': -1, 'Kart': -1, 'Update Only': -1}
+VERSIONS = {'One Version': 1114112, 'Ounce': 0, 'Ounce Data': -1, 'Kart': -1, 'Program Dump': -1, 'Update Only': -1}
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -148,6 +151,10 @@ class Walk(unittest.TestCase):
         """A dump folder without an updates/<version> folder takes the version of its main's build (GitHub issue #370: one version's folder updated to 1.9.0
         was the base game's version, and the sheet said Wrong version); a main of no listed build, an empty file or none: -1, the base's version stays"""
         self.assertEqual(self.versions, VERSIONS)
+
+    def test_program_zero_dump_is_not_walked(self):   # PEANUTS
+        self.assertIn('Program Dump', self.dumps)
+        self.assertNotIn('Program Dump/updates/update.nsp', self.files)
 
     def test_nothing_from_a_mods_folder(self):
         self.assertEqual([f for f in self.files if f.lower().startswith(('mods/', 'atmosphere/'))], [])

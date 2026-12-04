@@ -436,13 +436,15 @@ final class Prepare {
         if (PackNote.without(pack) != null) return false;   // the player's explicit choice to build without add-on content
         File library = new File(pack, "shaders/v-" + dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN + "/dmsh_vk.lib");
         if (!library.isFile()) return false;   // the normal version check already rebuilds it
+        String version;
         try {
             Object p = Upstream.packRead(pack);
             @SuppressWarnings("unchecked") java.util.List<String> builds = (java.util.List<String>) Upstream.get(p, "builds");
-            if (!RuntimeShaderMap.matchesBuild(Kits.tables(c, titleId), titleId, builds)) return false;
+            version = Upstream.str(Upstream.get(p, "version"));
+            if (!RuntimeShaderMap.matchesBuild(Kits.tables(c, titleId), titleId, version, builds)) return false;
         } catch (ReflectiveOperationException | RuntimeException e) { return false; }   // cannot establish that this map describes the pack
         int missing;
-        try { missing = RuntimeShaderMap.missingStatic(Kits.tables(c, titleId), titleId, library); }
+        try { missing = RuntimeShaderMap.missingStatic(Kits.tables(c, titleId), titleId, library, version); }
         catch (IOException e) {   // a library that cannot be read, is another game's or has a cut entry table is what this repair is for: its shaders are made again
             log("prepare: the shader library of " + titleId + " cannot be checked (" + e.getMessage() + "): rebuilding shaders");
             return true;

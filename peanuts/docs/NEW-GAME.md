@@ -87,6 +87,26 @@ python dm/gfx/tools/shader_split.py "<work dir>/dump/base/romfs" "<work dir>/dum
 
 Its last line counts the shaders (`shaders: 47099 (compute 62, pixel 32861, vertex 14176); …`). Zero means the game keeps its shaders in a form `shader_split.py` does not read yet ([04-graphics.md](../../docs/agents/04-graphics.md)).
 
+### An Unreal update can change material shaders without changing the global cache
+
+In *Infinity Strash: Dragon Quest The Adventure of Dai* (`01006FA018D40000`), the 1.0.2 update reuses the base game's global shader cache but adds a material with inline shaders. To check the same export in your own base (1.0.0) and mounted update (`v131072`), run this from the repository root with `P` set to the provisional profile folder from step 3:
+
+```sh
+DM_GAME=01006FA018D40000 DM_GAMES_DIR="$(dirname "$P")" PYTHONPATH=dm/gfx/tools python - "<your game>.nup" <<'PY'
+from collections import Counter
+import sys, shader_split, uepak
+for version in ('base', 'update/131072'):
+    pak = uepak.Pak(f'{sys.argv[1]}:{version}/romfs/strash/Content/Paks/pakchunk0-Switch.pak')
+    names = [n for n in pak.files if n.endswith('/M_CaptureView_Origin.uexp')]
+    records = []
+    for name in names:
+        shader_split.ue_inline_shaders(pak.read(name), name, records)
+    print(version, len(names), dict(Counter(stage for _, stage, _, _ in records)))
+PY
+```
+
+The base has no matching export; the update has one with eight pixel records and one vertex record. These are counts for one material, not the game's shader total or proof that its keys occur nowhere else. Split both versions before reusing a shader map; this check does not establish Android playability.
+
 ### Games the PC split cannot read
 
 Three kinds were met, and each shows within minutes, before any long step. Such a game is not readable by the PC split: it needs a provisional pack that boots, plus a run on the device that saves what the files do not give (`DM_NVN_SHDUMP=<folder>` or `DM_GLSLC_CAPTURE=<folder>`), before its shader tables can be written. Until then a profile for it does not go into the repository (Farming Simulator's draft profile was taken out again for that reason); write down what you found instead.
@@ -156,6 +176,12 @@ In the test app:
 6. Collect the pipeline keys of each driver's run: `adb pull /sdcard/Android/data/dev.nxnative.android.peanutstest/files/temp/<TITLE ID>/vk_pipelines.keys keys-<driver>.keys` after each run (delete that folder before the first run, for a fresh cache). They go in the pull request as attachments ([CONTRIBUTING.md](CONTRIBUTING.md#a-new-game-pull-request), "Prewarm seed").
 7. Measure each frame rate cap the profile offers: the median and slowest frame times and the game speed ([FPS-METHODS.md](FPS-METHODS.md)).
 8. Force-stop the test app afterwards (`adb shell am force-stop dev.nxnative.android.peanutstest`). Never delete or overwrite a save folder.
+
+### Inazuma Eleven: Victory Road: distinguish the base title screen from gameplay
+
+The 1.0.0 base (`0100B36008F90000`, `v0`, main build ID `cf5743975e884bc071aed96f66b94af3`) has enough content to render the LEVEL5 intro and title screen. On an AYN Thor with Turnip Gen8 V38, a local provisional profile using the [NNDXDHSC reader](https://github.com/igawa6/peanuts-native/pull/243) reached **START GAME** on a fresh save. Pressing A displayed **“Please apply the latest update.”** The measured 30 fps was at the title screen, not in a match.
+
+For a gameplay test, import the base **and** the update, select the updated version in step 5, and check the version and main build ID in the launch log before pressing A. For the surveyed 1.3.0 update these are `v327680` and `f9648f3865c8b1aee71a0be4a46489df`; the base run does not establish that this update boots or removes the prompt. Record the first point of player control in the story or a match before reporting gameplay. [Bring-up scope and hardware observation](https://github.com/igawa6/peanuts-native/issues/242).
 
 ## 8. The pull request
 

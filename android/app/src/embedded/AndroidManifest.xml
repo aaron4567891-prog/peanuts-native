@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />   <!-- PEANUTS: the game hold (dev.peanuts.GameHold) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <application>
+        <service
+            android:name="dev.nxnative.android.PackService"
+            android:exported="false"
+            android:process=":peanuts_pack"
+            android:foregroundServiceType="dataSync" />
+        <activity
+            android:name="dev.nxnative.android.EmbeddedShaderCapture$Boot"
+            android:exported="false"
+            android:process=":peanuts_capture"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.nativecapture"
+            android:excludeFromRecents="true"
+            android:enableOnBackInvokedCallback="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- The game hold (dev.peanuts.GameHold) in the game's own process: with it the game is a foreground service's process while another app is in front, not a cached
+             one. Without it a Galaxy S24 Ultra's low-memory killer took Hogwarts Legacy (3.9 GB) seconds after the player switched to a chat app (2026-11-24). -->
+        <service android:name="dev.peanuts.GameHold" android:exported="false" android:process=":peanuts_game" android:foregroundServiceType="mediaPlayback" />
+        <!-- PEANUTS: in the frontend's own task (no singleTask, no affinity of its own): the game opens over the frontend's screen and Stop returns to it, instead of
+             one task closing and another opening. A process of its own still: a crash finishes this activity, and the one under it only if that had not stopped yet. -->
+        <activity
+            android:name="dev.nxnative.android.GameActivity"
+            android:exported="false"
+            android:enableOnBackInvokedCallback="false"
+            android:process=":peanuts_game"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+    </application>
+</manifest>

@@ -261,7 +261,7 @@ class ReviewFixes(unittest.TestCase):
         # onBackPressed still handles them before the menus
         ob = g[g.index('public void onBackPressed()'):]
         ob = ob[:ob.index('\n')]
-        self.assertLess(ob.index('prewarmCover != null'), ob.index('InGamePanel.back(this)'))
+        self.assertLess(ob.index('prewarmCover instanceof PrepareCover'), ob.index('InGamePanel.back(this)'))   # PEANUTS: the standalone cover (an embedded Prepare's has no Close of its own)
         self.assertLess(ob.index('ShaderCapture.cancel(this)'), ob.index('InGamePanel.back(this)'))
         self.assertLess(ob.index('CtrlScreen.back()'), ob.index('InGamePanel.back(this)'))
 

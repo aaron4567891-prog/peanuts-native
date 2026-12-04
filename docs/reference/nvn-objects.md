@@ -358,6 +358,14 @@ Games read this count as a position in their own command memory and size their h
 - **Check:** the CPU-only `t_gfx_suspend` runs the real submit entry on two threads with a prepare step held by semaphores. It checks that the step runs outside the gate as host work, that the queued second submission is not in flight, that the suspend returns while the step holds the lock, that nothing commits in the background, and that both submissions finish after resume. With the gate taken before the lock it fails before suspending.
 - **Found on:** no game named in the source (general: every NVN game with a prewarm list; a first start without the Metal cache takes longest). **Open:** not yet run by going to the background during a real game's prepare step on an iPhone.
 
+### Android return waits for a reserved present
+
+- **Symptom:** returning to a running game shows black and Android reports a focus-event ANR with `GameActivity.onStop` in `mtl_present_wait`.
+- **Cause:** the activity thread drained graphics synchronously. Dropping the Android surface prevents new copies to it, but does not retire a present ticket the game reserved and replay has not filled. In the ANR sample `vk-present` was idle in `present_main`, `vk-complete` had no submission to retire, and `vk-replay` was recording a draw ahead of the ticket. There was no sampled wait for the UI thread or for an image from the old surface. The log later records a completed drain, a new swapchain and a deliberate pause; Continue restored the picture without a restart.
+- **Fix:** the Android host applies lifecycle and audio events on one serial queue. It releases held inputs and remembers the requested pause before returning to the launcher. It still drains every ticket and fence before finishing suspension, and parks pipeline compilers only after the drain; an outstanding draw can depend on them.
+- **Check:** `python3 dm/tools/tests/test_android_lifecycle.py` on Linux holds a present pending while the caller posts audio focus loss, Pause, Start and Resume. The overlay can query the pause immediately, and only Continue resumes the guest. On the Flip 2, background and immediately reopen an active match with pause-on-return on: check that the overlay responds without an ANR, the match stays paused, and Continue restores moving frames in the same process. Repeat with pause-on-return off (no tap), and with a manual pause (still requires a tap).
+- **Found on:** [Super Smash Bros. Ultimate](../../dm/games/01006A800016E000/README.md), 13.0.4, Retroid Pocket Flip 2, Turnip v27.0.0-R1. The changed host needs an on-device retest.
+
 ### A GPU command buffer that never completes
 
 - **Symptom:** frames stop, no crash, the main thread sits in `nvnSyncWait(sync, -1)`, and the watchdog's wait-state line shows the main fence one short (`main fence submitted N / completed N-1`).

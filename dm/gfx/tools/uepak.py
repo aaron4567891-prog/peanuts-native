@@ -130,7 +130,9 @@ class OodleHost:
     def __init__(self, host, modules, env=None):
         import subprocess, tempfile
         self.err = tempfile.TemporaryFile()
-        self.p = subprocess.Popen([str(host), str(modules)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=dict(env or os.environ, DM_OODLE_SERVE='1'))
+        from split_pool import lifetime_fds
+        command = [str(host), str(modules)]
+        self.p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, env=dict(env or os.environ, DM_OODLE_SERVE='1'), pass_fds=lifetime_fds(command))
         self.n = 0
     def __call__(self, comp, n):
         try:
@@ -383,7 +385,7 @@ class Pak:
         off = r.take('<I' if v >> 31 & 1 else '<Q'); raw = r.take('<I' if v >> 30 & 1 else '<Q')
         size = r.take('<I' if v >> 29 & 1 else '<Q') if meth else raw
         cur, blocks = 53 + (4 + 16 * nblk if meth else 0), []
-        if nblk == 1 and not bsz: bsz = raw   # FINAL FANTASY RESONANCE's pak (UE 5.6) stores block size 0 for a file of one block
+        if nblk == 1: bsz = raw   # PEANUTS(upstream-candidate): the sole block spans the entry; its packed hint can be rounded down or zero.
         if nblk == 1 and not enc: blocks = [(cur, size)]
         else:
             for _ in range(nblk): s = r.take('<I'); blocks.append((cur, s)); cur += (s + 15) & ~15 if enc else s
@@ -713,7 +715,10 @@ def inline_shaders(path, key=None):
         if ver == 9 and not enc:
             d = read_range(f, ioff, isz, path)
             if USB_A in d or USB_W in d: return False
-            if b'.uexp\0' not in d and '.uexp\0'.encode('utf-16-le') not in d: return None   # movie and sound paks (pakchunk1, pakchunk10): nothing to scan
+            if b'.uexp\0' in d or '.uexp\0'.encode('utf-16-le') in d: return True
+            # PEANUTS: v9 paks with GlobalShaderCache- alongside IoStore containers (e.g. Demon Slayer)
+            if b'GlobalShaderCache-' in d or 'GlobalShaderCache-'.encode('utf-16-le') in d: return inline_in_containers(path)
+            return None   # movie and sound paks (pakchunk1, pakchunk10): nothing to scan
         if ver == 6:
             # PEANUTS(upstream-candidate): a v6 pak (BORDERLANDS 3 base) can still carry .ushaderbytecode archives; check its index. Other legacy versions keep True (dev)
             if enc and not key: return True

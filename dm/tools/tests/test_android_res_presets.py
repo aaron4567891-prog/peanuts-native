@@ -64,7 +64,7 @@ class Wiring(unittest.TestCase):
         """Profile column 26 (build.gradle presetFromOf): the earlier ids map to the presets that replaced them"""
         g = GRADLE.read_text(encoding='utf-8')
         # PEANUTS: check the serialized field index. Later fields may also be inline expressions.
-        row = g.split('def nxProfiles =', 1)[1].split('g -> [', 1)[1].split('].join(', 1)[0]
+        row = g.split('def nxProfileRows =' if 'def nxProfileRows =' in g else 'def nxProfiles =', 1)[1].split('g -> [', 1)[1].split('].join(', 1)[0]
         fields = re.split(r',\s*(?![^()]*\))', row)   # keep commas inside the column builders' arguments
         self.assertEqual(fields[26], 'presetFromOf(g)')
         self.assertIn('p.presetFrom = c.length > 26 ? c[26] : "";', (SRC / 'Profile.java').read_text(encoding='utf-8'))
@@ -102,7 +102,7 @@ class ResPresetsJvm(unittest.TestCase):
             d = Path(d)
             (d / 'stub').mkdir(); (d / 'run').mkdir()
             (d / 'stub/BuildConfig.java').write_text(STUB)
-            srcs = [SRC / f'{n}.java' for n in ('ResPresets', 'SceneRes', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs')]
+            srcs = [SRC / f'{n}.java' for n in ('ResPresets', 'SceneRes', 'Pack', 'DumpLayout', 'BuildCheck', 'RomfsCheck', 'Nup', 'Nacp', 'Nsp', 'Zstd', 'Profile', 'ShaderLibs')]
             r = subprocess.run(['javac', '-Xlint:all,-try', '-Werror', '-encoding', 'UTF-8', '-d', str(d / 'classes'), *map(str, srcs), str(TEST), str(d / 'stub/BuildConfig.java')],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

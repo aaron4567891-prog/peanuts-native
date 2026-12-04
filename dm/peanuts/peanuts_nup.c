@@ -82,7 +82,7 @@ pn_nup *pn_nup_open_for(const char *spec, uint64_t title_id, const char *main_bu
     const char *b = strrchr(file, '/');
     int p = snprintf(n->what, sizeof n->what, "%s %s (%llu entries)", b ? b + 1 : file, sel[0] ? sel : "(newest)", (unsigned long long)n->layer[0]->n);
     // The base package under an update's RomFS: a path the update lacks is looked up there (an explicit base, or no selector -- the newest update, else the base -- needs none)
-    if (sel[0] && strcmp(sel, "base")) {
+    if (sel[0] && strcmp(sel, "base") && strncmp(sel, "base/program/", 13)) {   // PEANUTS: never overlay menu files under a member.
         char bspec[1300], bwhy[200] = ""; snprintf(bspec, sizeof bspec, "%s:base", file);
         romfs_img *base = nup_image_open(bspec, bwhy, sizeof bwhy);
         if (base) { n->layer[n->nlayers++] = base; snprintf(n->what + p, sizeof n->what - (size_t)p, " + base (%llu entries)", (unsigned long long)base->n); }

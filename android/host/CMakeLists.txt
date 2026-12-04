@@ -228,6 +228,14 @@ target_include_directories(main_hook PRIVATE ${ADT}/include)
 target_compile_options(main_hook PRIVATE -O2 -w)
 target_link_options(main_hook PRIVATE -Wl,-z,global)
 target_link_libraries(main_hook PRIVATE hook_impl)
+if(NX_EMBEDDED)
+  # Android packages a single library per filename. The embedded host stages
+  # its own hooks under their original names for the private Vulkan namespace.
+  foreach(hook IN ITEMS hook_impl main_hook)
+    set_target_properties(${hook} PROPERTIES OUTPUT_NAME peanuts_${hook} NO_SONAME ON)
+    target_link_options(${hook} PRIVATE "-Wl,-soname,lib${hook}.so")
+  endforeach()
+endif()
 
 # nxreplay: the frame replayer, an executable for adb shell (pushed beside libnxhost.so, run with LD_LIBRARY_PATH; android/TESTING.md "Frame capture and replay"). Gradle does not
 # build it (the APK does not carry it): cmake --build <build> --target nxreplay

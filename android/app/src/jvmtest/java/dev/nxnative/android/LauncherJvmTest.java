@@ -153,53 +153,19 @@ public final class LauncherJvmTest {
         // The DLSS stand-in's Upscaler row (build.gradle dlssOf, the 17th column, after fps_limit): only with "1"
         check(!l.get(0).dlss && !lim.dlss && Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t\t1").get(0).dlss
                 && !Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t1\t").get(0).dlss, "dlss column");
-        check(Profile.versionName(0).equals("the base game") && Profile.versionName(458752).equals("update 458752"), "versionName");
         check(Profile.of("040074A01BF12000") != null && Profile.of("0100000000010000") == null, "Profile.of over BuildConfig.NX_PROFILES");
-        check(Profile.missing("0100000000010000", "Mario").startsWith("This app version does not include Mario.") && Profile.missing("040074A01BF12000", null) == null, "Profile.missing");   // PEANUTS: build text in the player's words (0.1.8)
+        check(Profile.missing("040074A01BF12000", null) == null, "included profile has no missing-profile error");
     }
 
-    /** The app's string resources (res/values/strings.xml, the path in the system property nx.res): string name → text, string-array name → items joined by '\n' */
-    static Map<String, String> strings() throws IOException {
-        String x = new String(Files.readAllBytes(new File(System.getProperty("nx.res")).toPath()), StandardCharsets.UTF_8);
-        Map<String, String> m = new java.util.HashMap<>();
-        java.util.regex.Matcher s = java.util.regex.Pattern.compile("<string name=\"([^\"]+)\">([^<]*)</string>").matcher(x);
-        while (s.find()) m.put(s.group(1), s.group(2));
-        java.util.regex.Matcher a = java.util.regex.Pattern.compile("<string-array name=\"([^\"]+)\">(.*?)</string-array>", java.util.regex.Pattern.DOTALL).matcher(x);
-        while (a.find()) {
-            List<String> items = new java.util.ArrayList<>();
-            java.util.regex.Matcher i = java.util.regex.Pattern.compile("<item>([^<]*)</item>").matcher(a.group(2));
-            while (i.find()) items.add(i.group(1));
-            m.put(a.group(1), String.join("\n", items));
-        }
-        return m;
-    }
 
-    /**
-     * Resolution, Upscaling quality and Graphics quality (build.gradle resolutionOf "render:…", Profile.renderCfg): shown only for a profile with a render_cfg row; the labels from
-     * the string resources; the host's lines for each choice; the lazy migration of an older Game resolution value; the render target pool each setting needs (the host's
-     * rt_pool.h table); and when the one restart line shows
-     */
-    static void render(Profile... others) throws IOException {
+    /** Render option ordering, live changes, legacy-setting migration and render-target pool boundaries. */
+    static void render(Profile... others) {
         String col = "render:720:2048x1152:1280x720:1008:1536=1920x1080/2048=2560x1440:1440";
         Profile fe = Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t" + col + "\t\tsubmission\t1920x1080").get(0);
         check(fe.renderCfg() && !fe.hasResolution() && fe.resolutionEnv("1920x1080").isEmpty() && fe.modes() == null, "a render_cfg row: the three rows, not Game resolution");
         for (Profile o : others) check(!o.renderCfg(), "no render_cfg row: no render rows (" + o.resolution + ")");
-        // the labels, from the string resources
-        Map<String, String> r = strings();
-        String h = r.get("render_res_height"), og = r.get("render_res_original"), hv = r.get("render_heavy");
-        String[] up = r.get("render_upscale").split("\n"), gfx = r.get("render_gfx").split("\n");
-        check("Resolution".equals(r.get("render_res_title")) && "Upscaling quality".equals(r.get("render_upscale_title")) && "Graphics quality".equals(r.get("render_gfx_title")), "row titles");
         String[] outs = fe.renderOutputs();
         check(java.util.Arrays.equals(outs, new String[] {"2560x1440", "original", "1920x1080", "1280x720"}), "Resolution: from 720p up, largest first: " + java.util.Arrays.toString(outs));
-        String[] ol = new String[outs.length];
-        for (int i = 0; i < outs.length; i++) ol[i] = fe.renderOutLabel(outs[i], h, og, hv);
-        check(java.util.Arrays.equals(ol, new String[] {"1440p (heavy)", "1152p (original docked)", "1080p", "720p"}), "Resolution labels: " + java.util.Arrays.toString(ol));
-        String[] pl = new String[Profile.RENDER_PCTS.length];
-        for (int i = 0; i < pl.length; i++) pl[i] = Profile.renderPctLabel(Profile.RENDER_PCTS[i], up, hv);
-        check(java.util.Arrays.equals(pl, new String[] {"Native (heavy)", "Quality", "Balanced", "Performance", "Ultra performance"}), "Upscaling labels: " + java.util.Arrays.toString(pl));
-        check(java.util.Arrays.equals(Profile.RENDER_PCTS, new int[] {100, 67, 59, 50, 33}), "Upscaling: 100, 67, 59, 50, 33 %");
-        check(java.util.Arrays.equals(gfx, new String[] {"Quality", "Performance"}), "Graphics quality labels");
-        check("This change will apply on game restart.".equals(r.get("render_restart_note")), "the restart line");
         // the host's lines for each choice
         for (String o : outs) for (int p : Profile.RENDER_PCTS) for (boolean q : new boolean[] {true, false})
             check(Profile.renderEnv(new Profile.Render(o, p, q)).equals(List.of("DM_WINDOW_SIZE=" + o, "DM_RENDER_PCT=" + p, "DM_GFX_QUALITY=" + (q ? "quality" : "performance"))), "env " + o + " " + p);

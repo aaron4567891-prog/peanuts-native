@@ -637,6 +637,44 @@ int plat_update_tree(const char *from, const char *to) {
 // PEANUTS end
 static int swap_rm_cb(const char *p, const struct stat *st, int f, struct FTW *w) { (void)st; (void)f; (void)w; return remove(p); }
 static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }
+static int swap_shared_root(const char *b) {
+    const char *shared = getenv("DM_DUET_SHARED_SAVE"), *account = getenv("DM_DUET_ACCOUNT_SAVE"), *device = getenv("DM_DUET_DEVICE_SAVE");
+    return shared && !strcmp(shared, "1") && ((account && !strcmp(b, account)) || (device && !strcmp(b, device)));
+}
+// The host's save-size header is not game data. A staged game tree may omit it, but a shared root must retain it through an exchange.
+static int swap_keep_metadata(const char *a, const char *b) {
+    if (!swap_shared_root(b)) return 0;
+    char source[4096], target[4096];
+    if (snprintf(source, sizeof source, "%s/.yuzu_save_size", b) >= (int)sizeof source
+            || snprintf(target, sizeof target, "%s/.yuzu_save_size", a) >= (int)sizeof target) { errno = ENAMETOOLONG; return -1; }
+    struct stat st;
+    if (!lstat(target, &st)) return 0;
+    if (errno != ENOENT) return -1;
+    if (lstat(source, &st)) return errno == ENOENT ? 0 : -1;
+    if (!S_ISREG(st.st_mode)) { errno = EINVAL; return -1; }
+    int in = open(source, O_RDONLY | O_CLOEXEC | O_NOFOLLOW); if (in < 0) return -1;
+    int out = open(target, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, st.st_mode & 07777);
+    if (out < 0) { int e = errno; close(in); errno = e; return -1; }
+    char buffer[128]; int r = 0; ssize_t n;
+    while ((n = read(in, buffer, sizeof buffer)) != 0) {
+        if (n < 0) { if (errno == EINTR) continue; r = -1; break; }
+        for (ssize_t offset = 0; offset < n;) {
+            ssize_t written = write(out, buffer + offset, (size_t)(n - offset));
+            if (written <= 0) { if (written < 0 && errno == EINTR) continue; if (!written) errno = EIO; r = -1; break; }
+            offset += written;
+        }
+        if (r) break;
+    }
+    if (!r) r = fsync(out);
+    int e = errno; close(in); if (close(out) && !r) { r = -1; e = errno; }
+    if (!r) {
+        int directory = open(a, O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+        if (directory < 0) { r = -1; e = errno; }
+        else { if (fsync(directory)) { r = -1; e = errno; } close(directory); }
+    }
+    if (r) unlink(target);
+    errno = e; return r;
+}
 // PEANUTS begin: every file and folder of a tree on the storage (fsync). plat_clone_tree's copy leaves its data in the page cache, so a swap, or the journal marker
 // that rolls it forward, could reach the storage before the files it brings in: a phone that rebooted seconds after a save came back with that save's files empty
 // or zeroed, and the game started over (#195). An error is returned, not skipped: the caller then leaves b as it is
@@ -685,6 +723,7 @@ static int swap_stage1(const char *a, const char *b, const swap_keep *k, const c
             || snprintf(rr, sizeof rr, "%s%s%s", rel, *rel ? "/" : "", e->d_name) >= (int)sizeof rr - 1) { r = -1; errno = ENAMETOOLONG; break; }
         struct stat sa, sb;
         if (lstat(pb, &sb)) continue;
+        if (swap_shared_root(b) && !strcmp(e->d_name, ".yuzu_save_size") && S_ISREG(sb.st_mode)) continue;
         if (k->v) {
             if (!S_ISDIR(sb.st_mode)) { if (!swap_keep_has(k, rr)) r = swap_rm_tree(pb); continue; }
             size_t l = strlen(rr); rr[l] = '/'; rr[l + 1] = 0;
@@ -759,6 +798,7 @@ static int swap_apply(const char *a, const char *b, int stage1) {
     unlink(m2); swap_dir_sync(b); return 0;   // PEANUTS: and .pend2's unlink
 }
 int plat_rename_swap(const char *a, const char *b) {
+    if (swap_keep_metadata(a, b)) return -1;
     if (swap_sync_tree(a)) return -1;   // PEANUTS: a's files on the storage before anything points at them (#195)
     char m1[4200]; if (snprintf(m1, sizeof m1, "%s.pend1", b) >= (int)sizeof m1) { errno = ENAMETOOLONG; return -1; }
     if (swap_marker(m1, a)) {   // PEANUTS: a marker that could not be written (a full disk) goes, or a stays (-2) for the one left

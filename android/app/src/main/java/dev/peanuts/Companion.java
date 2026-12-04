@@ -100,24 +100,27 @@ public final class Companion {
         return null;
     }
 
-    /** No companion after all: the game's cover if Settings keep one, else the display goes back to Android */
     /**
-     * The start page's limit (LOADING_MAX_MS). It counts from the end of the preparing step: while the host prepares shaders before the game starts
-     * (GameActivity.prewarmTick, minutes for a large game) no companion can come up, and the page closed a minute in, the second screen dark for the rest.
+     * The start page's limit starts after shader preparation, which can take minutes before the game starts.
      */
     private static final Runnable loadingLimit = new Runnable() {
         @Override public void run() {
             if (allowed || stopped || decidingGame == null) return;
-            boolean preparing = Companion.preparing;
-            if (preparing) ui.postDelayed(this, 1000); else if (!preparedSeen) settle(decidingGame); else { preparedSeen = false; ui.postDelayed(this, LOADING_MAX_MS); }
-            if (preparing) preparedSeen = true;
+            if (preparing) ui.postDelayed(this, 1000);
+            else if (!preparedSeen) settle(decidingGame);
+            else {
+                preparedSeen = false;
+                ui.postDelayed(this, LOADING_MAX_MS);
+            }
         }
     };
     private static boolean preparedSeen;
-    private static volatile boolean preparing;
-    /** GameActivity.prewarmTick: the host is preparing shaders before the game starts (or has not said yet) */
-    public static void preparing(boolean on) { preparing = on; if (on) preparedSeen = true; }   // (seen even when it ends before the limit first looks)
+    private static boolean preparing;
 
+    /** GameActivity.prewarmTick: the host is preparing startup shaders or has not reported progress yet. */
+    public static void preparing(boolean on) { preparing = on; if (on) preparedSeen = true; }
+
+    /** No companion after all: the game's cover if Settings keep one, else the display goes back to Android */
     private static void settle(Activity game) {
         wanted = PeanutsPrefs.bottomScreen(game) && PeanutsPrefs.bottomScreenInGames(game) ? GameScreen.PLAYING : -1;
         if (wanted < 0) GameScreen.close(); else if (!away) openPage(game);
@@ -453,7 +456,8 @@ public final class Companion {
     public static void start(Activity game, String gameName) {
         if (listener != null) return;
         // A pack from before main.orig.bin gets the file now, on a thread of its own, before the host starts: the runtime waits for it (dev.peanuts.pack.PackUpgrade)
-        try { dev.peanuts.pack.PackUpgrade.atGameStart(game); } catch (RuntimeException e) { Log.w(TAG, "pack upgrade: " + e); }
+        if (!dev.nxnative.android.BuildConfig.NX_EMBEDDED)   // PEANUTS: an embedded frontend's packs are its own, prepared with main.orig.bin and never written by the game
+            try { dev.peanuts.pack.PackUpgrade.atGameStart(game); } catch (RuntimeException e) { Log.w(TAG, "pack upgrade: " + e); }
         stopped = false;
         startedAt = android.os.SystemClock.elapsedRealtime();
         preparedSeen = false;
@@ -513,6 +517,7 @@ public final class Companion {
         closeHere();
         CompanionBeside.stop();
         stopped = true;
+        preparing = false;
         wanted = -1;
         GameScreen.close();
         decidingGame = null;

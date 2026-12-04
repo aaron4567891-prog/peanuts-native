@@ -43,7 +43,7 @@ def offered(g):
     patches = g.dir / 'patches.py'
     steps = bool(g.values('fps_steps')) or (bool(ft) and ft[0] and ft[0][0] != '0' and patches.is_file() and 'FRAME_STEP' in patches.read_text(encoding='utf-8'))
     limit = g.values('fps_limit')
-    limited = bool(g.values('fps_decouple')) or bool(limit and limit[0] and limit[0][0] != '0')
+    limited = bool(g.values('fps_decouple')) or bool(limit and limit[0] and limit[0][0] != '0') or bool(g.values('fps_limit_present'))   # PEANUTS: opt-in present pacing too, as build.gradle
     return {'presets': presets, 'options': opts, 'steps': steps, 'limited': limited, 'dlss': bool(g.values('dlss_standin')), 'drs': bool(g.values('drs_ctl')),
             'vegetation': bool(g.values('mesh_vegetation_cut')), 'skip_layers': bool(g.values('skip_layers'))}
 
@@ -72,7 +72,7 @@ def check_row(g, words, o=None):
             if len(sets) > 1: raise Error(f'{where}: a driver row sets only the driver: {" ".join(sets)}')
         elif k == 'upscaler': take(DLSS_MODES if o['dlss'] else UPSCALERS)
         elif k == 'hold60': take(ON_OFF, o['steps'])
-        elif k == 'fps_cap': take(PACE if o['limited'] else CAPS)
+        elif k == 'fps_cap': take(['own'] + PACE if o['limited'] else CAPS)   # PEANUTS: Game owned on the frame limit list too (Recommend.cap)
         elif k == 'drs': take(DRS, o['drs'])
         elif k == 'vegetation': take(ON_OFF, o['vegetation'])
         elif k == 'skip_layers': take(ON_OFF, o['skip_layers'])

@@ -1,0 +1,37 @@
+# Private bring-up profile; hardware gameplay and memory settings are unverified.
+# Nintendo SDK 11.4.3, Ni no Kuni II: Revenant Kingdom PRINCE'S EDITION.
+
+# ---- Identity ----
+title_id	0100BE7013E06000
+program_id	0100BE7013E06000
+
+# ---- App ----
+name	Ni no Kuni II: Revenant Kingdom PRINCE'S EDITION
+ipa	0100be7013e06000.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	1.0.0	main=2c931e8a8748eccf72d1a50756150a78	sdk=2d369d9999e3e10e665106f840ffff9b
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# not loaded, main takes nothing from them the host does not supply: subsdk0 (NintendoSDK_movie), subsdk1 (GLSLC)
+modules	main sdk
+romfs_marker	data/preload_zstd.vfs
+zip_store	.awb:.usm:.vfs:.metallib
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# profile_guess.mem_used from the rewritten base main and sdk (the default 64 MiB does not cover this image).
+mem_used	0x7000000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/data/=data
+shader_note	Ni no Kuni II compiled GLSLC shaders in Level-5 VFS3

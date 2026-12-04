@@ -4,6 +4,8 @@ Update 1.0.5 (v327680) over the base game, SDK 3.5.1 (its own `sdk` build; NVN A
 
 Status: brought up on the Mac: the boot, the language notice, the title, a new game, the traveler selection (the world map, the travelers' cards), Ophilia's opening (her room, the cathedral hall and nave, the tutorials) and H'aanit's (the flashback, free play in S'warkii), at 30 fps (frame time p50 33.4 ms) with no red line but the two untranslated compute shaders below; about 2.4 GB resident with 1.2 GB of Metal allocations. Not yet seen: a battle, the sound (runs were headless, `DM_AUDIO` off), the iPhone.
 
+The original 1.0.0 base (v0) has a different `main` but the same `subsdk0` and `sdk` as 1.0.5. Splitting the base RomFS and `main` produced exactly the 5,434 keys in `shader_map.tsv`; no update pak or optional shader list is needed. The Mac gameplay observations above are for 1.0.5, not the base.
+
 ## What it needs
 
 | Setting | Where | Why |

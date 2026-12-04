@@ -218,11 +218,11 @@ final class LibraryScanner {
     /** The pack for a title: upstream's list when it has the game ready, else a pack.tsv in <home>/<ID>-work/<any>/ or <home's parent>/<ID>-work/<any>/, else the build folder's own pack when it is complete */
     private File packOf(Title t, List<Upstream.Entry> list) {
         if (t.launch == null) return null;
-        for (Upstream.Entry e : list) if (e.ready && samePath(e.gameDir, t.launch.getPath())) return new File(e.packDir);
+        for (Upstream.Entry e : list) if (e.ready && e.titleId.equals(t.titleId) && samePath(e.gameDir, t.launch.getPath())) return new File(e.packDir);
         for (File h : new File[] {t.home, t.home == null ? null : t.home.getParentFile()}) {
             if (h == null) continue;
             File[] kids = new File(h, t.titleId + "-work").listFiles(File::isDirectory);
-            if (kids != null) for (File k : kids) if (new File(k, "pack.tsv").isFile()) return k;
+            if (kids != null) for (File k : kids) if (new File(k, "pack.tsv").isFile() && ready(t.titleId, t.launch, k)) return k;
         }
         // The build folder's own place (<build folder>/<title ID>/pack, where a build with that folder set writes): a pack put there that no finished build
         // listed (copied from a PC, or left when its list entry went) was not seen until it was moved. Taken only when it starts the game as it is (Game.ready,
@@ -390,7 +390,8 @@ final class LibraryScanner {
                 }
                 // NUP update flag 1 identifies a complete snapshot that does not need the base.
                 if (p.kind == UPDATE && (p.flags & 1) != 0) standaloneVersion = Math.max(standaloneVersion, p.version);
-                out.add(new Source(f, p.kind, p.titleId, app != null ? app : baseOf(p.titleId, p.kind), p.version, "", ""));
+                String id = p.kind == BASE && app != null ? app : p.titleId;
+                out.add(new Source(f, p.kind, id, app != null ? app : baseOf(id, p.kind), p.version, "", ""));
             }
             if (app != null && !hasBase && standaloneVersion >= 0) {
                 out.add(new Source(f, BASE, app, app, standaloneVersion, "", ""));
@@ -399,7 +400,7 @@ final class LibraryScanner {
             }
             return out;
         }
-        String key = f.getPath() + "|" + f.length() + "|" + f.lastModified();
+        String key = f.getPath() + PROBE_SCHEMA + f.length() + "|" + f.lastModified();
         JSONArray a = cache.get(key);
         if (a == null && importer.available() && ImporterPort.ensureKeys(ctx)) {
             String json = importer.probe(f.getPath());
@@ -416,7 +417,12 @@ final class LibraryScanner {
                 int kind = o.optInt("kind", BASE);
                 String app = o.optString("app_id", "").toUpperCase(Locale.ROOT);
                 if (!app.matches("[0-9A-F]{16}")) app = baseOf(id, kind);
-                Source s = new Source(f, kind, id, app, o.optLong("version", 0), o.optString("name"), o.optString("publisher"));
+                String name = o.optString("name");
+                if (kind == BASE && o.optInt("program_index", 0) > 0) {
+                    name = Upstream.profiles().get(id);
+                    if (name == null) continue;  // PEANUTS: don't offer unsupported subprograms as standalone games.
+                }
+                Source s = new Source(f, kind, id, app, o.optLong("version", 0), name, o.optString("publisher"));
                 s.size = o.optLong("size", -1); s.unpack = o.optLong("unpack", 0); s.check = o.optLong("check", 0);
                 out.add(s);
             }
@@ -542,6 +548,8 @@ final class LibraryScanner {
 
     private File cacheFile() { return new File(ctx.getFilesDir(), "library-cache.json"); }
 
+    private static final String PROBE_SCHEMA = "|programs-sizes|";
+
     private void loadCache() {
         cache.clear(); cacheDirty = false;
         File f = cacheFile();
@@ -556,7 +564,10 @@ final class LibraryScanner {
         if (!cacheDirty) return;
         try {
             JSONObject o = new JSONObject();
-            for (Map.Entry<String, JSONArray> e : cache.entrySet()) if (new File(e.getKey().substring(0, e.getKey().indexOf('|'))).isFile()) o.put(e.getKey(), e.getValue());   // entries of files that are gone fall out
+            for (Map.Entry<String, JSONArray> e : cache.entrySet()) {
+                int end = e.getKey().lastIndexOf(PROBE_SCHEMA);
+                if (end >= 0 && new File(e.getKey().substring(0, end)).isFile()) o.put(e.getKey(), e.getValue());
+            }
             // a temp file of its own, then a rename over the cache: a scanner reading at the same time, another one saving, or a kill mid-write never sees half a file
             File tmp = File.createTempFile("library-cache", ".tmp", ctx.getFilesDir());
             try {

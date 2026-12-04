@@ -1666,6 +1666,110 @@ fail:
     return NULL;
 }
 
+// PEANUTS begin: vka_spv_fp16_exact: half-precision conversions that keep fp16 subnormals on a device that flushes them. Maxwell keeps fp16 denormals unless an instruction asks for FTZ, and
+// the translator turns every conversion to and from half precision (F2F.F16, the operands and results of HADD2 / HMUL2 / HFMA2, half texture results) into GLSL.std.450
+// PackHalf2x16 / UnpackHalf2x16. A device that cannot preserve fp16 denormals (VkPhysicalDeviceVulkan12Properties.shaderDenormPreserveFloat16 false: Adreno 6xx / 7xx, on
+// Turnip and Qualcomm's driver) may make those conversions with the hardware's half conversion, which gives 0 for a value below 2^-14. Fire Emblem Engage's engage-attack
+// effects divide by such a value (1 - f16(a) * (1 / a)): flushed, the division gave infinity, then NaN, white shapes on black (observed in an Eden-based emulator on the AYN Thor).
+// So each PackHalf2x16 encodes a component below 2^-14 in magnitude by hand, sign | round-to-even(|x| * 2^24) (a mantissa that rounds up to 1024 is
+// exactly the smallest normal's encoding), and each UnpackHalf2x16 decodes a half of exponent 0 as +-mantissa * 2^-24; both are exact in fp32. Other values (normal,
+// infinity, NaN) keep the hardware's result. Returns the rewritten module (malloc'd, *out_nw words, *sites the instructions rewritten); NULL with err empty when it has none,
+// NULL with the reason in err when it cannot be rewritten
+enum { H_ExtInstImport = 11, H_CompositeExtract = 81, H_ConvertFToU = 109, H_ConvertUToF = 112, H_FNegate = 127, H_FMul = 133, H_INotEqual = 171, H_FOrdLessThan = 184,
+       H_BitwiseOr = 197, G_RoundEven = 2, G_FAbs = 4, G_PackHalf2x16 = 58, G_UnpackHalf2x16 = 62 };
+#define H_OP(n, op) ((uint32_t)(n) << 16 | (uint32_t)(op))
+uint32_t *vka_spv_fp16_exact(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn) {
+    vec_t o = {0}; *sites = 0; err[0] = 0;
+    if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
+    uint32_t glsl = 0, t_f32 = 0, t_u32 = 0, t_bool = 0; size_t first_fn = nw; int n = 0;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || i + len > nw) { snprintf(err, errn, "bad instruction at word %zu", i); return NULL; }
+        if (op == H_ExtInstImport && len >= 6 && !memcmp(w + i + 2, "GLSL.std.450", 13)) glsl = w[i + 1];
+        else if (op == OpTypeFloat && len == 3 && w[i + 2] == 32) t_f32 = w[i + 1];
+        else if (op == OpTypeInt && len >= 4 && w[i + 2] == 32 && !w[i + 3]) t_u32 = w[i + 1];
+        else if (op == OpTypeBool && len >= 2) t_bool = w[i + 1];
+        else if (op == OpFunction && first_fn == nw) first_fn = i;
+        else if (op == OpExtInst && len == 6 && glsl && w[i + 3] == glsl && (w[i + 4] == G_PackHalf2x16 || w[i + 4] == G_UnpackHalf2x16)) n++;
+        i += len;
+    }
+    if (!n) return NULL;
+    if (!t_f32 || !t_u32) { snprintf(err, errn, "no 32-bit float or unsigned type"); return NULL; }
+    uint32_t nb = w[3], mk_bool = 0;
+    if (!t_bool) t_bool = mk_bool = nb++;
+    enum { K0, K16, KFFFF, K8000, K7C00, K3FF, KF_2M14, KF_2P24, KF_2M24, NK };
+    static const uint32_t kval[NK] = {0, 16, 0xffff, 0x8000, 0x7c00, 0x3ff, 0x38800000 /* 2^-14 */, 0x4b800000 /* 2^24 */, 0x33800000 /* 2^-24 */};
+    uint32_t k[NK]; for (int j = 0; j < NK; j++) k[j] = nb++;
+#define EMIT(...) do { const uint32_t x_[] = {__VA_ARGS__}; if (!put_n(&o, x_, sizeof x_ / 4)) goto oom; } while (0)
+    if (!put_n(&o, w, 5)) goto oom;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
+        if (i == first_fn) {   // the bool type when the module has none, then the constants, before the first function
+            if (mk_bool) EMIT(H_OP(2, OpTypeBool), mk_bool);
+            for (int j = 0; j < NK; j++) EMIT(H_OP(4, OpConstant), j >= KF_2M14 ? t_f32 : t_u32, k[j], kval[j]);
+        }
+        if (op == OpExtInst && len == 6 && in[3] == glsl && in[4] == G_PackHalf2x16) {   // %r = PackHalf2x16 %v (vec2 float -> uint)
+            uint32_t r = in[2], v = in[5], hw = nb++, part[2];
+            if (in[1] != t_u32) { snprintf(err, errn, "PackHalf2x16 %u of another result type than uint", r); goto fail; }
+            EMIT(H_OP(6, OpExtInst), t_u32, hw, glsl, G_PackHalf2x16, v);
+            for (uint32_t c = 0; c < 2; c++) {
+                uint32_t x = nb++, a = nb++, s = nb++, m = nb++, re = nb++, mu = nb++, b = nb++, sh = nb++, sg = nb++, e = nb++, h = nb++;
+                part[c] = nb++;
+                EMIT(H_OP(5, H_CompositeExtract), t_f32, x, v, c);
+                EMIT(H_OP(6, OpExtInst), t_f32, a, glsl, G_FAbs, x);
+                EMIT(H_OP(5, H_FOrdLessThan), t_bool, s, a, k[KF_2M14]);   // (NaN: false, the hardware's)
+                EMIT(H_OP(5, H_FMul), t_f32, m, a, k[KF_2P24]);
+                EMIT(H_OP(6, OpExtInst), t_f32, re, glsl, G_RoundEven, m);
+                EMIT(H_OP(4, H_ConvertFToU), t_u32, mu, re);
+                EMIT(H_OP(4, OpBitcast), t_u32, b, x);
+                EMIT(H_OP(5, PF_ShiftRightLogical), t_u32, sh, b, k[K16]);
+                EMIT(H_OP(5, PF_BitwiseAnd), t_u32, sg, sh, k[K8000]);
+                EMIT(H_OP(5, H_BitwiseOr), t_u32, e, sg, mu);
+                if (c) EMIT(H_OP(5, PF_ShiftRightLogical), t_u32, h, hw, k[K16]); else EMIT(H_OP(5, PF_BitwiseAnd), t_u32, h, hw, k[KFFFF]);
+                EMIT(H_OP(6, OpSelect), t_u32, part[c], s, e, h);
+            }
+            uint32_t hi = nb++;
+            EMIT(H_OP(5, PF_ShiftLeftLogical), t_u32, hi, part[1], k[K16]);
+            EMIT(H_OP(5, H_BitwiseOr), t_u32, r, part[0], hi);
+            (*sites)++; i += len; continue;
+        }
+        if (op == OpExtInst && len == 6 && in[3] == glsl && in[4] == G_UnpackHalf2x16) {   // %r = UnpackHalf2x16 %u (uint -> vec2 float)
+            uint32_t t_v2f = in[1], r = in[2], u = in[5], hw = nb++, part[2];
+            EMIT(H_OP(6, OpExtInst), t_v2f, hw, glsl, G_UnpackHalf2x16, u);
+            for (uint32_t c = 0; c < 2; c++) {
+                uint32_t h = nb++, ex = nb++, z = nb++, mn = nb++, mf = nb++, mg = nb++, sb = nb++, ng = nb++, nm = nb++, sm = nb++, hc = nb++;
+                part[c] = nb++;
+                if (c) EMIT(H_OP(5, PF_ShiftRightLogical), t_u32, h, u, k[K16]); else EMIT(H_OP(5, PF_BitwiseAnd), t_u32, h, u, k[KFFFF]);
+                EMIT(H_OP(5, PF_BitwiseAnd), t_u32, ex, h, k[K7C00]);
+                EMIT(H_OP(5, OpIEqual), t_bool, z, ex, k[K0]);
+                EMIT(H_OP(5, PF_BitwiseAnd), t_u32, mn, h, k[K3FF]);
+                EMIT(H_OP(4, H_ConvertUToF), t_f32, mf, mn);
+                EMIT(H_OP(5, H_FMul), t_f32, mg, mf, k[KF_2M24]);
+                EMIT(H_OP(5, PF_BitwiseAnd), t_u32, sb, h, k[K8000]);
+                EMIT(H_OP(5, H_INotEqual), t_bool, ng, sb, k[K0]);
+                EMIT(H_OP(4, H_FNegate), t_f32, nm, mg);
+                EMIT(H_OP(6, OpSelect), t_f32, sm, ng, nm, mg);
+                EMIT(H_OP(5, H_CompositeExtract), t_f32, hc, hw, c);
+                EMIT(H_OP(6, OpSelect), t_f32, part[c], z, sm, hc);
+            }
+            EMIT(H_OP(5, OpCompositeConstruct), t_v2f, r, part[0], part[1]);
+            (*sites)++; i += len; continue;
+        }
+        if (!put_n(&o, in, len)) goto oom;
+        i += len;
+    }
+#undef EMIT
+    o.w[3] = nb;
+    *out_nw = o.n; return o.w;
+oom:
+    snprintf(err, errn, "out of memory");
+fail:
+    free(o.w);
+    return NULL;
+}
+#undef H_OP
+// PEANUTS end
+
 // PEANUTS begin: vka_spv_table_pool: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool.
 // The translator turns a texture picked at run time from a table of 64-bit handles in a uniform buffer (Ryujinx BindlessToArray; binding kind TEX_UBO with a count) into
 // a fixed array of 32 combined image samplers and clamps the index to 31 (dmsh_xlate Program.cs QueryTextureArrayLengthFromBuffer), while the game's tables are longer:
@@ -2044,4 +2148,179 @@ done:
     return o.w;
 }
 #undef QX_OP
+
+uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint64_t sbuf_ubo_mask, uint32_t gmem_binding, size_t *out_nw, int *sites, char *err, size_t errn) {
+    enum { GB_FunctionEnd = 56, GB_FunctionCall = 57, GB_Label = 248, GB_BranchConditional = 250, GB_DecBinding = 33, GB_DecDescSet = 34 };
+    if (err && errn) err[0] = 0;
+    if (sites) *sites = 0;
+    if (!cbuf_mask || !sbuf_ubo_mask || nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > 0x3fffff) return NULL;
+    uint32_t bound = w[3], t_bool = 0, id_false = 0;
+    uint32_t *bind_of = malloc((size_t)bound * 4), *set_of = calloc(bound, 4);
+    uint8_t *vkind = calloc(bound, 1), *is_entry = calloc(bound, 1), *is_gmem_fn = calloc(bound, 1), *lbl_flags = calloc(bound, 1);
+    size_t *patch_at = NULL, npatch = 0, pcap = 0, func0 = 0;
+    vec_t o = {0};
+    const char *why = NULL;
+    if (!bind_of || !set_of || !vkind || !is_entry || !is_gmem_fn || !lbl_flags) { why = "out of memory"; goto done; }
+    for (uint32_t i = 0; i < bound; i++) bind_of[i] = ~0u;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if (op == OpFunction) { func0 = i; break; }
+        if (op == OpEntryPoint && len >= 4 && w[i + 2] < bound) is_entry[w[i + 2]] = 1;
+        else if (op == OpDecorate && len >= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == GB_DecBinding) bind_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == GB_DecDescSet) set_of[w[i + 1]] = w[i + 3];
+        } else if (op == OpTypeBool && len == 2) t_bool = w[i + 1];
+        else if (op == OpConstantFalse && len == 3 && w[i + 2] < bound) id_false = w[i + 2];
+        else if (op == OpVariable && len >= 4 && w[i + 2] < bound && set_of[w[i + 2]] == 0 && bind_of[w[i + 2]] != ~0u) {
+            uint32_t b = bind_of[w[i + 2]];
+            if (b == gmem_binding) vkind[w[i + 2]] = 3;
+            else if (b >= base_binding && b - base_binding < 64) {
+                uint64_t bit = 1ull << (b - base_binding);
+                if (cbuf_mask & bit) vkind[w[i + 2]] = 1;
+                else if (sbuf_ubo_mask & bit) vkind[w[i + 2]] = 2;
+            }
+        }
+        i += len;
+    }
+    if (!func0) goto done;
+    // Sub-pass 1: identify raw global-memory helper functions (those that directly access GMEM_MAP)
+    for (size_t i = func0; i < nw;) {
+        uint32_t len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if ((w[i] & 0xffff) != OpFunction || len < 5) { i += len; continue; }
+        uint32_t fid = w[i + 2]; int uses_gmem = 0;
+        size_t j = i + len;
+        while (j < nw) {
+            uint32_t op = w[j] & 0xffff, l = w[j] >> 16;
+            if (!l || l > nw - j) { why = "malformed module"; goto done; }
+            if ((op == OpAccessChain || op == OpInBoundsAccessChain) && l >= 4 && w[j + 3] < bound && vkind[w[j + 3]] == 3) uses_gmem = 1;
+            j += l;
+            if (op == GB_FunctionEnd) break;
+        }
+        if (uses_gmem && fid < bound && !is_entry[fid]) is_gmem_fn[fid] = 1;
+        i = j;
+    }
+    // Sub-pass 2: find non-entry helper functions that call a GMEM_MAP helper and check a non-c0 CBUF before a SBUF_UBO hit block
+    for (size_t i = func0; i < nw;) {
+        uint32_t len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if ((w[i] & 0xffff) != OpFunction || len < 5) { i += len; continue; }
+        uint32_t fid = w[i + 2];
+        size_t j = i + len, fend = j;
+        int has_gmem_call = 0; uint32_t cur_lbl = 0;
+        while (j < nw) {
+            uint32_t op = w[j] & 0xffff, l = w[j] >> 16;
+            if (!l || l > nw - j) { why = "malformed module"; goto done; }
+            if (op == GB_Label && l >= 2 && w[j + 1] < bound) cur_lbl = w[j + 1];
+            else if (cur_lbl && (op == OpAccessChain || op == OpInBoundsAccessChain) && l >= 4 && w[j + 3] < bound) {
+                if (vkind[w[j + 3]] == 1) lbl_flags[cur_lbl] |= 1;
+                else if (vkind[w[j + 3]] == 2) lbl_flags[cur_lbl] |= 2;
+            } else if (op == GB_FunctionCall && l >= 4 && w[j + 3] < bound && is_gmem_fn[w[j + 3]]) has_gmem_call = 1;
+            j += l;
+            if (op == GB_FunctionEnd) { fend = j; break; }
+        }
+        if (has_gmem_call && fid < bound && !is_entry[fid] && !is_gmem_fn[fid]) {
+            cur_lbl = 0;
+            for (size_t k = i + len; k < fend;) {
+                uint32_t op = w[k] & 0xffff, l = w[k] >> 16;
+                if (op == GB_Label && l >= 2 && w[k + 1] < bound) cur_lbl = w[k + 1];
+                else if (op == GB_BranchConditional && l >= 4 && cur_lbl && (lbl_flags[cur_lbl] & 1) && w[k + 2] < bound && (lbl_flags[w[k + 2]] & 2) && (!id_false || w[k + 1] != id_false)) {
+                    if (npatch == pcap) { size_t nc = pcap ? pcap * 2 : 16; size_t *p = realloc(patch_at, nc * sizeof *p); if (!p) { why = "out of memory"; goto done; } patch_at = p; pcap = nc; }
+                    patch_at[npatch++] = k;
+                }
+                k += l;
+            }
+        }
+        i = fend;
+    }
+    if (!npatch) goto done;
+    if (!id_false && !t_bool) { why = "no bool type"; goto done; }
+    uint32_t next = bound, add_false = 0;
+    if (!id_false) { id_false = add_false = next++; }
+    if (!put_n(&o, w, func0)) { why = "out of memory"; goto done; }
+    if (add_false) { uint32_t x[3] = {3u << 16 | OpConstantFalse, t_bool, id_false}; if (!put_n(&o, x, 3)) { why = "out of memory"; goto done; } }
+    size_t pi = 0;
+    for (size_t i = func0; i < nw;) {
+        uint32_t l = w[i] >> 16;
+        if (!put_n(&o, w + i, l)) { why = "out of memory"; goto done; }
+        if (pi < npatch && patch_at[pi] == i) { o.w[o.n - l + 1] = id_false; pi++; }
+        i += l;
+    }
+    o.w[3] = next;
+    if (out_nw) *out_nw = o.n;
+    if (sites) *sites = (int)npatch;
+done:
+    free(bind_of); free(set_of); free(vkind); free(is_entry); free(is_gmem_fn); free(lbl_flags); free(patch_at);
+    if (why) { if (err && errn) snprintf(err, errn, "%s", why); free(o.w); return NULL; }
+    if (!npatch) { free(o.w); return NULL; }
+    return o.w;
+}
+
+void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]) {
+    enum { CE_TypeArray = 28, CE_TypeStruct = 30, CE_ConstantNull = 46, CE_MemberDecorate = 72, CE_DecArrayStride = 6, CE_DecBinding = 33, CE_DecDescSet = 34, CE_DecOffset = 35, CE_SCUniform = 2 };
+    memset(ext_vec4, 0, 64 * sizeof *ext_vec4);
+    if (!cbuf_mask || nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > 0x3fffff) return;
+    uint32_t bound = w[3];
+    uint32_t *bind_of = malloc((size_t)bound * 4), *set_of = calloc(bound, 4), *cval = calloc(bound, 4);
+    uint32_t *arr_stride = calloc(bound, 4), *struct_m0 = calloc(bound, 4), *ptr_ptee = calloc(bound, 4);
+    uint8_t *is_i32 = calloc(bound, 1), *is_const = calloc(bound, 1), *is_arr16 = calloc(bound, 1), *m0_nz = calloc(bound, 1), *var_slot = calloc(bound, 1);
+    uint16_t max_v[64] = {0}; uint8_t dyn[64] = {0};
+    size_t func0 = 0;
+    if (!bind_of || !set_of || !cval || !arr_stride || !struct_m0 || !ptr_ptee || !is_i32 || !is_const || !is_arr16 || !m0_nz || !var_slot) goto done;
+    for (uint32_t i = 0; i < bound; i++) bind_of[i] = ~0u;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) goto done;
+        if (op == OpFunction) { func0 = i; break; }
+        if (op == OpDecorate && len >= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == CE_DecBinding) bind_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == CE_DecDescSet) set_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == CE_DecArrayStride) arr_stride[w[i + 1]] = w[i + 3];
+        } else if (op == CE_MemberDecorate && len >= 5 && w[i + 1] < bound && w[i + 2] == 0 && w[i + 3] == CE_DecOffset && w[i + 4] != 0) {
+            m0_nz[w[i + 1]] = 1;
+        } else if (op == OpTypeInt && len >= 4 && w[i + 1] < bound && w[i + 2] == 32) {
+            is_i32[w[i + 1]] = 1;
+        } else if (op == OpConstant && len == 4 && w[i + 1] < bound && w[i + 2] < bound && is_i32[w[i + 1]]) {
+            is_const[w[i + 2]] = 1; cval[w[i + 2]] = w[i + 3];
+        } else if (op == CE_ConstantNull && len == 3 && w[i + 1] < bound && w[i + 2] < bound && is_i32[w[i + 1]]) {
+            is_const[w[i + 2]] = 1; cval[w[i + 2]] = 0;
+        } else if (op == CE_TypeArray && len >= 4 && w[i + 1] < bound) {
+            if (arr_stride[w[i + 1]] == 16) is_arr16[w[i + 1]] = 1;
+        } else if (op == CE_TypeStruct && len == 3 && w[i + 1] < bound && w[i + 2] < bound) {
+            struct_m0[w[i + 1]] = w[i + 2];
+        } else if (op == OpTypePointer && len >= 4 && w[i + 1] < bound && w[i + 2] == CE_SCUniform && w[i + 3] < bound) {
+            ptr_ptee[w[i + 1]] = w[i + 3];
+        } else if (op == OpVariable && len >= 4 && w[i + 1] < bound && w[i + 2] < bound && w[i + 3] == CE_SCUniform) {
+            uint32_t vid = w[i + 2], b = bind_of[vid];
+            if (set_of[vid] == 0 && b != ~0u && b >= base_binding && b - base_binding < 64 && (cbuf_mask & (1ull << (b - base_binding)))) {
+                uint32_t st = ptr_ptee[w[i + 1]], m0 = st < bound && !m0_nz[st] ? struct_m0[st] : 0;
+                if (m0 && m0 < bound && is_arr16[m0]) var_slot[vid] = (uint8_t)(b - base_binding + 1);
+                else dyn[b - base_binding] = 1;
+            }
+        }
+        i += len;
+    }
+    if (!func0) goto done;
+    for (size_t i = func0; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) goto done;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 3] < bound && var_slot[w[i + 3]]) {
+            uint8_t s = (uint8_t)(var_slot[w[i + 3]] - 1);
+            if (len >= 6 && w[i + 4] < bound && is_const[w[i + 4]] && cval[w[i + 4]] == 0 && w[i + 5] < bound && is_const[w[i + 5]] && cval[w[i + 5]] < 4096) {
+                uint16_t need = (uint16_t)(cval[w[i + 5]] + 1);
+                if (need > max_v[s]) max_v[s] = need;
+            } else {
+                dyn[s] = 1;
+            }
+            for (uint32_t k = 4; k < len; k++) if (w[i + k] < bound && var_slot[w[i + k]]) dyn[var_slot[w[i + k]] - 1] = 1;
+        } else {
+            for (uint32_t k = no_result(op) ? 1 : 3; k < len; k++) if (!pf_lit(op, k) && w[i + k] < bound && var_slot[w[i + k]]) dyn[var_slot[w[i + k]] - 1] = 1;
+        }
+        i += len;
+    }
+    for (int s = 0; s < 64; s++) if (!dyn[s] && max_v[s]) ext_vec4[s] = max_v[s];
+done:
+    free(bind_of); free(set_of); free(cval); free(arr_stride); free(struct_m0); free(ptr_ptee); free(is_i32); free(is_const); free(is_arr16); free(m0_nz); free(var_slot);
+}
 // PEANUTS end

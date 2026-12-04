@@ -1,5 +1,6 @@
-# PEANUTS: new file (the Level-5 VFS3 reader in shader_split.py, GitHub PR #230)
-"""Synthetic Level-5 VFS3 zstd archive. No game files needed."""
+# PEANUTS: Level-5 VFS3 reader and dual-vertex constant-bank fixtures.
+"""Synthetic Level-5 VFS3 zstd and dual-vertex constant-bank layouts. No game files needed."""
+import ast
 import io
 import os
 from pathlib import Path
@@ -39,3 +40,28 @@ class Vfs3(unittest.TestCase):
         archive, _ = fixture(1)
         with self.assertRaisesRegex(SystemExit, 'member range'):
             list(split.vfs3_members(archive, 'example.vfs'))
+
+class DualVertex(unittest.TestCase):
+    def test_constant_bank_before_or_after_b(self):
+        # The builder is a script: take its function just as vk_android_build.borrow does.
+        path = Path(split.__file__).with_name('dmsh_build.py')
+        fn, = [node for node in ast.parse(path.read_text()).body if isinstance(node, ast.FunctionDef) and node.name == 'vertex_ab']
+        ns = {'struct': struct, 'sys': sys}
+        exec(compile(ast.Module([fn], []), str(path), 'exec'), ns)
+        sentinel = bytes.fromhex('11223344')
+        for interior in (False, True):
+            b = 0x230 if interior else 0x130
+            code = bytearray(b + 0x70 + 0x60); ctl = bytearray(0x880)
+            struct.pack_into('<I', code, 0, 0x12345678)
+            struct.pack_into('<I', code, 0x30, 0x61); struct.pack_into('<I', code, b, 0x461)
+            struct.pack_into('<6I', ctl, 0x748, 0x30, 0x70, 0, b, 0x70, 0)
+            struct.pack_into('<III', ctl, 0x6fc, 4 if interior else 0, 0x100, len(code))
+            offset = 0x100 if interior else b + 0x70
+            code[offset:offset+4] = sentinel
+            merged, bank = ns['vertex_ab']('synthetic', bytes(code), bytes(ctl))
+            self.assertEqual(len(merged), 0x30 + 0x50 + 2*0x20)
+            self.assertEqual(bank, sentinel + bytes((0x100 if interior else 0x60) - 4))
+
+
+if __name__ == '__main__':
+    unittest.main()

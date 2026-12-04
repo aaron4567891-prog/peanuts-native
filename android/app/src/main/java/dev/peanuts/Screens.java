@@ -98,9 +98,17 @@ public final class Screens {
 
     /** The first valid screen of the device besides the default display and {@code not} (the AYN Thor's Screen-2); null when there is none */
     public static Display deviceScreen(Context c, DisplayManager dm, int not) {
+        Display def = dm.getDisplay(Display.DEFAULT_DISPLAY);
+        String defName = def != null ? def.getName() : null;
         for (Display d : all(dm)) {
             int id = d.getDisplayId();
-            if (id != Display.DEFAULT_DISPLAY && id != not && d.isValid() && role(c, d) == ScreenRole.DEVICE) return d;
+            if (id != Display.DEFAULT_DISPLAY && id != not && d.isValid() && role(c, d) == ScreenRole.DEVICE) {
+                if (defName != null && defName.equals(d.getName())) {   // PEANUTS: a display named as the built-in one is the Odin 2's HDMI bridge, not a second screen
+                    Log.i(Companion.TAG, "display " + id + " \"" + d.getName() + "\" has the built-in display's name: not a second screen (the Odin 2's HDMI bridge)");
+                    continue;
+                }
+                return d;
+            }
         }
         return null;
     }

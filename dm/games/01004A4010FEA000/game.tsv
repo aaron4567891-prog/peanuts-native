@@ -21,9 +21,10 @@ app_category	public.app-category.action-games
 pad_layout	full
 
 # ---- Versions ----
+build	v0	1.0.0	main=4104f9c7041985f4d2e30ed06cc82886	subsdk0=a8cb97803f7f442a3b6cce1c7cd4ee4a	sdk=357efc198e728cb5d55265aff304f03c
 build	v131072	1.2.0	main=b47cc79b88b7091ea514b2b725c50ae0	subsdk0=a8cb97803f7f442a3b6cce1c7cd4ee4a	sdk=357efc198e728cb5d55265aff304f03c
 package	v131072
-shader_versions	v131072
+shader_versions	v0 v131072
 
 # ---- Files ----
 # load order as on Horizon: main, subsdk*, sdk (subsdk0 = NintendoSDK_movie)
@@ -52,3 +53,10 @@ shader_note	Bayonetta 3 shaders
 fps_limit_present	1
 fps_limit	30
 fps_modes	30,60
+
+# ---- Host switches (main.c host_env_apply; a player's env.txt, Extra environment or Advanced switches row wins) ----
+# The cutscenes move 1/30 s per drawn frame while their voices, music and ambience are three Wwise streams that play in real time, so a
+# frame rate under 30.000 puts the voices ahead of the lips (AYN Thor: 0.47 s at 87 s into the Chapter 1 bar scene on its 59.54 Hz panel, 1.92 s at
+# 117.84 Hz). Pacing to the panel's measured refresh and the present grid each hold a 33.333 ms frame to whole refreshes (29.75 fps on 59.51 Hz);
+# with both off the desired present times follow 33.333 ms and the scene runs at 30.0 fps, in sync (the player's check through Chapter 1, 2026-11-29)
+host_env	DM_VK_PACE_PANEL=0 DM_VK_PRESENT_GRID=0

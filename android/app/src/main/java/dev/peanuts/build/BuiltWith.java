@@ -34,7 +34,8 @@ public final class BuiltWith {
      */
     static final String[][] THIS_CYCLE = {};
     /** vk_android_upgrade.py HOPS as (from, to) DMSH_VK_CHAIN pairs, in its order (test_built_with.py checks they are the tool's) */
-    static final String[][] HOPS = {{"c679ddfbc5db", "c9337a3f4e01"}, {"c9337a3f4e01", "68162be2976c"}, {"68162be2976c", "327c6383b614"}};
+    static final String[][] HOPS = {{"c679ddfbc5db", "c9337a3f4e01"}, {"c9337a3f4e01", "68162be2976c"}, {"68162be2976c", "327c6383b614"},
+            {"6874df3070a8", "8216564a1b8e"}, {"8216564a1b8e", "9c8876fc00b4"}, {"9c8876fc00b4", "0826c32ac311"}};   // PEANUTS: this fork's (DMSH_CHAIN 10420969bdb3)
     /** The oldest release whose library still plays while its shaders are made again once (its ABI is this host's or one it also plays, vka_abi_compat.h) */
     static final String REMAKE_FROM = "0.1.7";
 
@@ -102,6 +103,13 @@ public final class BuiltWith {
             else if (r.rank > best.rank) best = r;
         }
         return best.kind == Kind.OLD && unknown ? UNKNOWN : best;
+    }
+
+    /** PEANUTS: whether a library of version chain is this app version's or one the in-place upgrade takes (CURRENT or FAST): an embedded Prepare keeps
+     *  such a library and upgrades it (EmbeddedGame.keptLibrary, PackService.upgradeKeptLibrary), and makes any other again */
+    public static boolean upgrades(String chain, String current, String currentDmsh) {
+        Kind k = of(chain, current, currentDmsh).kind;
+        return k == Kind.CURRENT || k == Kind.FAST;
     }
 
     /** The chip's or the line's words: "Built with 0.1.3", "Built with this app version"; null for UNKNOWN */

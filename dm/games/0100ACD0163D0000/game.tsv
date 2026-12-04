@@ -59,3 +59,14 @@ recommend	driver.id=18	option.DM_VK_TU_FLUSHALL=on
 option	DM_VK_NO_OCCLUSION	Decal blinking fix	Counts every object as visible so road markings and decals stop blinking. Restart the game to apply.	restart
 # PEANUTS: recommended on Turnip for the decals blinking on Turnip (README.md, Android; docs/reference/rendering.md)
 recommend	driver.id=18	option.DM_VK_NO_OCCLUSION=on
+
+# ---- Frame rate ----
+# PEANUTS: the game's 30 is its window's present interval 2 (nvnWindowBuilderSetPresentInterval(…, 2) at main+0xb6ce70; it never sets another). The engine's own limit is
+# UGameEngine::GetMaxTickRate (vtable slot 0x158, main+0x1283dd4): with GSystemSettings.bUseVSync (main+0x5117244, on) it returns the float at GEngine+0x884, and the time
+# update (main+0x1932960) sleeps to it and steps the game by the measured elapsed time (MaxDeltaTime=0). The limit list is experimental (README, Frame rate)
+fps_limit_present	1
+# PEANUTS: GEngine (main+0x511a150) +0x884: the engine's limit written to the chosen one each frame (its 62 from MaxSmoothedFrameRate=62 otherwise, as #384 ran it at 60)
+fpslocker	feae83dc9e9fb34c77d0a62f1fa9ae9f	target_f32	0x511a150/0x884	1	0
+thermal_cap	1
+# PEANUTS: Game owned (the game's own 30) is the recommended cap on every phone: the GPU takes 22-25 ms a frame docked on an S24 Ultra and an Odin 2 (README.md, Android), so 60 is out of reach
+recommend	any	fps_cap=own

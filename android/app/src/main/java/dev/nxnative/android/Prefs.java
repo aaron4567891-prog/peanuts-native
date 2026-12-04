@@ -205,7 +205,7 @@ final class Prefs {
     static void hold60(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("hold60", titleId), on).commit(); }
     static final String HOLD60_TEXT = "Off: the game drops to 30 fps when it cannot keep 60, as on the console. On: the game always runs its 60 fps mode and the app does not hold frames, so it never drops to 30; the frame rate is less even and the game runs a little slower while under 60. Only with the 60 fps cap";
     // PEANUTS: Include opt-in presentation caps in the game settings.
-    static boolean limited(String titleId) { return FrameRateCaps.limited(Profile.of(titleId)); }
+    static boolean limited(String titleId) { Profile p = Profile.of(titleId); return FrameRateCaps.limited(p) || p != null && p.ownedByDefault; }   // PEANUTS: fps_owned_default too, as a safety net (its Game owned default is a frame limit list choice)
     /** PEANUTS: the in-game panel's and the stats page's line while the thermal cap holds (Native.fpsCapStatus' fifth: a profile's thermal_cap) */
     static final String HEAT_TEXT = "Held at 30 fps while the phone is hot; the chosen rate comes back 30 s after it has cooled.";
     /** The profile's default frame limit (game.tsv fps_limit), 0 without one */
@@ -282,6 +282,8 @@ final class Prefs {
     /** The recommended driver choice (Recommend.SYSTEM or an installed driver's folder) of the rows matching the phone's own driver, null for none (or none installed) */
     static String recommendedDriver(Context c, String titleId) {
         if (titleId == null) return null;
+        String embedded = GpuDriver.embeddedChoice(titleId);
+        if (embedded != null) return embedded;
         if (titleId.equals(pinnedFor)) return pinnedDriver;
         Profile p = Profile.of(titleId);
         if (p == null || p.recommend.isEmpty()) return null;
@@ -674,7 +676,9 @@ final class Prefs {
      * tree had changes. The play app adds " · official" when the release key signed the APK, else " · unofficial build" (Signer). The main screen shows it and it
      * is the first line of every game log ("[nxlaunch] build ...").
      */
-    static String buildTag(Context ctx) { return Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx)); }
+    static String buildTag(Context ctx) {
+        return BuildConfig.NX_EMBEDDED ? "Duet Plus · Native play" : Signer.tag(buildTag(), BuildConfig.NX_PLAY, signers(ctx));
+    }
 
     private static String[] signers;
 
