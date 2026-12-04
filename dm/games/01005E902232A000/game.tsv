@@ -1,0 +1,46 @@
+# PEANUTS: Mortal Kombat: Legacy Kollection (Switch update 1.0.2, v131072, over the base game, v0), SDK 20.5.15, Digital Eclipse's engine: main gets NVN through its bootstrap
+# PEANUTS: loader and compiles its GLSL with GLSLC (subsdk2, glslcCompile) at run time; it also imports EGL (NVIDIA's OpenGL driver, subsdk0, is not loaded); the SDK's movie library in subsdk1, the arcade and console games through emulator cores in NRO modules (pancake_libretro_nx,
+# PEANUTS: libmipsaot-*). Provisional profile: the survey's values (dm/games/profile_guess.py), not yet run on a device (README.md). The update's RomFS is a patch (BKTR) over the base's,
+# PEANUTS: so the game is imported from both NSPs (peanuts/docs/NEW-GAME.md step 1).
+
+# ---- Identity ----
+title_id	01005E902232A000
+program_id	01005E902232A000
+
+# ---- App ----
+name	Mortal Kombat: Legacy Kollection
+ipa	MortalKombatLegacyKollection.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+# PEANUTS: the update (1.0.2, v131072) is the build the app makes and plays
+build	v131072	1.0.2	main=0431838ee209527e6eed49a85469447a	subsdk1=3904a8dee6801472d56bd4921378df27	subsdk2=ec32908c70dd45472747d0a047f0396a	sdk=190030518b5d64e5d87b84bc54661af9
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# load order as on Horizon: main, subsdk*, sdk (subsdk1 = NintendoSDK_movie, subsdk2 = GLSLC). subsdk0 is NVIDIA's OpenGL driver: never loaded, the GL layer answers main's EGL imports
+modules	main subsdk1 subsdk2 sdk
+romfs_marker	assets/sprites/ui.sprite
+zip_store	.webm:.ogg:.pie:.metallib
+
+# ---- Memory ----
+# the NPDM declares 2 MB of system resource (virtual address memory) and main never sets a heap: the game maps its memory itself in the alias region. The survey's 4.375 GB alias
+# region was too small: the game's own allocator takes it up to +4.12 GB at boot, and the PS1 core (nro/pancake_libretro_nx.nro) then asks nn::os::AllocateAddressRegion for
+# 0x1fc80000 bytes (the PS1 address space its pre-translated game code reads RAM through) and got 0x1803 (out of virtual address space), so its RAM pointer stayed null and
+# Mortal Kombat Trilogy crashed on its first RAM read (nro0+0x36c, README.md). nninitStartup asks StandardAllocator::Initialize(nullptr, 8 GB), which the host caps to the
+# alias region less 256 MB: a larger alias region alone moved the cap with it (6.06 of 6.38 GB). So a 6.375 GB alias region (address space only) and the allocator capped at 5 GB
+# (stdalloc_cap; it never maps more than the 3.2 GB pool), which leaves about 1.3 GB for the regions made after it
+mem_reserve	0x1C0000000
+mem_alias	0x198000000
+stdalloc_cap	0x140000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x200000
+
+# ---- Shader split ----
+# no NVN shaders in the files: the game's 50 shader files (assets/shaders/*.shader, RIFF "SHDR") hold GLSL sources (GLSL 330 / 430, GLSL ES 100 / 300) that it compiles with
+# GLSLC at run time; the tables stay empty until those compiles are captured on a device (DM_GLSLC_CAPTURE) and the split reads them. "no NVN shaders" in the
+# note lets the on-device build go on with an empty library (ShaderLibs.noNvnShaders) for that first capture run
+shader_groups	/=romfs
+shader_note	Mortal Kombat: Legacy Kollection has no NVN shaders in its files (it compiles its GLSL with GLSLC at run time; provisional profile)

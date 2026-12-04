@@ -168,6 +168,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Monster Sanctuary](0100A0F00DA68000/README.md) | `0100A0F00DA68000` | 2.1.0 (provisional, packed on a PC, not run on a device) | 9.4.1 | Unity 2018.4.23f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [Monster Train 2](010051701FB46000/README.md) | `010051701FB46000` | 1.1.1 | 18.3.5 | Unity 2022.3.54f1 IL2CPP | NVN |
 | [Mortal Kombat 1](01006560184E6000/README.md) | `01006560184E6000` | 1.29.0 (provisional) | 15.3.2 | Unreal Engine 4, Wwise | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
+| [Mortal Kombat: Legacy Kollection](01005E902232A000/README.md) | `01005E902232A000` | 1.0.2 (provisional) | 20.5.15 | Digital Eclipse's engine, libretro cores | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [MotoGP 25](01006C7021024000/README.md) | `01006C7021024000` | 1.0.4 (`v262144`) | 18 | Unreal Engine 5 | NVN <!-- PEANUTS: Switch 1; observed on Android on one device with one custom driver --> |
 | [My Time at Sandrock](0100B63016916000/README.md) | `0100B63016916000` | 1.4.2.0 (provisional, packed on a PC, not run on a device) | 16.2.0 | Unity 2021.3.26f1 IL2CPP, Wwise | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS](01005A20190A6000/README.md) | `01005A20190A6000` | 1.70 (Android bring-up) | 14.3.0 | CyberConnect2 NUCC, Scaleform GFx on OpenGL | NVN, OpenGL UI <!-- PEANUTS: Peanuts-only profile --> |
@@ -228,6 +229,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Silver Pines](0100D5B026844000/README.md) | `0100D5B026844000` | 1.0.0 (base) | 21.4.7 | Unity 6000.3.15f1 IL2CPP | NVN |
 | [Sonic Frontiers](01004AD014BF0000/README.md) | `01004AD014BF0000` | 1.4.1 (provisional) | 13.3.2 | Hedgehog Engine 2, CRIWARE | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [Sonic Frontiers Definitive Edition](0400921025B32000/README.md) | `0400921025B32000` | v65536 (Switch 2) | 21.4.1 (Ounce) | Hedgehog Engine 2, CRIWARE | NVN2 |
+| [Sonic Racing CrossWorlds](01006E001823C000/README.md) | `01006E001823C000` | v786432 (provisional) | 18.3.1 | Unreal Engine 4, CRIWARE | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [Splatoon Raiders](0400380020056000/README.md) | `0400380020056000` | v65536 (Switch 2) | 21.4.4 (Ounce) | Nintendo EPD (sead / agl / gsys) | NVN2 |
 | [Spyro Reignited Trilogy](010077B00E046000/README.md) | `010077B00E046000` | 1.01 (provisional) | 6.4.0 | Unreal Engine 4.20, Wwise | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [SPY×ANYA: Operation Memories](010089B01AB44000/README.md) | `010089B01AB44000` | 1.0.1 | 14.3.1 | Unity 2020.3.43f1 IL2CPP, CRIWARE, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
