@@ -77,8 +77,14 @@ public final class DefaultSaves {
             }
         }
         if (found != null) return found;
+        return new File(root, folderName(id, name));
+    }
+
+    /** "&lt;name&gt; [&lt;ID&gt;]" with the name made safe (cleanName), or the ID alone without a name: a game's folder here, and its name in the system file
+     *  picker (SavesProvider) */
+    static String folderName(String id, String name) {
         String clean = cleanName(name);
-        return new File(root, clean.isEmpty() ? id : clean + " [" + id + "]");
+        return clean.isEmpty() ? id : clean + " [" + id + "]";
     }
 
     /** A game's name as a folder name: no \ / : * ? " < > | or control characters (Windows, FAT and exFAT refuse them), no ™ ® ©, single spaces, no dot
