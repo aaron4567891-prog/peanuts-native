@@ -58,8 +58,11 @@ public final class SavesProvider extends DocumentsProvider {
         Context c = getContext();
         List<SaveDocs.GameSave> out = new ArrayList<>();
         if (c == null) return out;
+        // the save folder set but out of reach: its saves are not shown, nor the app's older copies in their place (AppStorage.saveFolderProblem)
+        boolean folderGone = AppStorage.saveFolderProblem(c) != null;
         for (Game g : Game.load(c)) {
             if (g.titleId == null) continue;
+            if (folderGone && Prefs.folder(c, "save_" + g.titleId) == null) continue;
             File save = Folders.save(c, g);
             if (save == null) continue;
             String id = g.titleId.toUpperCase(Locale.ROOT);
@@ -137,7 +140,11 @@ public final class SavesProvider extends DocumentsProvider {
                     w.commit();
                     Log.i(TAG, documentId + ": saved");
                 } catch (IOException | RuntimeException x) {
+                    // the other app saw its close succeed: the player is told here, and a read back (which waited for this commit) still shows the old save
                     Log.w(TAG, documentId + ": write could not be saved: " + x.getMessage());
+                    String game = d.game != null ? d.game.label : documentId;
+                    new Handler(android.os.Looper.getMainLooper()).post(() -> android.widget.Toast.makeText(getContext(),
+                            "The save another app wrote for " + game + " could not be saved: " + x.getMessage() + ". Open it again in that app to see what is saved.", android.widget.Toast.LENGTH_LONG).show());
                 }
                 getContext().getContentResolver().notifyChange(DocumentsContract.buildChildDocumentsUri(authority(), parent), null);
                 getContext().getContentResolver().notifyChange(DocumentsContract.buildDocumentUri(authority(), documentId), null);

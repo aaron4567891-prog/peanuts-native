@@ -133,13 +133,13 @@ final class Folders {
         if (g == null) return null;
         String s = Prefs.folder(a, "save_" + g.titleId);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, g.titleId), old = Prefs.oldSaveDefault(new File(g.gameDir), g.titleId);
+        File app = AppStorage.save(a, g.titleId, g.name), old = Prefs.oldSaveDefault(new File(g.gameDir), g.titleId);
         return Prefs.migratedFrom(a, g.titleId) == null && SaveMigrate.needed(old, app) ? old : app;
     }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {
-        File app = AppStorage.save(a, g.titleId);
+        File app = AppStorage.save(a, g.titleId, g.name);
         if (!SaveStore.same(save, app)) return " (default: your save from an earlier version, beside the game. The game's next start copies it into the app's storage, "
                 + app + ", and plays it from there; this folder is never changed)";
         if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // PEANUTS: Settings › Library › Save folder (DefaultSaves)
