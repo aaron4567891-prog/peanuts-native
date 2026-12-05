@@ -1603,6 +1603,7 @@ public final class MainActivity extends Activity {
 
     private void startWithDriver(Game g) {   // PEANUTS: the existing launch continues after the driver choice
         Game.touch(this, g);   // the entry played last is the one kept if the list ever holds this game twice
+        UserSaves.starting(g.titleId);   // PEANUTS: the save tidy leaves this game's save alone now (UserSaves.tidyAll)
         Intent intent = new Intent(this, GameActivity.class).putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir);
         if (getIntent().getBooleanExtra("no_pause", false)) intent.putExtra("no_pause", true);
         if (getIntent().getBooleanExtra("show_when_locked", false)) intent.putExtra("show_when_locked", true);   // PEANUTS: a test run over the lock screen (GameActivity, issue #198)

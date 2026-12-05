@@ -94,15 +94,21 @@ final class UserSaveDirs {
     /** Moves this game's leftovers into the trash; the caller holds base's lock (the game does not run). The names moved */
     static List<String> tidy(File base) throws IOException {
         List<String> moved = new ArrayList<>();
-        File trash = trash(base);
-        for (File f : leftovers(base)) {
-            if (f.getName().endsWith(SaveStore.LOCK_SUFFIX) && !freeLegacy(f)) continue;
-            if (!trash.isDirectory() && !trash.mkdirs()) throw new IOException("cannot create " + trash);
-            File to = new File(trash, f.getName() + "-" + System.nanoTime());
-            if (!f.renameTo(to)) throw new IOException("cannot move " + f + " to " + to);
-            moved.add(f.getName());
-        }
+        for (File f : leftovers(base)) if (tidyOne(base, f)) moved.add(f.getName());
         return moved;
+    }
+
+    /**
+     * Moves one leftover into the trash; the caller holds base's lock. False when it is left (an earlier version's lock file another process holds).
+     * UserSaves.tidyAll takes the lock for each one: a folder's rename on shared storage (FUSE) is the slow part, so the lock is held for one rename at a time
+     */
+    static boolean tidyOne(File base, File f) throws IOException {
+        if (f.getName().endsWith(SaveStore.LOCK_SUFFIX) && !freeLegacy(f)) return false;
+        File trash = trash(base);
+        if (!trash.isDirectory() && !trash.mkdirs()) throw new IOException("cannot create " + trash);
+        File to = new File(trash, f.getName() + "-" + System.nanoTime());
+        if (!f.renameTo(to)) throw new IOException("cannot move " + f + " to " + to);
+        return true;
     }
 
     /** Whether no process holds an earlier version's lock file (taken and let go at once: no one in this process ever holds one) */
