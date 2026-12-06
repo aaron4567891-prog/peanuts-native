@@ -1377,7 +1377,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static synchronized void holdLock(File save) throws IOException {
         if (saveLock != null && SaveStore.same(saveLocked, save)) return;   // this process holds it already (the game's screen opened again)
         SaveStore.Lock l = SaveStore.tryLock(save);
-        if (l == null) throw new IOException("The save " + save + " is in use: a backup or restore of it is working, or another app is saving it (the system file picker: SavesProvider). Try again when it is done.");
+        if (l == null) throw new IOException("The save " + save + " is in use: a backup or restore of it is working. Try again when it is done.");
         if (saveLock != null) saveLock.close();
         saveLock = l;
         saveLocked = save;

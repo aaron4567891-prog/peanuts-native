@@ -64,9 +64,6 @@ class UnreachableFolderStopsTheStart(unittest.TestCase):
         d = g[g.index('private File saveDir('):g.index('holdLock(dir);')]
         self.assertRegex(d, r'chosen == null\) \{ String why = AppStorage\.saveFolderProblem\(this\); if \(why != null\) throw new IOException\(why\); \}')
 
-    def test_picker_hides_the_old_copies(self):
-        self.assertIn('AppStorage.saveFolderProblem(c) != null', read('SavesProvider.java'))
-
 
 class Copies(unittest.TestCase):
     def test_sha256_and_time(self):
@@ -81,12 +78,6 @@ class Copies(unittest.TestCase):
         self.assertIn('java.util.function.Supplier<String> name', read('DefaultSaves.java'))
         self.assertEqual(read('Folders.java').count('AppStorage.save(a, g.titleId, g.name)'), 2)
 
-
-class ProviderCommitFailure(unittest.TestCase):
-    def test_player_is_told(self):
-        s = read('SavesProvider.java')
-        fail = s[s.index('w.commit();'):s.index('notifyChange')]
-        self.assertIn('Toast.makeText', fail)
 
 
 if __name__ == '__main__':
