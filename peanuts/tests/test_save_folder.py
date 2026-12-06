@@ -1,7 +1,9 @@
-"""Settings › Library › Save folder (DefaultSaves, AppStorage): the review of #1770. A game whose new place holds a save already has the two compared
-(SaveCompare, on the JVM: SaveCompareJvmTest with SaveStore): the same one is just said, a newer one there plays, an older one there is asked about (Turn off brings
-back the app's save from before the folder was set). A save folder that is set but out of reach (no All files access, the folder gone) stops a game's start
-instead of playing the app's older save. Copies are checked by SHA-256, keep each file's time, and a game's name is read only when its folder must be named.
+"""Settings › Library › Saves folder (DefaultSaves, AppStorage): the reviews of #1770, against the spec in #1270. Each game's folder is named after its title ID
+alone, so its device and user saves sit beside it under the same name on every device. A game whose new place holds a save already has the two compared file by
+file (SaveCompare, on the JVM: SaveCompareJvmTest with SaveStore): the same one is just said, two that differ are always asked about, whatever their file times
+(#571), the newer one's button first, the save a copy goes over backed up first. A saves folder that is out of reach (no All files access, the folder gone, or a
+game's folder in it gone once the game played from there) stops a game's start, Turn off and Pick another, and the launcher's card says it before Play, instead
+of the app's older save playing. Any part of a save counts (the device save, another user's). Copies are checked by SHA-256 and keep each file's time.
 The JVM half is skipped without a JDK."""
 import re
 import shutil
@@ -12,11 +14,17 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / 'android/app/src/main/java/dev/nxnative/android'
+PEANUTS = REPO / 'android/app/src/main/java/dev/peanuts'
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/SaveCompareJvmTest.java'
 
 
 def read(name):
     return (SRC / name).read_text(encoding='utf-8')
+
+
+def between(text, start, end):
+    i = text.index(start)
+    return text[i:text.index(end, i)]
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -31,53 +39,104 @@ class SaveCompareJvm(unittest.TestCase):
             self.assertIn('PASS', r.stdout)
 
 
-class TurnOffAsksAboutAnOlderSave(unittest.TestCase):
+class FolderNames(unittest.TestCase):
+    def test_title_id_alone(self):
+        s = read('DefaultSaves.java')
+        self.assertIn('static File folderIn(File root, String id) { return new File(root, id.toUpperCase(Locale.ROOT)); }', s)
+        self.assertNotIn('NAMED', s, 'no "Name [ID]" folders: a rename would lose the device and user saves beside them, and two devices could name one game twice')
+        self.assertNotIn('folderName(', s)
+        self.assertIn('return DefaultSaves.folderIn(new File(root), titleId);', read('AppStorage.java'))
+
+
+class DifferentSavesAreAsked(unittest.TestCase):
     def setUp(self):
         self.s = read('DefaultSaves.java')
 
-    def test_a_save_there_is_compared(self):
-        copy = self.s[self.s.index('private static Result copyAll'):self.s.index('private static void compare(')]
-        self.assertIn('compare(e, src, dst, r);', copy)
-        self.assertNotIn('r.kept.add(label(e)); continue;', copy, 'a save there is no longer kept without a look')
+    def test_compare_never_chooses_by_time(self):
+        cmp = between(self.s, 'private static void compare(', 'private static void copyPart(')
+        self.assertIn('SaveCompare.same(src, dst)', cmp)
+        self.assertIn('SaveCompare.sameUser(', cmp)
+        self.assertIn('r.differ.add(d)', cmp)
+        self.assertNotIn('kept', cmp, 'a save there is never kept without a question')
+        self.assertNotIn('Which', read('SaveCompare.java'), 'no newer or older call from file times (#571)')
 
-    def test_older_is_asked_and_restored_with_a_backup(self):
-        self.assertIn('if (ok && !r.older.isEmpty()) newer(a, to, r.older, after)', self.s)
-        newer = self.s[self.s.index('private static void restoreNewer'):self.s.index('private static File backupsFor')]
-        self.assertIn('SaveStore.restore(p[0], p[1], bk, st)', newer, 'SaveStore.restore: the older save backed up first, the copy checked, then swapped')
-        self.assertIn('SaveStore.lock(o.base)', newer, "another user's save under the game's lock too")
-        self.assertIn('"Keep the older ones"', self.s)
+    def test_question(self):
+        ask = between(self.s, 'private static void ask(', 'private static void copyChosen(')
+        self.assertIn('setPositiveButton("Keep the newer one", (x, w) -> (fromNewer ? keepFrom : keepThere).run())', ask, 'the newer one first')
+        self.assertIn('" stays as it is."', ask, 'the other one stays as it is')
+        self.assertIn('when(d.from)', ask)
+        self.assertIn('when(d.there)', ask)
+        self.assertIn('if (ok && !r.differ.isEmpty()) ask(', self.s)
 
-    def test_summary_says_which_is_newer(self):
-        self.assertIn('NEWER save in the new place', self.s)
-        self.assertIn('Already there, the same save', self.s)
+    def test_backup_before_a_copy_over(self):
+        chosen = between(self.s, 'private static void copyChosen(', 'private static File backupsFor')
+        self.assertIn('SaveStore.restore(p[0], p[1], bk, st)', chosen, 'SaveStore.restore: the save there backed up first, the copy checked, then swapped')
+        self.assertIn('SaveStore.lock(o.base)', chosen, "another user's save under the game's lock too")
 
 
-class UnreachableFolderStopsTheStart(unittest.TestCase):
+class OutOfReach(unittest.TestCase):
     def test_problem(self):
-        a = read('AppStorage.java')
-        p = a[a.index('static String saveFolderProblem'):a.index('static File defaultSaveDir')]
-        self.assertIn('isExternalStorageManager()', p)
-        self.assertIn('!r.isDirectory()', p)
+        s = read('DefaultSaves.java')
+        u = between(s, 'static String unreachable(', 'static String gameGone(')
+        self.assertIn('isExternalStorageManager()', u)
+        self.assertIn('!r.isDirectory()', u)
+        self.assertNotRegex(u, r'turn the save', 'no advice to turn it off without the access: Turn off needs it too')
+        g = between(s, 'static String gameGone(', 'public static String outOfReach(')
+        self.assertIn('!lives(c, id, root)', g, 'only a game that played from the folder (or was copied into it)')
+        self.assertIn('if (d.isDirectory()) return null;', g)
 
     def test_game_start_refuses(self):
         g = read('GameActivity.java')
-        d = g[g.index('private File saveDir('):g.index('holdLock(dir);')]
-        self.assertRegex(d, r'chosen == null\) \{ String why = AppStorage\.saveFolderProblem\(this\); if \(why != null\) throw new IOException\(why\); \}')
+        d = between(g, 'private File saveDir(', 'holdLock(dir);')
+        self.assertIn('String why = AppStorage.saveFolderProblem(this, id); if (why != null) throw new IOException(why + " " + DefaultSaves.NOT_STARTED);', d)
+        self.assertIn('if (chosen == null) DefaultSaves.played(this, id, dir);', g, 'a game that played from the saves folder is remembered')
+
+    def test_turn_off_and_pick_another_refuse(self):
+        s = read('DefaultSaves.java')
+        copy = between(s, 'private static Result copyAll(', 'private static void compare(')
+        self.assertIn('if (from != null) { String why = outOfReach(a, from); if (why != null) { r.stop = why + " " + NOT_CHANGED; return r; } }', copy)
+        kinds = (PEANUTS / 'folders/FolderKinds.java').read_text(encoding='utf-8')
+        removing = between(kinds, 'public void removing(', 'public CharSequence state(')
+        self.assertLess(removing.index('DefaultSaves.outOfReach(a, path)'), removing.index('DefaultSaves.changed(a, path, null'))
+
+    def test_folders_save_is_never_the_older_copy(self):
+        a = read('AppStorage.java')
+        save = between(a, 'static File save(Context c, String titleId) {', '\n    }\n')
+        self.assertIn('if (DefaultSaves.unreachable(c, root) != null) return def;', save)
+        self.assertIn('DefaultSaves.pick(app, def, DefaultSaves.lives(c, titleId, root))', save)
+
+    def test_launcher_card(self):
+        m = read('MainActivity.java')
+        problem = between(m, 'private Problem problem(Game g) {', 'String gone = gone(g);')
+        self.assertIn('Folders.savesFolderProblem(this, g)', problem)
+        self.assertIn('play.setText("Fix the saves folder");', m)
+        self.assertIn('if (savesFolder != null) { Folders.savesFolderDialog(this, g, savesFolder); return; }', m)
+
+
+class AnyPartCounts(unittest.TestCase):
+    def test_pick(self):
+        s = read('DefaultSaves.java')
+        holds = between(s, 'static boolean holds(File save) {', '\n    }\n')
+        self.assertIn('SaveMigrate.hasSave(save)', holds, 'the device save')
+        self.assertIn('UserSaveDirs.others(save)', holds, "another user's save")
+        pick = between(s, 'static File pick(', '\n    }\n')
+        self.assertIn('if (lives || holds(def)) return def;', pick)
 
 
 class Copies(unittest.TestCase):
     def test_sha256_and_time(self):
         s = read('DefaultSaves.java')
-        part = s[s.index('private static void copyPart'):s.index('private static void copyTree')]
+        part = between(s, 'private static void copyPart', 'private static void copyTree')
         self.assertIn('SaveStore.scan(from).diff(SaveStore.scan(stage))', part)
         self.assertIn('to.setLastModified(from.lastModified())', s)
 
-    def test_name_read_only_for_a_new_folder(self):
-        a = read('AppStorage.java')
-        self.assertIn('DefaultSaves.folderIn(new File(root), id, () -> name != null && !name.isEmpty() ? name : nameOf(c, id))', a)
-        self.assertIn('java.util.function.Supplier<String> name', read('DefaultSaves.java'))
-        self.assertEqual(read('Folders.java').count('AppStorage.save(a, g.titleId, g.name)'), 2)
 
+class Words(unittest.TestCase):
+    def test_saves_folder(self):
+        kinds = (PEANUTS / 'folders/FolderKinds.java').read_text(encoding='utf-8')
+        self.assertIn('new FolderKind("saves", "Saves folder", "Saves", "saves",', kinds, '"Saves folder", apart from a game\'s own "Save folder"')
+        self.assertIn('put(m, "Saves folder", ', (PEANUTS / 'ui/SettingsHelp.java').read_text(encoding='utf-8'))
+        self.assertIn('" (default: in the saves folder set in Settings › Library)"', read('Folders.java'))
 
 
 if __name__ == '__main__':
