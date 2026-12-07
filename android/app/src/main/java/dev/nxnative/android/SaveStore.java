@@ -99,7 +99,7 @@ final class SaveStore {
     private static final java.util.Set<String> HELD = new java.util.HashSet<>();
 
     // PEANUTS begin: the lock files in one hidden folder beside the saves, <parent>/.peanuts/locks/<save>.lock, not each beside its save: a save folder that people
-    // see (Settings › Library › Save folder, a file manager) shows only the saves. Earlier versions' <save>.lock (legacyLockFile) goes once no one holds it
+    // see (Settings › Library › Saves folder, a file manager) shows only the saves. Earlier versions' <save>.lock (legacyLockFile) goes once no one holds it
     // (UserSaveDirs.tidy). A game that an earlier version runs from the same folder at the same time is not seen through it
     static final String HIDDEN = ".peanuts";
 
