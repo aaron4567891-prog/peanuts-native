@@ -21,7 +21,7 @@ Qualcomm's own driver (Adreno build `69e13475cb`) crashed twice at the same poin
 |---|---|---|
 | `v131072` | 1.2 | `e8db38f170b0149d7040d492e66825b3` |
 
-The update (1.2, `v131072`) is the build the app makes and plays. The update NSP (1.3 GB) cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md) step 1); the result holds the update's whole RomFS, 9.3 GB. The display version is the update NSP's control data (`control.nacp`); the `.nup` keeps none, and the paks' `VersionInfo/changelist.json` says only changelist 499919.
+The update (1.2, `v131072`) is the build the app makes and plays. The display version is the update's `control.nacp`.
 
 ## Shaders
 
@@ -32,15 +32,11 @@ The RomFS has two version 9 paks (`Lava/Content/Paks/pakchunk0-1-Switch.pak`, 8.
 
 `uepak.py job` decodes them without the Mac host (0 Oodle records), and the phone's Prepare decodes them the same way (`ue_ondevice.py`). The split gave 50,618 shaders (42,574 pixel, 7,350 vertex, 635 compute, 59 geometry; 49,161 game, 1,457 global) and 7,350 variation pairs.
 
-Fast Prepare, on a Windows PC from the `.nup` with the decoded archives: the full split took 1 minute 5 seconds and the targeted split 1 minute 39 seconds; their `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv` match byte for byte. `shader_files.tsv` lists no RomFS files: every shader comes from the archives, so the targeted split has no file to narrow down to and scans the whole set.
-
-## Memory
-
-The survey's Unreal preset (64 GB alias region). The NPDM declares 80 MB of system resource. On the Thor the footprint stayed at or under 3,229 MiB (Status).
+Fast Prepare, on a Windows PC from the `.nup` with the decoded archives: the full split took 1 minute 14 seconds and the targeted split 1 minute 25 seconds; their `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv` match byte for byte. `shader_files.tsv` lists no RomFS files: every shader comes from the archives, so the targeted split has no file to narrow down to and scans the whole set.
 
 ## Found on this game
 
-- The intro movies (`BumperATVI`, `BumperTFB`, `BumperUnreal`) and the other movies play without sound, as on the Switch. Their `.mp4` files hold AAC tracks (the cutscenes one per language), but the game's movie manager clears its player's audio flag each time it starts a list of movies (`strb wzr, [x19, #0x1008]` at `main+0xbfdc80`, the player at `+0x340`, the flag at the player's `+0xcc8`, which only the player's constructor sets), so the player creates no audio decoder. Nothing sets the flag again, and nothing would read decoded sound: with that store skipped, the AAC decoder ran and the movie stalled once the decoder's output queue was full (no reader). Spyro Reignited Trilogy's movie manager (`010077B00E046000`, an older build of the same code) has no such store, so its movies have sound.
+- The movies are silent as on the Switch: the movie manager clears its player's audio flag (`main+0xbfdc80`) before each list.
 
 ## Open
 

@@ -1,6 +1,4 @@
-# PEANUTS: Crash Bandicoot 4: It's About Time (Switch update 1.2, v131072, over the base game, v0), SDK 10.4.0, Toys for Bob's game on Unreal Engine 4 (version 9 paks, version 2
-# PEANUTS: shader code archives with LZ4 shaders, decoded off the Mac by uepak.py and on the phone by ue_ondevice.py). Provisional profile: the survey's values and the split's tables,
-# PEANUTS: run on an AYN Thor with Turnip (README.md). The update's RomFS is a patch (BKTR) over the base's, so the game is imported from both NSPs (peanuts/docs/NEW-GAME.md step 1).
+# PEANUTS: Crash Bandicoot 4: It's About Time 1.2 (v131072 over the base game), Toys for Bob's game on Unreal Engine 4: provisional profile (README.md)
 
 # ---- Identity ----
 title_id	010073401175E000
@@ -12,7 +10,6 @@ ipa	CrashBandicoot4ItsAboutTime.ipa
 app_category	public.app-category.games
 
 # ---- Versions ----
-# PEANUTS: the update (1.2, v131072) is the build the app makes and plays
 build	v131072	1.2	main=e8db38f170b0149d7040d492e66825b3	subsdk0=2c35246689bc9c3d21b19cebedd74646	sdk=204eaef83fe5e5617d0787c8ef01a080
 package	v131072
 shader_versions	v131072
