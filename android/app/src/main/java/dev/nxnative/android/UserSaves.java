@@ -212,21 +212,21 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
         long record = ExitWatch.record(app).lastModified();
         if (record == recordSeen) return;   // no game has run since the last sweep
         if (!TIDYING.compareAndSet(false, true)) return;
-        recordSeen = record;
         new Thread(() -> {
+            boolean skipped = false;
             try {
                 java.util.Set<String> seen = new java.util.HashSet<>();
                 for (Game g : Game.load(app)) {
-                    if (startPending(g.titleId)) continue;
+                    if (startPending(g.titleId)) { skipped = true; continue; }
                     File base = Folders.save(app, g);
                     if (base == null || !seen.add(SaveStore.canon(base))) continue;
                     List<File> left = UserSaveDirs.leftovers(base);
                     if (left.isEmpty()) continue;
                     List<String> moved = new java.util.ArrayList<>();
                     for (File f : left) {
-                        if (startPending(g.titleId)) break;   // Play was pressed meanwhile: the rest waits for a later sweep
+                        if (startPending(g.titleId)) { skipped = true; break; }   // Play was pressed meanwhile: the rest waits for a later sweep
                         try (SaveStore.Lock l = SaveStore.tryLock(base)) {   // one move a lock: a folder's rename is the slow part on shared storage
-                            if (l == null) break;   // the game runs, or a backup or restore of it works
+                            if (l == null) { skipped = true; break; }   // the game runs, or a backup or restore of it works
                             if (UserSaveDirs.tidyOne(base, f)) moved.add(f.getName());
                         } catch (IOException | RuntimeException e) {
                             android.util.Log.w("nxnative", "save tidy " + base + ": " + e.getMessage());
@@ -236,9 +236,11 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
                     UserSaveDirs.emptyTrash(base);
                     if (!moved.isEmpty()) android.util.Log.i("nxnative", "save tidy " + base.getName() + ": removed " + String.join(", ", moved));
                 }
+                if (!skipped) recordSeen = record;
             } finally {
                 TIDYING.set(false);
             }
+            if (skipped) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> tidyAll(app), START_MS);
         }, "nx-save-tidy").start();
     }
     // PEANUTS end
