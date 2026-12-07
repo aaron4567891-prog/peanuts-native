@@ -1,6 +1,5 @@
 # PEANUTS: Spyro Reignited Trilogy (Switch update 1.01, v65536, over the base game 1.0, v0), SDK 6.4.0, Unreal Engine 4.20 (version 7 paks, version 1 shader code archives).
-# PEANUTS: Provisional profile: the survey's values and the split's tables. On an AYN Thor (Turnip) it boots, plays its logo and title screen movies and plays past the title screen; frame rate and memory are not measured (README.md). The update's RomFS is a patch (BKTR) over the base's,
-# PEANUTS: so the game is imported from both NSPs (peanuts/docs/NEW-GAME.md step 1); the base game alone is not registered.
+# PEANUTS: The update's RomFS is a patch (BKTR) over the base's, so the game is imported from both NSPs; the base game alone is not registered.
 
 # ---- Identity ----
 title_id	010077B00E046000
@@ -33,13 +32,11 @@ app_pool	0xCD500000
 sys_resource	0x1000000
 
 # ---- Movies ----
-# PEANUTS: each movie ends with an end-of-stream packet at time 0, and the movie player (main+0x2e88930) starts the next movie's clock from the difference to the last picture: without the row
-# PEANUTS: the title screen's movie had every frame 3.28 s early and the screen stayed black (README.md, What it needs)
+# PEANUTS: the black title screen after the logo movie (README.md, What it needs)
 movie_eos_last_time	on
 
 # ---- Shader split ----
 # the decoded shader code archives: the engine's global shaders and the game's material shaders
-# PEANUTS: ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode (1,303 shaders) and ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode (56,353) in pakchunk0-Switch.pak, version 1 archives whose
-# PEANUTS: shaders are zlib streams, decoded by the split itself (dm/gfx/tools/uepak.py v1_archives) on the PC and on the phone
+# PEANUTS: ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode and ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode in pakchunk0-Switch.pak (README.md, Shaders)
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
 shader_note	Spyro Reignited Trilogy shaders (provisional profile)

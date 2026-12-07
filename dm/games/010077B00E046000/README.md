@@ -11,7 +11,7 @@ Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots, pl
 
 - AYN Thor: Qualcomm QCS8550 (Adreno 740), 14.9 GiB of reported RAM, Android 13.
 - Turnip: PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`). Boot, the title screen and gameplay.
-- Qualcomm's own driver: not tested.
+- Qualcomm's own driver (Adreno build `69e13475cb`): boot, the title screen and gameplay, about 6,000 frames at 30 fps, the GPU busy 20.6 ms p50 a frame (Turnip about 10 ms); the picture has a doubled motion blur (Open).
 
 ## Builds
 
@@ -26,7 +26,6 @@ The update NSP (9.4 GB) cannot be used alone: its RomFS is a patch (BKTR) over t
 | Setting | Where | Why |
 |---|---|---|
 | `movie_eos_last_time on` | `game.tsv` | The game sends each movie's end-of-stream packet with time 0, and its movie player (`main+0x2e88930`) starts the next movie's clock from the difference between that output's time and the last picture's. After the logo movie (last picture at 3.28 s) the title screen's movie had every frame 3.28 s early, read unsigned as never due: it took 16 frames, showed none, and the screen stayed black. With the row, the picture-less end-of-stream output keeps the last picture's time (`hle_movie.c` `md_out_pts`) |
-| `shader_groups ShaderArchive-Global-=global ShaderArchive-=game` | `game.tsv` | The engine's global shaders and the game's material shaders come from two shader code archives (below) |
 
 ## Shaders
 
@@ -51,6 +50,6 @@ The survey's Unreal preset (64 GB alias region). `main` imports `AllocateAddress
 
 - Frame times and game speed at each cap the profile could offer, and the memory peak.
 - The pipeline keys of a fresh-cache run per driver for the prewarm seed (one Turnip keys file from a boot to the title screen is attached to the pull request).
-- Qualcomm's own driver.
+- Qualcomm's own driver draws a heavy doubled motion blur over everything but Spyro and Sparx; Turnip draws the same scenes clean (screenshots in the pull request).
 - The targeted split time beside the full split's.
 - The base game alone (`v0`).
