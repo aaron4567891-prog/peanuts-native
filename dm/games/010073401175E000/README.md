@@ -5,15 +5,25 @@ Switch update 1.2 (`v131072`) over the base game (`v0`), SDK 10.4.0. Toys for Bo
 
 ## Status
 
-Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots, plays its intro movies and menus, and plays its levels. The game runs at 30 fps on the Switch (Unreal's `rhi.SyncInterval` 2); with the app's frame rate set to 60 (`DM_FPS_TARGET=60`, `rhi.SyncInterval` 2 → 1) a 5 min 24 s run held a median of 59.9 game frames a second (10 of 55 five-second windows under 55, the lowest 39.6), the GPU busy 8.4 ms p50 a frame in the levels (at most 11.3 ms p50 / 16.0 ms p90 in a window), a memory footprint of at most 3,264 MiB, no crash. The profile itself offers no frame rate caps. Without a prewarm seed, pipelines met for the first time make the picture go black for about a second (70 of 619 made on the frame path in an earlier run from an empty cache).
+Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots, plays its intro movies and menus, and plays its levels at its own 30 fps (Unreal's `rhi.SyncInterval` 2). The profile offers no frame rate caps. Two runs from an empty pipeline cache, with the launcher's frame rate cap set to the game's own:
 
-Qualcomm's own driver (Adreno build `69e13475cb`) crashed twice at the same point, about 45 s after boot (44 and 47 s), where Turnip plays on: once inside the driver (`vulkan.adreno.so+0x23f0a8`, a read of `0x10`, on the replay worker recording a submission: `vka_worker.c` `qs_run_cb` → `vka_rp_exec_pk`), once in the game's `RHIThread` (`main+0x31fdfe4`, a read of `0x1159`). Not investigated.
+| Driver | Played | fps (median) | Frame time p50 / p95 | GPU busy p50 | Game speed (median, p5 to p95) | Total PSS (peak) |
+|---|---|---|---|---|---|---|
+| Turnip PurpleVK T30 | 48 min, 87,167 frames | 29.9 | 33.4 / 35.8 ms | 7.9 ms | 0.997 (0.943 to 1.024) | 3,981 MiB |
+| Turnip 27.0.0-R2 | 33 min, 59,386 frames | 29.9 | 33.4 / 36.1 ms | 12.3 ms | 0.997 (0.942 to 1.026) | 4,151 MiB |
+
+Game speed is the game's pace against real time from the log's sound pace lines. Neither run crashed or logged a Vulkan error. Each had a few audio underruns while booting (6 on T30, 7 on R2) and none after. Total PSS rose over the first 20 to 25 minutes of each run and then stayed within about 2 %. Both runs ended when stopped from the launcher.
+
+Without a prewarm seed, a pipeline met for the first time makes the picture go black for about a second. From an empty cache that kept happening whenever the game reached a new area: 106 of 1,480 pipelines were made on the frame path in the T30 run, the last ones about 47 minutes in, and 109 of 1,399 in the R2 run.
+
+Qualcomm's own driver (Adreno build `69e13475cb`) crashes in the first two minutes, mostly inside the driver, after the picture flickers with black glitches (#2262).
 
 ## Tested on
 
 - AYN Thor: Qualcomm QCS8550 (Adreno 740), 14.9 GiB of reported RAM, Android 13.
-- Turnip: PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`). Boot, the intro movies, the menus, levels.
-- Qualcomm's own driver (Adreno build `69e13475cb`): boot and the intro movies; crashed about 45 s after boot, twice (Status).
+- Turnip PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`): boot, the intro movies, the menus, 48 minutes of levels.
+- Turnip 27.0.0-R2 (27.0.0-devel, `git-2648b2059f`, driver `0x6863063`): boot, the intro movies, the menus, 33 minutes of levels.
+- Qualcomm's own driver (Adreno build `69e13475cb`): crashed 44 s to 98 s after boot in four runs (#2262).
 
 ## Builds
 
@@ -40,7 +50,6 @@ Fast Prepare, on a Windows PC from the `.nup` with the decoded archives: the ful
 
 ## Open
 
-- The crashes on Qualcomm's own driver (Status).
-- Game speed and frame times at the game's own 30 fps.
-- A prewarm seed from the fresh-cache pipeline keys of both drivers (in the pull request).
+- The crashes on Qualcomm's own driver (#2262).
+- A prewarm seed from the fresh-cache pipeline keys of both Turnip runs (in the pull request).
 - The base game alone (`v0`).
