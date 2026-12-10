@@ -293,6 +293,7 @@ int vka_rp_ub_defer(uint64_t dst, uint64_t n, const void *data) {
 // anything else does them outside a pass first (pc_flush), as before
 enum { NPC = 16 };
 static struct { int n; p_set_rt rt; vka_pclear c[NPC]; } PC;
+static void cr_end(void);   // PEANUTS: DM_VK_CRUMBS (below)
 static void pc_flush(void) { int n = PC.n; PC.n = 0; for (int i = 0; i < n; i++) vka_clear_outside(&PC.c[i]); }
 // The same targets: the same textures and the same views of them (field by field: the records' padding is not compared)
 static int view_same(const view_t *a, const view_t *b) {
@@ -448,6 +449,7 @@ void vka_rp_end(void) {
     if (R.df || R.sf) { src |= VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT; acc |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; }
     if (R.swrite) { src |= VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT; acc |= VK_ACCESS_SHADER_WRITE_BIT; }
     vka_barrier_stages(g_cb, src, acc, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+    cr_end();   // PEANUTS: DM_VK_CRUMBS
     // PEANUTS end
     vka_xp_ts(g_cb, 1);
     bcrt_flush();        // block-compressed targets drawn through shadows: their blocks back (bcrt_attach)
@@ -641,6 +643,59 @@ static inline void rs_sc(const p_scissor *sc, int rsc, int64_t *x0, int64_t *y0,
 }
 // PEANUTS end
 // Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged
+// PEANUTS begin: DM_VK_CRUMBS=1 (restart; default 0): GPU hang breadcrumbs. Before each render pass the GPU writes the pass's number into word 0 of a host-visible buffer,
+// and after the pass (behind the pass end's barrier) into word 1. A GPU hang's report (vka_exec.c vka_exec_hang_report) reads both: a pass begun and not ended is the one
+// the GPU stopped in, and its record (frame, size, the vertex and pixel shaders of its draws, up to 24 pairs) is logged with the passes before it. The CPU writes nothing
+// the GPU reads; each crumb is a vkCmdFillBuffer outside the pass (Mortal Kombat 1: a Turnip GPU hang in a 60 fps fight, 324 draws in the submission, no way to name the draw)
+enum { NCRUMB = 256, CRPAIR = 24 };
+static int g_cr_on = -1; static VkBuffer g_cr_buf; static VkDeviceMemory g_cr_mem; static volatile uint32_t *g_cr_map; static uint32_t g_cr_seq, g_cr_cur;
+static struct { uint32_t seq, w, h, ndraw, npair; uint64_t frame; uint64_t vs[CRPAIR], fs[CRPAIR]; } g_cr[NCRUMB];
+static int cr_on(void) {
+    if (g_cr_on >= 0) return g_cr_on;
+    const char *e = getenv("DM_VK_CRUMBS"); g_cr_on = 0;
+    if (!e || !atoi(e)) return 0;
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 256, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VkMemoryRequirements mr; void *p = NULL;
+    if (vk.vkCreateBuffer(V.dev, &bi, NULL, &g_cr_buf)) return 0;
+    vk.vkGetBufferMemoryRequirements(V.dev, g_cr_buf, &mr);
+    uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = t};
+    if (t == UINT32_MAX || vk.vkAllocateMemory(V.dev, &ai, NULL, &g_cr_mem) || vk.vkBindBufferMemory(V.dev, g_cr_buf, g_cr_mem, 0) || vk.vkMapMemory(V.dev, g_cr_mem, 0, VK_WHOLE_SIZE, 0, &p) || !p) {
+        VRED("DM_VK_CRUMBS: no host-visible buffer for the breadcrumbs"); return 0; }
+    g_cr_map = p; g_cr_map[0] = g_cr_map[1] = 0; g_cr_on = 1;
+    VLOG("DM_VK_CRUMBS: GPU hang breadcrumbs on (a buffer write before and after each render pass)");
+    return 1;
+}
+uint64_t vka_frame(void);
+static void cr_begin(uint32_t w, uint32_t h) {   // before the pass begins (outside it)
+    if (!cr_on()) return;
+    uint32_t s = ++g_cr_seq; g_cr_cur = s % NCRUMB;
+    g_cr[g_cr_cur].seq = s; g_cr[g_cr_cur].w = w; g_cr[g_cr_cur].h = h; g_cr[g_cr_cur].ndraw = 0; g_cr[g_cr_cur].npair = 0; g_cr[g_cr_cur].frame = vka_frame();
+    vk.vkCmdFillBuffer(g_cb, g_cr_buf, 0, 4, s);
+}
+static void cr_end(void) {   // after the pass end's barrier
+    if (g_cr_on <= 0) return;
+    vk.vkCmdFillBuffer(g_cb, g_cr_buf, 4, 4, g_cr[g_cr_cur].seq);
+}
+static void cr_draw(vka_shader *const sh[VKA_NSTAGE]) {
+    if (g_cr_on <= 0) return;
+    uint64_t v = sh[0] ? sh[0]->key : 0, f = sh[1] ? sh[1]->key : 0; typeof(g_cr[0]) *c = &g_cr[g_cr_cur]; c->ndraw++;
+    for (uint32_t i = 0; i < c->npair; i++) if (c->vs[i] == v && c->fs[i] == f) return;
+    if (c->npair < CRPAIR) { c->vs[c->npair] = v; c->fs[c->npair] = f; c->npair++; }
+}
+void vka_draw_crumbs_report(void) {   // the GPU hang report (vka_exec.c)
+    if (g_cr_on <= 0 || !g_cr_map) return;
+    uint32_t b = g_cr_map[0], e = g_cr_map[1];
+    VRED("GPU hang: breadcrumbs: the last pass the GPU began is %u, the last it ended %u%s (the CPU recorded up to %u)", b, e, b > e ? ": the GPU stopped in pass" : "", g_cr_seq);
+    for (uint32_t s = b > 3 ? b - 3 : 1; s <= b + 1 && s <= g_cr_seq; s++) {
+        typeof(g_cr[0]) *c = &g_cr[s % NCRUMB]; if (c->seq != s) continue;
+        char keys[24 * 40 + 1]; size_t o = 0; keys[0] = 0;
+        for (uint32_t i = 0; i < c->npair && o + 40 < sizeof keys; i++) o += (size_t)snprintf(keys + o, sizeof keys - o, " %016llx/%016llx", (unsigned long long)c->vs[i], (unsigned long long)c->fs[i]);
+        VRED("GPU hang: pass %u%s (frame %llu, %ux%u): %u draws; vertex/pixel shaders:%s", s, s == b && b > e ? " [THE GPU STOPPED HERE]" : s <= e ? " (ended)" : " (not begun)",
+             (unsigned long long)c->frame, c->w, c->h, c->ndraw, keys);
+    }
+}
+// PEANUTS end
 static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, int same_targets) {   // PEANUTS(upstream-candidate): share the draw's target comparison
     if (R.on) { if (!g_pass_keep || (same_targets && rp_area_fits(sc, has_sc, d, rt, has_rt))) return 1; vka_rp_end(); }   // PEANUTS(upstream-candidate): different targets end the pass at their first draw
     if (PC.n && !rt_same(rt, has_rt, &PC.rt, 1)) pc_flush();                             // clears of other targets: done before
@@ -790,6 +845,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         if (fb) {
             VkRenderPassAttachmentBeginInfo ab = {VK_STRUCTURE_TYPE_RENDER_PASS_ATTACHMENT_BEGIN_INFO, NULL, na, views};
             VkRenderPassBeginInfo rb = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .pNext = na ? &ab : NULL, .renderPass = rp, .framebuffer = fb, .renderArea = R.area, .clearValueCount = na, .pClearValues = cv};
+            cr_begin(w, h);   // PEANUTS: DM_VK_CRUMBS
             vk.vkCmdBeginRenderPass(g_cb, &rb, VK_SUBPASS_CONTENTS_INLINE); R.classic = 1;
         }
     }
@@ -799,7 +855,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         if ((!(sel & 1) || cur != last) && (!(sel & 2) || dp->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) && (!(sel & 4) || lastw >= 8192)) vka_xp_ts(g_cb, 4);
         last = cur; lastw = w;
     }
-    if (!R.classic) vk.vkCmdBeginRendering(g_cb, &ri);
+    if (!R.classic) { cr_begin(w, h); vk.vkCmdBeginRendering(g_cb, &ri); }   // PEANUTS: cr_begin (DM_VK_CRUMBS)
     R.on = 1; vka_n_rp++; if (g_dyn_filter == 2) vka_dyn_invalidate();   // DM_VK_DYN_FILTER=2: the dynamic state set again at each pass (bisect)
     else if (VKA_ENV("DM_VK_DS_PASS", 1)) ds_forget();   // PEANUTS(upstream-candidate): the depth / stencil state set again in each pass (ds_forget)
     g_zdir = 0;
@@ -3183,6 +3239,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         vka_nan_inputs(g_cb, ims, bs, ts, m, tstats);
     }
     if (!rp_begin(rt, has_rt, sc, has_sc, d, same_targets)) { g_skipped++; return; }   // PEANUTS(upstream-candidate): reuse the target comparison
+    cr_draw(sh);   // PEANUTS: DM_VK_CRUMBS
     if ((R.df || R.sf) && !R.dread && depth_checked_pass != vka_n_rp && depth_sampled(sh, d)) {   // PEANUTS(upstream-candidate): a new pass needs its own scan
         vka_dread_act act = vka_dloop_action(1, depth_writes_d(d), V.fb_loop, VKA_ENV("DM_VK_DLOOP_KEEP", 0));   // PEANUTS: R.dloop / DM_VK_DLOOP_KEEP
         if (act == VKA_DREAD_KEEP) { if (V.fb_loop) R.dloop = 1; dloop_keep_note(sh[1]); }

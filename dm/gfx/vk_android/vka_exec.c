@@ -501,6 +501,7 @@ void vka_exec_hang_report(uint64_t fence) {
     if (g_slot_ts[k]) VRED("GPU hang: the submission being recorded (frame %llu) had handed %u parts to the queue, %u of them seen finished", (unsigned long long)g_slot_frame[k],
                            g_slot_parts[k] - 1, g_part_seen);
     vka_qtrace_dump();   // the scheduler's and the submissions' last events (vka_worker.c, DM_VK_QS_TRACE)
+    { void vka_draw_crumbs_report(void); vka_draw_crumbs_report(); }   // PEANUTS: DM_VK_CRUMBS (vka_draw.c)
 }
 
 // Where a submission's recording time goes besides its draws, for the pace line (vka_exec_phases, cumulative ns): mtl_sub_begin (the slot's fence, the segment joins,

@@ -275,6 +275,16 @@ static int maps_line(FILE *f, char *ln, int n, int *err) {
     if (!strchr(ln, '\n')) { int c; while ((c = getc(f)) != EOF && c != '\n') {} if (ferror(f)) { *err = 1; return 0; } }
     return 1;
 }
+// PEANUTS: one line of /proc/self/maps, [q, e): "<hex>-<hex> rwxp ..." into its range and protection; 0 = not such a line
+static int snap_line(const char *q, const char *e, uintptr_t *a, uintptr_t *b, int *prot) {
+    uintptr_t x = 0, y = 0; int dx = 0, dy = 0;
+    for (; q < e; q++, dx++) { int c = *q, v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; if (v < 0) break; x = x << 4 | (uintptr_t)v; }
+    if (!dx || q >= e || *q != '-') return 0;
+    for (q++; q < e; q++, dy++) { int c = *q, v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; if (v < 0) break; y = y << 4 | (uintptr_t)v; }
+    if (!dy || e - q < 4 || *q != ' ') return 0;
+    *a = x; *b = y; *prot = (q[1] == 'r' ? PROT_READ : 0) | (q[2] == 'w' ? PROT_WRITE : 0) | (q[3] == 'x' ? PROT_EXEC : 0);
+    return 1;
+}
 static int snap_read(void) {   // the guest block's runs from the text; caller holds g_snapmu. 0 = no snapshot (none is used until a read succeeds)
     g_snap.ok = 0;
     if (!atomic_load(&g_pblk)) {
@@ -286,18 +296,31 @@ static int snap_read(void) {   // the guest block's runs from the text; caller h
     }
     atomic_fetch_add(&g_snap_reads, 1);
     uint64_t g0 = atomic_load_explicit(&g_pgen, memory_order_acquire);
-    FILE *f = fopen("/proc/self/maps", "re"); if (!f) { atomic_fetch_add(&g_snap_reads, 1); return 0; }
-    char ln[512]; int err = 0, ok = 1; g_snap.n = 0;
-    while (maps_line(f, ln, sizeof ln, &err)) {
-        unsigned long a, b; char pm[8];
-        if (sscanf(ln, "%lx-%lx %7s", &a, &b, pm) != 3 || b <= g_pg_lo) continue;
-        if (a >= g_pg_hi) break;
-        int p = (pm[0] == 'r' ? PROT_READ : 0) | (pm[1] == 'w' ? PROT_WRITE : 0) | (pm[2] == 'x' ? PROT_EXEC : 0);
-        if (g_snap.n && g_snap.r[g_snap.n - 1].prot == p && g_snap.r[g_snap.n - 1].hi == a) { g_snap.r[g_snap.n - 1].hi = b; continue; }
-        if (g_snap.n == g_snap.cap) { int nc = g_snap.cap ? 2 * g_snap.cap : 4096; prun *nr = realloc(g_snap.r, (size_t)nc * sizeof *nr); if (!nr) { ok = 0; break; } g_snap.r = nr; g_snap.cap = nc; }
-        g_snap.r[g_snap.n++] = (prun){a, b, p};
+    // PEANUTS: the text read with read(2) in 256 KiB pieces and parsed by hand (snap_line: two hex numbers and the flags of a line). With fgets and sscanf the
+    // protections read was the largest part of a placement (Mortal Kombat 1: 986 of 2,884 ms over 1,536 placements, 15,573 mappings, AYN Thor 2026-12-06)
+    int fd = open("/proc/self/maps", O_RDONLY | O_CLOEXEC); if (fd < 0) { atomic_fetch_add(&g_snap_reads, 1); return 0; }
+    static char *buf; enum { SNAPBUF = 256 << 10 }; if (!buf) buf = malloc(SNAPBUF);
+    int err = !buf, ok = 1, done = 0, eof = 0; g_snap.n = 0; size_t have = 0;
+    while (!err && ok && !done && !eof) {
+        ssize_t got = read(fd, buf + have, SNAPBUF - have);
+        if (got < 0) { if (errno == EINTR) continue; err = 1; break; }
+        if (!got) eof = 1;
+        size_t end = have + (size_t)got, at = 0;
+        while (at < end) {
+            const char *nl = memchr(buf + at, '\n', end - at);
+            if (!nl) { if (!eof) break; nl = buf + end; }   // (a last line without a newline)
+            uintptr_t la, lb; int lp, k = snap_line(buf + at, nl, &la, &lb, &lp);
+            at = (size_t)(nl - buf) + 1; if (at > end) at = end;
+            if (!k || lb <= g_pg_lo) continue;
+            if (la >= g_pg_hi) { done = 1; break; }
+            if (g_snap.n && g_snap.r[g_snap.n - 1].prot == lp && g_snap.r[g_snap.n - 1].hi == la) { g_snap.r[g_snap.n - 1].hi = lb; continue; }
+            if (g_snap.n == g_snap.cap) { int nc = g_snap.cap ? 2 * g_snap.cap : 4096; prun *nr = realloc(g_snap.r, (size_t)nc * sizeof *nr); if (!nr) { ok = 0; break; } g_snap.r = nr; g_snap.cap = nc; }
+            g_snap.r[g_snap.n++] = (prun){la, lb, lp};
+        }
+        have = end - at; if (have == SNAPBUF) { err = 1; break; }   // (a line longer than the buffer: none is)
+        if (have) memmove(buf, buf + at, have);
     }
-    fclose(f);
+    close(fd);
     atomic_fetch_add(&g_snap_reads, 1);
     if (!ok || err) { g_snap.n = 0; return 0; }   // a truncated snapshot would answer "unmapped" for the rest (and the copy would zero those bytes)
     // A mark of generation g <= g0 took its number before g0 was loaded, after its call (prot_mark runs after the system call; the fetch_add and this acquire load are
@@ -416,8 +439,64 @@ static void unmap_placed(VkDeviceMemory m) { VkMemoryUnmapInfoKHR ui = {VK_STRUC
 // is the driver's to reuse. Reported in the maps thread's line ("CPU maps kept after vkUnmapMemory K of N")
 static _Atomic uint64_t g_um_n, g_um_kept;
 static void unmap_note(const void *p) { if (!p) return; atomic_fetch_add(&g_um_n, 1); if (!msync((void *)((uintptr_t)p & ~(uintptr_t)4095), 4096, MS_ASYNC)) atomic_fetch_add(&g_um_kept, 1); }
+// PEANUTS begin: DM_VK_PLACE_POPULATE=0 (live; default 1): the new memory's CPU map is not populated before the placement copies the pool's bytes into it. With it,
+// one MADV_POPULATE_WRITE maps the map's pages in before the copy: without, the copy took a page fault for every 4 KiB page it wrote (the driver fills its map page by
+// page on first touch), 8,192 for a 32 MiB pool. Mortal Kombat 1 makes 16-72 MiB pools when a fight loads and during its videos, and placing them took 8-45 ms on the
+// game thread (108 of 218 long frames in a session; the copy about half of each placement), while the same driver's placed maps are faulted in at 0.06 ms a MiB with
+// MADV_POPULATE_READ (prefault). Refused (an older kernel, or a driver map that does not take it): the copy faults the pages in as before, and that is not asked again.
+// No log line here (it runs inside the swap, see prefault): place logs after it
+static int g_popw_refused, g_popw_said; static uint64_t g_popw_ns, g_popw_bytes;
+static void populate_write(void *p, size_t n) {
+#ifndef MADV_POPULATE_WRITE
+#define MADV_POPULATE_WRITE 23
+#endif
+    if (g_popw_refused || !p || !n) return;
+    uint64_t t0 = mono_ns();
+    if (madvise((void *)((uintptr_t)p & ~(uintptr_t)4095), n + ((uintptr_t)p & 4095), MADV_POPULATE_WRITE)) { g_popw_refused = errno ? errno : -1; return; }
+    g_popw_ns += mono_ns() - t0; g_popw_bytes += n;
+}
+static void populate_line(void) {   // after the swap (caller holds g_pl)
+    if (g_popw_refused && !g_popw_said) { g_popw_said = 1; VLOG("placed memory: MADV_POPULATE_WRITE on the new memory's CPU map refused (errno %d): the placement copy faults its pages in one by one, as before", g_popw_refused); }
+    static int n; if (g_popw_bytes && (n < 2 || !(n & 255))) VLOG("placed memory: %.1f MiB of new memory populated before its copy, %.1f ms (DM_VK_PLACE_POPULATE)", g_popw_bytes / 1048576.0, g_popw_ns / 1e6);
+    if (g_popw_bytes) n++;
+}
+// PEANUTS end
+// PEANUTS begin: DM_VK_PLACE_COPY_THREADS=n (restart; default 3, 0 = the placing thread alone): a placement's copy of a run of 4 MiB or more is shared with n helper
+// threads, in pieces of 1 MiB multiples. One thread's memcpy was about half of a placement's time after DM_VK_PLACE_POPULATE (Mortal Kombat 1: 16-72 MiB pools at a
+// fight's start, ~0.5 ms a MiB on the game thread). The helpers only copy (no lock, no log, no allocation: they run inside the swap) and are made before it (place)
+enum { CP_MAX = 7 };
+static pthread_t g_cp_th[CP_MAX]; static int g_cp_n = -1;   // -1: not made yet
+static pthread_mutex_t g_cp_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cp_go = PTHREAD_COND_INITIALIZER, g_cp_end = PTHREAD_COND_INITIALIZER;
+static struct { uint8_t *d; const uint8_t *s; size_t n; } g_cp_job[CP_MAX]; static uint64_t g_cp_gen; static int g_cp_left;
+static void *cp_main(void *arg) {
+    int me = (int)(intptr_t)arg; uint64_t seen = 0;
+    pthread_setname_np(pthread_self(), "dm place copy");
+    for (;;) {
+        pthread_mutex_lock(&g_cp_mu); while (g_cp_gen == seen) pthread_cond_wait(&g_cp_go, &g_cp_mu); seen = g_cp_gen; uint8_t *d = g_cp_job[me].d; const uint8_t *s = g_cp_job[me].s; size_t n = g_cp_job[me].n; pthread_mutex_unlock(&g_cp_mu);
+        if (n) memcpy(d, s, n);
+        pthread_mutex_lock(&g_cp_mu); if (!--g_cp_left) pthread_cond_signal(&g_cp_end); pthread_mutex_unlock(&g_cp_mu);
+    }
+    return NULL;
+}
+static void cp_up(void) {   // outside the swap
+    if (g_cp_n >= 0) return;
+    int want = VKA_ENV("DM_VK_PLACE_COPY_THREADS", 3); if (want < 0) want = 0; if (want > CP_MAX) want = CP_MAX;
+    int k = 0; for (; k < want; k++) if (pthread_create(&g_cp_th[k], NULL, cp_main, (void *)(intptr_t)k)) break; else pthread_detach(g_cp_th[k]);
+    g_cp_n = k;
+}
+static void copy_run(uint8_t *d, const uint8_t *s, size_t n) {
+    if (g_cp_n <= 0 || n < (4u << 20)) { memcpy(d, s, n); return; }
+    size_t parts = (size_t)g_cp_n + 1, piece = ((n / parts) + (1u << 20) - 1) & ~(size_t)((1u << 20) - 1), off = piece;   // (the placing thread takes the first piece)
+    pthread_mutex_lock(&g_cp_mu);
+    for (int i = 0; i < g_cp_n; i++) { size_t a = off < n ? off : n, b = off + piece < n ? off + piece : n; g_cp_job[i].d = d + a; g_cp_job[i].s = s + a; g_cp_job[i].n = b - a; off += piece; }
+    g_cp_left = g_cp_n; g_cp_gen++; pthread_cond_broadcast(&g_cp_go);
+    pthread_mutex_unlock(&g_cp_mu);
+    memcpy(d, s, piece < n ? piece : n);
+    pthread_mutex_lock(&g_cp_mu); while (g_cp_left) pthread_cond_wait(&g_cp_end, &g_cp_mu); pthread_mutex_unlock(&g_cp_mu);
+}
+// PEANUTS end
 static void copy_readable(uint8_t *to, uintptr_t lo, const prun *r, int n) {   // the readable runs of [lo, ...) into to; the rest zero
-    for (int i = 0; i < n; i++) { uint8_t *d = to + (r[i].lo - lo); size_t k = r[i].hi - r[i].lo; if (r[i].prot >= 0 && (r[i].prot & PROT_READ)) memcpy(d, (const void *)r[i].lo, k); else memset(d, 0, k); }
+    for (int i = 0; i < n; i++) { uint8_t *d = to + (r[i].lo - lo); size_t k = r[i].hi - r[i].lo; if (r[i].prot >= 0 && (r[i].prot & PROT_READ)) copy_run(d, (const uint8_t *)r[i].lo, k); else memset(d, 0, k); }   // PEANUTS: copy_run (DM_VK_PLACE_COPY_THREADS)
 }
 
 // Every page of a new placed map is faulted in at once, while the map is still one mapping. The Adreno 840's kernel driver (kgsl) fills a page of its mapping on the first
@@ -528,6 +607,8 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
         vk.vkBindBufferMemory(V.dev, s.buf, s.mem, 0);
     }
     p1 = mono_ns(); g_ph[0] += p1 - p0;
+    int pop = VKA_ENV("DM_VK_PLACE_POPULATE", 1);   // PEANUTS: (read here, not in the swap below)
+    if (n >= (4u << 20)) cp_up();   // PEANUTS: DM_VK_PLACE_COPY_THREADS: the helpers are made outside the swap
     nvn_dirty_hold((const void *)lo, n);   // (see the note above prot_known; released after swap_end)
     prun pr[MAXRUN]; int npr = prot_runs(lo, hi, pr, MAXRUN), exact = prot_known(pr, &npr, lo, hi);
     p2 = mono_ns(); g_ph[1] += p2 - p1; p1 = p2;
@@ -535,6 +616,7 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
     swap_begin(lo, hi);
     prot_readonly(pr, npr);   // writers wait in the fault hook from here
     if ((s.fd_alias ? (p = exported.mapped, 0) : vk.vkMapMemory(V.dev, s.mem, 0, VK_WHOLE_SIZE, 0, &p)) == 0 && p) {
+        if (pop) populate_write(p, n);   // PEANUTS: DM_VK_PLACE_POPULATE (above)
         copy_readable(p, lo, pr, npr);
         p3 = mono_ns(); g_ph[2] += p3 - p2; p2 = p3;
         replaced = 1;   // (from here the range's pages are replaced: the placed map, or anonymous pages with the bytes after a failed one)
@@ -567,6 +649,7 @@ static int place(uintptr_t lo, uintptr_t hi, VkDeviceSize *grow) {
     swap_end();
     nvn_dirty_unhold();
     if (ok && pf) prefault_line();
+    if (pop) populate_line();   // PEANUTS: DM_VK_PLACE_POPULATE
     if (replaced) fb_placed(lo, hi);   // (a file-backed piece under it: its pages were replaced with its bytes; its file range is punched)
     p5 = mono_ns();
     g_ph[3] += p3 - p2; g_ph[4] += p4 - p3; g_ph[5] += p5 - p4;
@@ -713,9 +796,13 @@ static void unplace(const seg_t *sp) {
     uint64_t nz0[128], *nz = nbm <= 128 ? nz0 : calloc(nbm, sizeof *nz);
     if (nz == nz0) memset(nz0, 0, nbm * sizeof *nz0);
     // PEANUTS end
+    int gb_pop = VKA_ENV("DM_VK_PLACE_POPULATE", 1);   // PEANUTS: (read here, not in the swap below)
     swap_begin(s.lo, s.hi);
     prot_readonly(pr, npr);
     uint8_t *t = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    // PEANUTS: DM_VK_PLACE_POPULATE for a give-back too: the copy out of the placed memory and the copy into the fresh pages each took a page fault a page
+    // (Mortal Kombat 1: 0.7 ms a MiB, a 109 ms frame on the RHI thread when a scene's pools went back, AYN Thor 2026-12-06); one populate call each instead
+    if (gb_pop && t != MAP_FAILED) populate_write(t, n);
     if (t != MAP_FAILED)
         for (int k = 0; k < npr; k++) {
             if (pr[k].prot < 0 || !(pr[k].prot & PROT_READ)) continue;
@@ -751,6 +838,7 @@ static void unplace(const seg_t *sp) {
         if (dst == MAP_FAILED) {
             VRED_ONCE("giving back pool memory %#lx+%#zx: fixed map failed (errno %d)", (unsigned long)s.lo, n, errno);
         } else if (nz_cnt) {   // PEANUTS begin: copy only non-zero pages back into fresh anonymous memory
+            if (gb_pop && nz_cnt * 2 >= npages) populate_write(dst, n);   // PEANUTS: (above; a mostly zero pool keeps its zero pages untouched)
             if (!nz || nz_cnt == npages) memcpy(dst, t, n);
             else for (size_t w = 0; w < nbm; w++) {
                 uint64_t bits = nz[w];

@@ -27,9 +27,12 @@
 uint64_t vka_frame(void);
 void vka_exec_sub_frame(uint64_t f);
 void vka_rp_gate(uint64_t g, VkEvent ev);   // vka_exec.c
+uint64_t vka_tex_video_plane_ns(void);   // PEANUTS: vka_tex.c (replay_delay_ms)
 static uint64_t wns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 // Where the time goes (logged every 300 presents): the worker busy replaying, idle waiting for a job; the game waiting for room in the queue
 static uint64_t g_busy_ns, g_idle_ns, g_room_ns, g_sub_ns;
+static uint64_t g_delay_ns, g_delay_cut;   // PEANUTS: replay_delay_ms: the replay held back, since the last line; holds ended early (a game thread waited)
+static _Atomic int g_push_wait;   // PEANUTS: game threads waiting for room in the queue (push)
 static _Atomic uint64_t g_room_all, g_sub_all, g_sub_cpu_all;   // cumulative (vka_worker_waits: the [longframe] line's attribution); sub_cpu: the worker's CPU time in submissions
 void vka_worker_waits(uint64_t *room_ns, uint64_t *sub_ns) { if (room_ns) *room_ns = atomic_load(&g_room_all); if (sub_ns) *sub_ns = atomic_load(&g_sub_all); }
 uint64_t vka_worker_sub_cpu(void) { return atomic_load(&g_sub_cpu_all); }   // a recording time far above it: the replay thread was blocked in the submission, not busy
@@ -43,6 +46,7 @@ typedef struct {
     union { qs_wsnap *ws; cap_submit_patch *patch; }; int nws;   // J_SUB: WAIT_SYNC snapshots; PEANUTS: J_CAP_PATCH returns the queue's state
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4];   // J_PRESENT
+    uint64_t t_sub;                              // J_SUB: when the game submitted it (wns; PEANUTS: replay_delay_ms)
 } job_t;
 enum { NJOB = 256 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
@@ -309,6 +313,28 @@ static void *worker_main(void *arg) {
         if (qon) qs_step(have);
         if (!have) continue;
         aff_check();
+        // PEANUTS: profile replay_delay_ms / DM_VK_REPLAY_DELAY_MS=n (live; default 0): a submission is replayed no sooner than n ms after the game submitted it. On the
+        // Switch the GPU reaches a submission's work some time after the submit (it is still on earlier work), and a game may count on that: Mortal Kombat 1 wakes its
+        // Bink decoder threads to finish a frame's video planes and submits the draw that shows them 0.1 ms later without waiting; the decoders finish 2-5 ms after.
+        // Replayed at once, the planes were taken half decoded in about one frame in ten: the set's previous picture on screen (X, Y, X) or a tear. The delay holds the
+        // replay, not the game, whose later submissions queue behind as usual. It ends early once a game thread waits for this submission's work or a later one (a CPU
+        // wait on its fence) or waits for room in the worker's queue: holding it then holds the game. Without that, 8 ms dropped MK1's 60 fps intro to 42-54 fps
+        // Only while a video plays: a one-byte linear plane at least 640 wide was copied in the last 250 ms (vka_tex.c vka_tex_video_plane_ns); held in a fight at
+        // 30 fps the delay was felt as input lag
+        if (j.kind == J_SUB && j.t_sub) {
+            int dms = VKA_ENV("DM_VK_REPLAY_DELAY_MS", DM_GAME_REPLAY_DELAY_MS);
+            uint64_t vp = dms > 0 ? vka_tex_video_plane_ns() : 0;
+            if (dms > 0 && vp && (int64_t)(j.t_sub - vp) < 250000000ll) {
+                uint64_t due = j.t_sub + (uint64_t)dms * 1000000ull, t0 = wns(), now = t0;
+                while (now < due) {
+                    uint64_t bw = vka_worker_cpu_blocked();
+                    if ((bw && bw >= j.fence) || atomic_load(&g_push_wait)) { g_delay_cut++; break; }
+                    uint64_t step = due - now < 250000ull ? due - now : 250000ull;   // (looked at every 0.25 ms)
+                    struct timespec ts = {0, (long)step}; nanosleep(&ts, NULL); now = wns();
+                }
+                g_delay_ns += now - t0;
+            }
+        }
         if (j.kind == J_SUB && qon) {
             qs_sub *q = calloc(1, sizeof *q);
             q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws;
@@ -340,9 +366,9 @@ static void *worker_main(void *arg) {
         }
         uint64_t t2 = wns(); g_busy_ns += t2 - t1; if (j.kind == J_SUB) { g_sub_ns += t2 - t1; atomic_fetch_add_explicit(&g_sub_all, t2 - t1, memory_order_relaxed); atomic_fetch_add_explicit(&g_sub_cpu_all, thread_cpu_ns() - c1, memory_order_relaxed); }
         if (j.kind == J_PRESENT && j.ticket % 300 == 0) {
-            VLOG("replay worker up to present %llu: busy %.1f ms a frame (submissions %.1f), idle %.1f; the game waited %.1f ms a frame for the worker",
-                 (unsigned long long)j.ticket, g_busy_ns / 300e6, g_sub_ns / 300e6, g_idle_ns / 300e6, g_room_ns / 300e6);
-            g_busy_ns = g_idle_ns = g_room_ns = g_sub_ns = 0;
+            VLOG("replay worker up to present %llu: busy %.1f ms a frame (submissions %.1f), idle %.1f; the game waited %.1f ms a frame for the worker; held %.1f ms a frame, %llu holds ended early (replay_delay_ms)",   // PEANUTS: held
+                 (unsigned long long)j.ticket, g_busy_ns / 300e6, g_sub_ns / 300e6, g_idle_ns / 300e6, g_room_ns / 300e6, g_delay_ns / 300e6, (unsigned long long)g_delay_cut);
+            g_busy_ns = g_idle_ns = g_room_ns = g_sub_ns = g_delay_ns = 0; g_delay_cut = 0;
             if (qon) qs_stats(j.ticket); }
         pthread_mutex_lock(&g_mu);
         g_qout++; if (j.kind == J_PRESENT) g_pres_out++;
@@ -363,7 +389,7 @@ static int up(void) {
 static uint64_t push(const job_t *j) {   // PEANUTS: return this job's completion ticket for synchronous capture reads
     uint64_t t0 = wns();
     pthread_mutex_lock(&g_mu);
-    while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
+    while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) { atomic_fetch_add(&g_push_wait, 1); pthread_cond_wait(&g_cv, &g_mu); atomic_fetch_sub(&g_push_wait, 1); }   // PEANUTS: g_push_wait (replay_delay_ms)
     { uint64_t w = wns() - t0; g_room_ns += w; atomic_fetch_add_explicit(&g_room_all, w, memory_order_relaxed); }
     g_q[g_qin % NJOB] = *j; uint64_t ticket = ++g_qin; if (j->kind == J_PRESENT) g_pres_in++;
     pthread_cond_broadcast(&g_cv);
@@ -427,7 +453,7 @@ uint64_t mtl_sub_commit(void) {
     g_in_sub = 0;
     job_t j = {J_SUB}; j.serial = g_pend_serial; j.origin_ll = g_pend_origin; j.nh = g_cur.nh;
     j.h = malloc((size_t)(j.nh ? j.nh : 1) * sizeof *j.h); if (j.nh) memcpy(j.h, g_cur.h, (size_t)j.nh * sizeof *j.h);
-    j.fence = vka_fence_next(); j.frame = vka_frame();
+    j.fence = vka_fence_next(); j.frame = vka_frame(); j.t_sub = wns();   // PEANUTS: t_sub (replay_delay_ms)
     int cap = 0; for (int i = 0; i < j.nh; i++) fence_syncs(j.h[i], j.fence, 0, &j, &cap);
     push(&j);
     return j.fence;

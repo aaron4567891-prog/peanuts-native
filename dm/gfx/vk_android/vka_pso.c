@@ -1879,14 +1879,16 @@ static _Atomic uint64_t g_pf_set, g_pf_new, g_pf_made, g_pf_ns;
 static _Atomic uint64_t g_ln_n, g_ln_ns, g_ln_max_ns, g_ln_unready;   // the frame path's links (gfx_obtain) and the misses whose shader parts the cache lacked
 // The whole lists are prepared only where memory allows: the driver keeps a parts cache in memory once read (Super Mario Odyssey's 251 MB of parts: 460 MB more
 // at the end of the same route on the AYN Thor). Under DM_VK_PSO_PREP_MEM_MB of RAM (default 10000) only the programs whose draws missed are learned and
-// prepared, not the profile's lists nor every program the game sets. DM_VK_PSO_PREP=2: the whole lists whatever the memory
+// prepared, not the profile's lists nor every program the game sets. DM_VK_PSO_PREP=2: the whole lists whatever the memory. PEANUTS: the profile's pso_prep_mem_mb sets the
+// threshold for one game: Mortal Kombat 1's profile list of 73,665 programs made a 1,253 MB parts file, and the driver's copy of it took 1.4 GB of the AYN Thor's 15 GB
+// (malloc 2.09 GB -> 0.71 GB without it, 6.55 -> 4.63 GB resident in a fight), with which Android's memory killer closed the game and swapped it out for seconds
 static int prep_full(void) {
     static _Atomic int v = -1; int r = atomic_load(&v);
     if (r >= 0) return r;
     FILE *f = fopen("/proc/meminfo", "r"); char line[128]; uint64_t kb = 0;
     while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "MemTotal:", 9)) { kb = strtoull(line + 9, NULL, 10); break; }
     if (f) fclose(f);
-    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || (kb >> 10) >= (uint64_t)VKA_ENV("DM_VK_PSO_PREP_MEM_MB", 10000);
+    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || (kb >> 10) >= (uint64_t)VKA_ENV("DM_VK_PSO_PREP_MEM_MB", DM_GAME_PSO_PREP_MEM_MB ? DM_GAME_PSO_PREP_MEM_MB : 10000);   // PEANUTS: profile pso_prep_mem_mb
     atomic_store(&v, r);
     return r;
 }

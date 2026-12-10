@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
 #include <zlib.h>
 #include <math.h>
 #include <sys/stat.h>
@@ -317,6 +318,34 @@ int dm_gfx_ctl(const char *line) {   // the control thread (hle_hid.c ctl_main):
         dm_gfx_shot_at(1, p); VLOG("ctl: screenshot of the next frame queued%s%s", *p ? " → " : "", p); return 1;
     }
     if (!strcmp(line, "stats")) { atomic_store(&g_stats, 1); return 1; }
+    // PEANUTS: "smaps": the process's resident memory by mapping name (/proc/self/smaps: Rss, Anonymous, Swap summed per name, the 24 largest), one log line each, to
+    // say what holds the memory (malloc's arenas, the guest block, placed pool memory, the driver's maps, the shader library, files)
+    if (!strcmp(line, "smaps")) {
+        FILE *f = fopen("/proc/self/smaps", "r"); if (!f) { VLOG("ctl: smaps: /proc/self/smaps not readable"); return 1; }
+        enum { NM = 512 }; static struct { char name[96]; uint64_t rss, anon, swap, n; } t[NM]; int nt = 0, cur = -1; char l[512]; uint64_t tot = 0;
+        memset(t, 0, sizeof t);
+        while (fgets(l, sizeof l, f)) {
+            unsigned long a, e; char perm[8]; unsigned long off; char dev[16]; unsigned long ino; int k = 0;
+            if (sscanf(l, "%lx-%lx %7s %lx %15s %lu %n", &a, &e, perm, &off, dev, &ino, &k) >= 6 && strchr(l, '-') && l[0] != ' ' && isxdigit((unsigned char)l[0]) && k > 0) {
+                char nm[96] = "[anon]"; const char *q = l + k; while (*q == ' ') q++; size_t ln = strcspn(q, "\r\n"); if (ln) { if (ln >= sizeof nm) ln = sizeof nm - 1; memcpy(nm, q, ln); nm[ln] = 0; }
+                // (files by base name; the numbered kgsl and anon names together)
+                const char *b = strrchr(nm, '/'); if (b && nm[0] == '/') memmove(nm, b + 1, strlen(b));
+                cur = -1; for (int i = 0; i < nt; i++) if (!strcmp(t[i].name, nm)) { cur = i; break; }
+                if (cur < 0 && nt < NM) { cur = nt++; snprintf(t[cur].name, sizeof t[cur].name, "%s", nm); }
+                if (cur >= 0) t[cur].n++;
+                continue;
+            }
+            unsigned long v;
+            if (cur >= 0 && sscanf(l, "Rss: %lu kB", &v) == 1) { t[cur].rss += v; tot += v; }
+            else if (cur >= 0 && sscanf(l, "Anonymous: %lu kB", &v) == 1) t[cur].anon += v;
+            else if (cur >= 0 && sscanf(l, "Swap: %lu kB", &v) == 1) t[cur].swap += v;
+        }
+        fclose(f);
+        VLOG("ctl: smaps: %.1f MiB resident in %d names", tot / 1024.0, nt);
+        for (int r = 0; r < 24; r++) { int bi = -1; for (int i = 0; i < nt; i++) if (t[i].rss && (bi < 0 || t[i].rss > t[bi].rss)) bi = i; if (bi < 0) break;
+            VLOG("ctl: smaps: %8.1f MiB resident (%.1f anonymous, %.1f swapped) in %llu maps: %s", t[bi].rss / 1024.0, t[bi].anon / 1024.0, t[bi].swap / 1024.0, (unsigned long long)t[bi].n, t[bi].name); t[bi].rss = 0; }
+        return 1;
+    }
     return 0;
 }
 #endif

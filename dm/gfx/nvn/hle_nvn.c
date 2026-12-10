@@ -1344,8 +1344,31 @@ NVN(nvnQueueFinalize, void, NVNqueue *q) {
 NVN(nvnQueueGetError, NVNqueueGetErrorResult, NVNqueue *q, NVNqueueErrorInfo *info) {
     (void)q; if (info) memset(info, 0, sizeof *info); return NVN_QUEUE_GET_ERROR_RESULT_GPU_NO_ERROR;
 }
-NVN(nvnQueueFlush, void, NVNqueue *q) { (void)q; }
-NVN(nvnQueueFinish, void, NVNqueue *q) { (void)q; atomic_fetch_add_explicit(&nvn_sync_wait_n[4], 1, memory_order_relaxed); mtl_finish(); }
+// PEANUTS begin: DM_NVN_FLUSH_TRACE=1 (restart): how long after each nvnQueueSubmitCommands the game's next nvnQueueFlush / nvnQueueFinish / nvnQueuePresentTexture comes.
+// On a Switch a submission only joins the queue's command memory: the GPU gets it at that next call (or past the queue's flush threshold), so memory the game still
+// writes then (Mortal Kombat 1's Bink planes, decoded on other threads) is read later than here, where a submission is replayed at once. One line every 300 presents
+static struct { pthread_mutex_t mu; uint64_t pend[64]; int npend; uint32_t n[3]; float gap[3][2048]; uint64_t presents; } g_qft = {PTHREAD_MUTEX_INITIALIZER};
+static int qft_on(void) { static int on = -1; if (on < 0) { const char *e = getenv("DM_NVN_FLUSH_TRACE"); on = e && atoi(e); } return on; }
+static int qft_cmp(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+static void ft_submitted(void) { if (!qft_on()) return; pthread_mutex_lock(&g_qft.mu); if (g_qft.npend < 64) g_qft.pend[g_qft.npend++] = now_ns(); pthread_mutex_unlock(&g_qft.mu); }
+static void ft_flushed(int kind) {   // 0 Flush, 1 Finish, 2 PresentTexture
+    if (!qft_on()) return;
+    pthread_mutex_lock(&g_qft.mu);
+    uint64_t t = now_ns();
+    for (int i = 0; i < g_qft.npend; i++) if (g_qft.n[kind] < 2048) g_qft.gap[kind][g_qft.n[kind]++] = (float)((t - g_qft.pend[i]) / 1e6);
+    g_qft.npend = 0;
+    if (kind == 2 && ++g_qft.presents % 300 == 0) {
+        char line[400]; size_t o = 0; static const char *const nm[3] = {"Flush", "Finish", "PresentTexture"};
+        for (int k = 0; k < 3; k++) { uint32_t n = g_qft.n[k]; if (!n) { o += (size_t)snprintf(line + o, sizeof line - o, "; %s 0", nm[k]); continue; }
+            qsort(g_qft.gap[k], n, sizeof(float), qft_cmp);
+            o += (size_t)snprintf(line + o, sizeof line - o, "; %s %u (gap min %.2f / p50 %.2f / p95 %.2f / max %.2f ms)", nm[k], n, g_qft.gap[k][0], g_qft.gap[k][n / 2], g_qft.gap[k][n * 95 / 100], g_qft.gap[k][n - 1]); g_qft.n[k] = 0; }
+        LOG("[nvn] flush trace up to present %llu: submissions first followed by%s", (unsigned long long)g_qft.presents, line + 1);
+    }
+    pthread_mutex_unlock(&g_qft.mu);
+}
+// PEANUTS end
+NVN(nvnQueueFlush, void, NVNqueue *q) { (void)q; ft_flushed(0); }   // PEANUTS: ft_flushed (DM_NVN_FLUSH_TRACE)
+NVN(nvnQueueFinish, void, NVNqueue *q) { (void)q; ft_flushed(1); atomic_fetch_add_explicit(&nvn_sync_wait_n[4], 1, memory_order_relaxed); mtl_finish(); }
 
 // ---------- Command buffer: record into the game's command memory, perform CPU-visible side effects at submit ----------
 #define CB(c) ((cmd_t *)(c))
@@ -1986,6 +2009,7 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     atomic_fetch_add(&g_sub_cpu_ns, dc); atomic_fetch_add(&g_cum_sub_cpu_ns, dc);
     atomic_fetch_add(&g_sub_instr, di); atomic_fetch_add(&g_cum_sub_instr, di);
     gfx_leave();
+    ft_submitted();   // PEANUTS: DM_NVN_FLUSH_TRACE
 }
 
 // Commands that only affect GPU state / only execute on the GPU: the null device only counts them (the thunk has already counted)
@@ -2675,6 +2699,7 @@ static const int *present_crop(const int win[4], int tw, int th, int lc[4]) {
 __attribute__((weak)) void pn_lgp_fps_present(void) {}
 NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
     (void)q; win_t *o = (win_t *)w; o->presents++;
+    ft_flushed(2);   // PEANUTS: DM_NVN_FLUSH_TRACE
     if (o->presents == 1 || o->presents == 60 || o->presents == 300) pc_log(o->presents);
     pn_lgp_fps_present();   // PEANUTS: choose the scene cadence for this present
     shp_report(o->presents);   // (DM_MEM_FILEBACK; the per-pool lines stop at 8, then every 64th)
