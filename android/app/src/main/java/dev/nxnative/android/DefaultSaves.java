@@ -132,7 +132,7 @@ public final class DefaultSaves {
      * Why the saves folder cannot be used now, null when it can (or none is set): the app lost All files access, or the folder is gone (an SD card that is
      * out, a folder renamed or moved). One sentence for a game's start (with NOT_STARTED), the launcher's card, Turn off and Pick another (with NOT_CHANGED)
      */
-    static String unreachable(Context c, String root) {
+    public static String unreachable(Context c, String root) {
         if (root == null || root.isEmpty()) return null;
         File r = new File(root);
         if (!android.os.Environment.isExternalStorageManager() && !SaveStore.inside(r, AppStorage.root(c)))
@@ -213,7 +213,7 @@ public final class DefaultSaves {
     }
 
     /** The target for a game in a root: the folder itself, whether or not it holds a save */
-    private static File targetFor(Activity a, String root, String id) {
+    private static File targetFor(Context a, String root, String id) {
         return root == null ? AppStorage.appSave(a, id) : folderIn(new File(root), id);
     }
 
@@ -255,24 +255,38 @@ public final class DefaultSaves {
 
     /**
      * The saves folder goes from {@code from} to {@code to} (either null: the app's storage): every game's save copied across (see the class comment), then a
-     * summary, then a question for each game whose two saves differ (ask). {@code after} runs on the UI thread once it is all closed: true when the saves are
-     * in place (the caller keeps or makes the change), false when a game ran, a copy failed or the old folder is out of reach (the caller keeps or puts back
-     * {@code from})
+     * summary, then a question for each game whose two saves differ (ask). The change takes effect only after the last answer: until then the setting
+     * (the caller keeps {@code from} stored meanwhile) and the records of where each game lives stay as they were, so a game started in between plays where
+     * it did. {@code after} runs on the UI thread once it is all closed: true when the saves are in place (the caller makes the change; the records are
+     * written here first), false when a game ran, a copy failed, the old folder is out of reach or the launcher's screen went away before the last answer
+     * (the caller keeps {@code from}; the copies made so far stay, and the next try compares them again). The same folder picked again (Pick another) keeps
+     * {@code from}: each game is found where it plays now (placeFor), so a game that lives in the folder has nothing to copy, and a game whose folder there
+     * is gone stops it (outOfReach); the saves still only in the app's storage are copied in
      */
-    public static void changed(Activity a, String from0, String to, java.util.function.Consumer<Boolean> after) {
-        // the same folder picked again (Pick another): the saves still in the app's storage are copied in, the ones there already stay
-        String from = from0 != null && to != null && SaveStore.same(new File(from0), new File(to)) ? null : from0;
+    public static void changed(Activity a, String from, String to, java.util.function.Consumer<Boolean> after) {
         AlertDialog wait = new PadFocus.Builder(a).setTitle("Saves folder").setMessage("Copying the saves").setCancelable(false).show();
         new Thread(() -> {
             Result r = copyAll(a, from, to);
             a.runOnUiThread(() -> {
                 try { wait.dismiss(); } catch (RuntimeException e) { /* the activity went */ }
+                java.util.function.Consumer<Boolean> fin = ok -> { if (ok) commit(a, from, to, r.ids); after.accept(ok); };
                 boolean ok = r.stop == null;
-                if (a.isFinishing() || a.isDestroyed()) { after.accept(ok); return; }
+                if (gone(a)) { fin.accept(false); return; }
                 summary(a, to, r).setPositiveButton("OK", null)
-                        .setOnDismissListener(x -> { if (ok && !r.differ.isEmpty()) ask(a, from, to, new ArrayList<>(r.differ), new ArrayList<>(), after); else after.accept(ok); }).show();
+                        .setOnDismissListener(x -> { if (ok && !r.differ.isEmpty()) ask(a, from, to, new ArrayList<>(r.differ), new ArrayList<>(), fin); else fin.accept(ok); }).show();
             });
         }, "nx-save-folder").start();
+    }
+
+    /** The launcher's screen went away (finishing, or destroyed: recreated for a theme, a controller, another display): no question can be shown on it */
+    private static boolean gone(Activity a) { return a.isFinishing() || a.isDestroyed(); }
+
+    /** After the last answer: the games whose save is in the new folder live there now; none lives in the old one any more (turned off, or another folder) */
+    private static void commit(Context c, String from, String to, java.util.Set<String> ids) {
+        for (String id : ids) {
+            if (from != null) lives(c, id, from, false);
+            if (to != null && holds(targetFor(c, to, id))) lives(c, id, to, true);
+        }
     }
 
     /**
@@ -282,6 +296,7 @@ public final class DefaultSaves {
      */
     private static void ask(Activity a, String from, String to, List<Differ> left, List<Differ> copy, java.util.function.Consumer<Boolean> after) {
         if (left.isEmpty()) { if (copy.isEmpty()) after.accept(true); else copyChosen(a, copy, after); return; }
+        if (gone(a)) { after.accept(false); return; }   // (a dialog on a screen that went away is never answered: nothing is changed, the next try asks again)
         Differ d = left.remove(0);
         boolean tie = d.from == d.there, fromNewer = d.from > d.there;
         StringBuilder s = new StringBuilder(d.label).append(" has a different save in each place.\n\n")
@@ -323,12 +338,13 @@ public final class DefaultSaves {
             }
             a.runOnUiThread(() -> {
                 try { wait.dismiss(); } catch (RuntimeException e) { /* the activity went */ }
-                if (a.isFinishing() || a.isDestroyed()) { after.accept(true); return; }
+                boolean ok = failed.isEmpty();   // a failed copy leaves the setting as it was (SaveStore.restore refuses, on purpose, a save without its device save over one with it)
+                if (gone(a)) { after.accept(false); return; }
                 StringBuilder s = new StringBuilder();
                 if (!done.isEmpty()) s.append("Copied: ").append(String.join(", ", done)).append(". The save that was there is backed up: the game's Saves tab › Restore saves lists it.");
-                if (!failed.isEmpty()) s.append(s.length() > 0 ? "\n\n" : "").append("Not copied, the save there stays and plays: ").append(String.join("; ", failed))
-                        .append(". The one played until now is still where it was.");
-                new PadFocus.Builder(a).setTitle("Saves folder").setMessage(s).setPositiveButton("OK", null).setOnDismissListener(x -> after.accept(true)).show();
+                if (!failed.isEmpty()) s.append(s.length() > 0 ? "\n\n" : "").append("Not copied: ").append(String.join("; ", failed))
+                        .append(". ").append(NOT_CHANGED).append(" The one played until now is still where it was, and plays.");
+                new PadFocus.Builder(a).setTitle("Saves folder").setMessage(s).setPositiveButton("OK", null).setOnDismissListener(x -> after.accept(ok)).show();
             });
         }, "nx-save-folder-chosen").start();
     }
@@ -354,6 +370,7 @@ public final class DefaultSaves {
     private static final class Result {
         final List<String> copied = new ArrayList<>(), same = new ArrayList<>();
         final List<Differ> differ = new ArrayList<>();
+        final java.util.Set<String> ids = new java.util.LinkedHashSet<>();   // the games the change concerns (commit)
         String stop;   // why nothing was changed: the old folder is out of reach, a game runs, or a copy failed
     }
 
@@ -404,11 +421,7 @@ public final class DefaultSaves {
                 return r;
             }
         }
-        // done: the games whose save is in the new folder live there now; turned off, none lives in the old one any more
-        for (String id : ids.keySet()) {
-            if (from != null) lives(a, id, from, false);
-            if (to != null && holds(targetFor(a, to, id))) lives(a, id, to, true);
-        }
+        r.ids.addAll(ids.keySet());   // where each game lives is written only after the last answer (commit)
         return r;
     }
 

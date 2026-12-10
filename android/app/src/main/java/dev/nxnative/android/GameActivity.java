@@ -548,6 +548,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!isEmpty(seed)) { copyTree(seed, dir); saveHow = "seeded"; return dir; }
             return dir;
         } catch (IOException | RuntimeException e) {
+            // PEANUTS: a save in the saves folder of Settings › Library (shared storage, an SD card) that cannot be made or written stops the start, as a
+            // folder that is gone does: the app's private folder in its place would be another save, played without the player knowing
+            String sf = dev.peanuts.PeanutsPrefs.saveDir(this);
+            if (chosen == null && sf != null && !sf.isEmpty() && SaveStore.inside(dir, new File(sf)))
+                throw new IOException("The save folder " + dir + " in the saves folder cannot be used (" + e.getMessage() + "). " + DefaultSaves.NOT_STARTED);
             saveNote = "save folder " + dir + " unusable (" + e.getMessage() + "), using the app's private folder";
             saveHow = isEmpty(priv) ? "new" : "existing";
             return mkdirs(priv);

@@ -80,20 +80,26 @@ public final class FolderKinds {
                         PUi.explain(a, "Not a saves folder", why, path).setPositiveButton("OK", null).setOnDismissListener(x -> done.run()).show();
                         return;
                     }
-                    dev.nxnative.android.DefaultSaves.changed(a, before, path, ok -> { if (!ok) PeanutsPrefs.saveDir(a, before); done.run(); });
+                    // LibraryFolders.picked stored the new folder before this hook: the old one is put back until the last answer, so a game started meanwhile
+                    // plays where it did (DefaultSaves.changed); the new one is stored only once the saves are in place
+                    PeanutsPrefs.saveDir(a, before);
+                    dev.nxnative.android.DefaultSaves.changed(a, before, path, ok -> { PeanutsPrefs.saveDir(a, ok ? path : before); done.run(); });
                 }
                 @Override public void removing(Activity a, String path, Runnable remove) {
-                    // out of reach (no All files access, the folder or a game's folder in it gone): nothing can be copied back, so it stops, as a game's start does;
-                    // a folder gone for good can still be turned off, after a warning that the app's older copies play then
+                    // out of reach: nothing can be copied back, so it stops, as a game's start does. The folder itself gone or no All files access (unreachable): a
+                    // folder gone for good can still be turned off, after a warning that the app's older copies play then. Only one game's folder in it gone:
+                    // that game's card fixes it (Fix the saves folder); turning off without a copy would leave every other game on its older copy
                     String gone = dev.nxnative.android.DefaultSaves.outOfReach(a, path);
                     if (gone != null) {
-                        PUi.explain(a, "Saves folder out of reach", gone + " " + dev.nxnative.android.DefaultSaves.NOT_CHANGED, path)
-                                .setPositiveButton("OK", null)
-                                .setNeutralButton("Turn off anyway", (d, w) -> PUi.confirmDanger(a, "Turn off without copying?",
+                        boolean folder = dev.nxnative.android.DefaultSaves.unreachable(a, path) != null;
+                        android.app.AlertDialog.Builder b = PUi.explain(a, folder ? "Saves folder out of reach" : "A game's save folder is gone",
+                                gone + (folder ? "" : " Its card on Home has \"Fix the saves folder\", which puts its save back first.") + " " + dev.nxnative.android.DefaultSaves.NOT_CHANGED, path)
+                                .setPositiveButton("OK", null);
+                        if (folder) b.setNeutralButton("Turn off anyway", (d, w) -> PUi.confirmDanger(a, "Turn off without copying?",
                                         "The saves in " + path + " cannot be read now, so none is copied back. Each game then plays its copy in the app's storage, which may be "
                                         + "older, or a new empty save. Nothing is deleted: once the folder is back, set it again, and each game with two different saves is asked about.",
-                                        "Turn off anyway", () -> { dev.nxnative.android.DefaultSaves.forget(a, path); remove.run(); }))
-                                .show();
+                                        "Turn off anyway", () -> { dev.nxnative.android.DefaultSaves.forget(a, path); remove.run(); }));
+                        b.show();
                         return;
                     }
                     PUi.confirmDanger(a, "Turn off the saves folder?", "Each game's save is copied back into the app's storage and plays from there. A game with a different "

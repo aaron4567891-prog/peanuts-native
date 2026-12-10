@@ -732,7 +732,7 @@ public final class MainActivity extends Activity {
         }
         String sf = Folders.savesFolderProblem(this, g);
         if (sf != null) {   // PEANUTS: the saves folder out of reach: the start would refuse, so the card says it before Play
-            Problem s = new Problem("Saves folder out of reach", false);
+            Problem s = new Problem(DefaultSaves.unreachable(this, dev.peanuts.PeanutsPrefs.saveDir(this)) != null ? "Saves folder out of reach" : "Game's save folder gone", false);   // (only this game's folder gone: the dialog's own title)
             s.savesFolder = sf;
             s.reason = sf;
             s.detail = String.valueOf(dev.peanuts.PeanutsPrefs.saveDir(this));

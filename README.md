@@ -314,7 +314,9 @@ After an app update, rebuilding every game is strongly recommended: hold the cov
 - **Saves folder**: Settings › Library › Add folder › **Saves** puts every game's save in one folder you pick, each in a
   folder named after its title ID (`0100…`), so a sync app such as Syncthing can reach them. Your saves are copied there first
   (nothing is deleted), and a game with a different save in each place asks which one to keep. **Turn off** copies them back
-  the same way. A game with its own save folder (its **Folders**) keeps that one. Needs All files access. <!-- PEANUTS -->
+  the same way. A game with its own save folder (its **Folders**) keeps that one. Needs All files access. Beside each save the app
+  keeps working files that a sync app should leave out: `*.lock`, `*.work`, `*.new`, `*.re`, `*.restore`, `*.restore-set`, `*.old`,
+  `*.pend1`, `*.pend2` and `.*.copying` (in Syncthing, the folder's Ignore Patterns). <!-- PEANUTS -->
 
 A game can also be built on a computer and pushed to the device: see [BUILDER.md](peanuts/docs/BUILDER.md). The builder is tested
 on macOS and Linux. <!-- PEANUTS: builder paragraph trimmed -->

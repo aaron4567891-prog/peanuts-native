@@ -113,6 +113,67 @@ class OutOfReach(unittest.TestCase):
         self.assertIn('if (savesFolder != null) { Folders.savesFolderDialog(this, g, savesFolder); return; }', m)
 
 
+class ThirdReview(unittest.TestCase):
+    """The third review of #1770: the same folder picked again keeps where each game plays, the change takes effect only after the last answer, Turn off
+    anyway only for a folder that is out of reach, a lock check does not make a gone folder again, a failed chosen copy keeps the setting"""
+
+    def test_same_folder_keeps_from(self):
+        s = read('DefaultSaves.java')
+        changed = between(s, 'public static void changed(', '/** The launcher')
+        self.assertNotIn('from0', changed, 'no from dropped for the same folder')
+        self.assertIn('Result r = copyAll(a, from, to);', changed)
+
+    def test_change_after_the_last_answer(self):
+        s = read('DefaultSaves.java')
+        copy = between(s, 'private static Result copyAll(', 'private static void compare(')
+        self.assertNotIn('lives(a, id,', copy, 'copyAll writes no record of where a game lives')
+        self.assertIn('r.ids.addAll(ids.keySet());', copy)
+        changed = between(s, 'public static void changed(', '/** The launcher')
+        self.assertIn('java.util.function.Consumer<Boolean> fin = ok -> { if (ok) commit(a, from, to, r.ids); after.accept(ok); };', changed)
+        self.assertIn('if (gone(a)) { fin.accept(false); return; }', changed, 'a screen that went away changes nothing')
+        ask = between(s, 'private static void ask(', 'private static void copyChosen(')
+        self.assertIn('if (gone(a)) { after.accept(false); return; }', ask)
+        commit = between(s, 'private static void commit(', 'private static void ask(') if 'private static void commit(' in s else ''
+        self.assertIn('if (from != null) lives(c, id, from, false);', commit)
+        self.assertIn('if (to != null && holds(targetFor(c, to, id))) lives(c, id, to, true);', commit)
+        k = (PEANUTS / 'folders/FolderKinds.java').read_text(encoding='utf-8')
+        added = between(k, '@Override public void added(Activity a, String path, Runnable done) {', '@Override public void removing(')
+        self.assertLess(added.index('PeanutsPrefs.saveDir(a, before);'), added.index('DefaultSaves.changed(a, before, path'), 'the old folder stays stored until the answer')
+        self.assertIn('ok -> { PeanutsPrefs.saveDir(a, ok ? path : before); done.run(); }', added)
+
+    def test_turn_off_anyway_only_when_unreachable(self):
+        k = (PEANUTS / 'folders/FolderKinds.java').read_text(encoding='utf-8')
+        removing = between(k, '@Override public void removing(', '@Override public CharSequence state(')
+        self.assertIn('boolean folder = dev.nxnative.android.DefaultSaves.unreachable(a, path) != null;', removing)
+        self.assertIn('if (folder) b.setNeutralButton("Turn off anyway"', removing)
+        self.assertIn('Fix the saves folder', removing, "one game's missing folder is fixed from its card")
+        self.assertIn('public static String unreachable(Context c, String root)', read('DefaultSaves.java'))
+
+    def test_lock_check_makes_no_folder(self):
+        s = read('SaveStore.java')
+        inuse = between(s, 'static boolean inUse(File save) {', 'try (Lock l = tryLock(save))')
+        self.assertIn('if (p != null && !p.isDirectory()) return false;', inuse)
+
+    def test_failed_chosen_copy_keeps_the_setting(self):
+        s = read('DefaultSaves.java')
+        chosen = between(s, 'private static void copyChosen(', "/** Where a game's backups go")
+        self.assertIn('boolean ok = failed.isEmpty();', chosen)
+        self.assertIn('.setOnDismissListener(x -> after.accept(ok))', chosen)
+        self.assertNotIn('after.accept(true)', chosen)
+
+    def test_card_title_and_no_private_fallback(self):
+        m = read('MainActivity.java')
+        self.assertIn('DefaultSaves.unreachable(this, dev.peanuts.PeanutsPrefs.saveDir(this)) != null ? "Saves folder out of reach" : "Game\'s save folder gone"', m)
+        g = read('GameActivity.java')
+        i = g.index("using the app's private folder")
+        self.assertIn('throw new IOException("The save folder " + dir + " in the saves folder cannot be used', g[i - 900:i])
+
+    def test_readme_names_what_a_sync_app_leaves_out(self):
+        r = (REPO / 'README.md').read_text(encoding='utf-8')
+        for f in ('`*.lock`', '`*.work`', '`*.new`', '`*.pend1`', '`.*.copying`'):
+            self.assertIn(f, r)
+
+
 class AnyPartCounts(unittest.TestCase):
     def test_pick(self):
         s = read('DefaultSaves.java')
