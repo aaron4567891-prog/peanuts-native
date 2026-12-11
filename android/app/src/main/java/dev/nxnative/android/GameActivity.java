@@ -1167,7 +1167,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 }
                 String why = Pack.libraryProblem(packDir, id);
                 if (why != null) throw new IOException(why);
-                env.add("DM_GUEST_VULKAN=" + id);
+                env.add("DM_GUEST_VULKAN=" + id + (Profile.of(id).shaderInputs.endsWith(":hagi") ? ":hagi" : ""));
             }
             // PEANUTS begin: direct NSP/XCI runtime launch needs DM_NX_KEYS (prod.keys in app files)
             if (romfs.startsWith("nsp:") || dev.peanuts.build.NspDirect.isDirect(game)) {

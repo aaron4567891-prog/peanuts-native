@@ -17,6 +17,7 @@ public final class BuildConfig {
             + "57a000000001:%s:%s\\t\\n0400C3F00006E000\\tMario Kart World\\t0\\tunknown\\t"
             + "\\n010090C022978001\\tKingdom Hearts\\t0\\tspirv:abcd:1:2:1e0bbd6c686ba050b8eb03ffeedc64fdc9d80947fce821abbe5d6dc8d252c5ac\\t0 main=abcd"
             + "\\n010090C022978003\\tKingdom Hearts II\\t0\\tspirv:e1bced80ffd14436980f7490b1d3c3e7:0:4:5694d08a2e53ffcae0c3103e5ad6f6076abd960eb1f8a56577040bc1028f702b\\t0 main=e1bced80ffd14436980f7490b1d3c3e7"
+            + "\\n0100000000001000\\tGuestHagi\\t0\\tvulkan:abcd:hagi\\t0 main=abcd"
             + "\\n0100535012974000\\tGuestRomfs\\t0\\tvulkan:abcd\\t0 main=abcd";   // PEANUTS: guest_vulkan (Hades) // PEANUTS: synthetic bank "bc"
     public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "";
 }
