@@ -21,7 +21,7 @@ Mortal Kombat Trilogy (and MK4's PS1 version, the same core) runs in the PS1 cor
 |---|---|---|
 | `v131072` | 1.0.2 | `0431838ee209527e6eed49a85469447a` |
 
-The update NSP cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md) step 1); the result is 11.8 GB.
+The update NSP cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts-docs/development/NEW-GAME.md) step 1); the result is 11.8 GB.
 
 ## Shaders
 

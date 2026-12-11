@@ -1,4 +1,4 @@
-"""Save sync (android/app/src/main/java/dev/peanuts/sync, peanuts/docs/SAVE-SYNC.md) on the JVM: javac compiles SaveMerge, SaveUnits and upstream's SaveStore
+"""Save sync (android/app/src/main/java/dev/peanuts/sync, peanuts-docs/development/SAVE-SYNC.md) on the JVM: javac compiles SaveMerge, SaveUnits and upstream's SaveStore
 with android/app/src/jvmtest's SaveSyncJvmTest. Checks the decision table, the ports, the unit mapping (title ID <-> the game's save folder), push and pull in
 Eden's layout with both backups, a conflict, the restore journal, a save held in this process, a save held by another process (a running game), and that
 SaveMerge.hash is SaveMerge.kt's rule (computed here from that rule) so Duet Plus and Calamansi agree with Peanuts on a save's hash. Skipped without a JDK."""

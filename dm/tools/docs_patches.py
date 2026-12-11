@@ -302,6 +302,7 @@ _TSB_CHECK = ("a check, not a fix and no repair: the rewriter's Unity 2018 Threa
               "and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line")
 _NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
 PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire': a repair's only]})
+    ('010003F003A34000', 'Scene-aware overworld 60 FPS, normal movement and turning speed', {'class': 'enhance', 'why': '60 fps in the overworld with normal movement and turning speed: the console runs it at 30 (my-main; OBS gate OBS_LGP_FPS)'}),
     ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
      {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
     ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),
@@ -332,11 +333,14 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100ABF008968000', 'step four opening stadium crowd texture tracks', {'class': 'enhance', 'why': 'holds discrete crowd texture rows at the optional 60 fps cap'}),
     ('0100ACD0163D0000', 'task ring rule check: 3 sites', {'class': 'enhance', 'why': "a check, not a fix and no repair: the rewriter's ue3_task_ring rule makes the task ring's barriers in every module where both halves of the ring are proven (patch_nso.py ue3_ring_sites), and the profile's `rule ue3_task_ring 3` row only makes a rewrite where it changes fewer sites than main 1.0.5 has (the push and pop the cut rows listed until 2026-12-09, and a second copy's push) a [RED] line"}),
     ('0100ACD0163D0000', 'GMalloc rule check: 1 setup', {'class': 'enhance', 'why': "a check, not a fix and no repair: the rewriter's ue3_gmalloc rule cuts Unreal Engine 3's GMalloc setup in every main where it is proven (patch_nso.py ue3_gmalloc_sites) and the host's allocator runs in its object, and the profile's `rule ue3_gmalloc 1` row only makes a rewrite where it cuts none (the cut row listed until 2026-12-09) a [RED] line"}),
+    ('0100B1A00D8CE000', 'RenderSubmit handoff: clear job handle and (fn, arg) before signaling/calling', {'class': 'compat', 'why': "the game's own ordering in main 1.15: RenderSubmit wakes the producer (SignalDone, main+0x3299040; fn(arg), main+0x32b6c8c) and only then clears the job handle [x19+0x5b0] and the (fn, arg) pair [x20], unlocked writes the woken producer may already have replaced; a late clear zeroes the next job (SIGSEGV at pc 0, lr main+0x32b6c90) or skips its SignalDone (the main thread waits forever). The patch moves each clear before its call"}),
     ('0100B8E016F76000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('0100CE4010AAC000', 'ThreadedStreamBuffer rule check: 8 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (8 in main 1.0.3, as in 1.0.0)'}),
     ('0100D7000C2C6000', 'ThreadedStreamBuffer rule check: 94 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (94 in main 1.2)'}),
     ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('0100F2C0115B6000', '60 fps frame step and render scale', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
+    ('0100F43008C44000', 'boot scene poll waits for the title menu callback', {'class': 'repair', 'why': "the boot scene poll ran ahead of the title menu's callback registration on the host (Tapion's fork, 2.0.0); no evidence yet that does not depend on the host, so it counts as a repair until there is",
+     'retire': 'host thread scheduling that keeps the title menu ahead of the scene poll as on the console, or evidence that the race is in the game itself (then compat)'}),
 ]
 
 

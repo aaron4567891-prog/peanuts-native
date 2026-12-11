@@ -470,7 +470,9 @@ def cheatsOf = { String game -> tsvRows(game, 'cheats').isEmpty() ? '' : '1' }
 def opModeOf = { String game -> tsvRows(game, 'op_mode').any { it.size() > 1 && it[1].trim() == 'handheld' } ? 'handheld' : '' }
 def codeOf = { String game -> new File(repo, "dm/games/$game/patches.py").isFile() ? '1' : '' }
 // PEANUTS: include each game's supported options in the launcher profile.
-def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), '', cheatsOf(g), fpsLimitMaxOf(g), fpsLockerOf(g), fpsLockerPlanOf(g), fpsLimitMinOf(g), fpsModesOf(g), fpsPlan120Of(g), tsvRows(g, 'fps_step_elapsed').isEmpty() ? '' : '1', tsvRows(g, 'fps_owned_default').isEmpty() ? '' : '1', aspectPlanOf(g), aspectUntestedOf(g), fpsTargetOf(g), fpsRatesOf(g), tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), opModeOf(g), codeOf(g), ueMallocOf(g), screenModeFreeOf(g), screenModeHandheldOf(g), screenModeNoteOf(g), firmwareFontsOf(g), fpsLockOf(g), drsFloorOf(g), onlinePlayOf(g), tsvRows(g, 'fps_ceiling_only').isEmpty() ? '' : '1', tsvRows(g, 'guest_vulkan_version').collect { it[1] }.join(',')].join('\\t') }.join('\\n')   // PEANUTS: fps_owned_default, then aspect_plan and aspect_plan_untested, then fps_target and the engine rows' rates (Profile.fpsTarget, fpsRates), then thermal_cap (Profile.thermalCap), then option groups (Profile.optionGroups), then local_play (Profile.localPlay), then android_thread_tuning (Profile.threadTuning), then op_mode and whether the profile has code (Profile.handheld, Profile.code; a build kit's added game, Kits.overlay), then ue_malloc (Profile.ueMalloc, DM_UE_MALLOC), then screen_mode_free, screen_mode_handheld, screen_mode_note and needs_firmware_fonts (columns 50-53), then the engine frame-limit rows (Profile.fpsLocks, column 54), then the dynamic-resolution floor rows (Profile.drsFloors, column 55)   // PEANUTS (my-main): then fps_ceiling_only (57, Profile.fpsCeilingOnly) and the fork's guest_vulkan_version (58)
+// my-main: this fork's columns after 0.2.0's (Profile.java c[57] fps_ceiling_only, c[58] guest_vulkan_version), added after its row so the row itself stays 0.2.0's
+def forkColsOf = { String game -> '\\t' + (tsvRows(game, 'fps_ceiling_only').isEmpty() ? '' : '1') + '\\t' + tsvRows(game, 'guest_vulkan_version').collect { it[1] }.join(',') }
+def nxProfiles = nxGames.collect { g -> [g, nameOf(g).replaceAll(/[\t\n\\"]/, ' '), shaderTotalOf(g), shaderInputsOf(g), buildsOf(g), reqsOf(g), statusOf(g), deltaOf(g), stampOf(g), resolutionOf(g), romfsChecksOf(g), gpuTsOf(g), windowOf(g), decoupleOf(g), drsOf(g), fpsLimitOf(g), dlssOf(g), presentOnlyOf(g), stepsOf(g), tsvRows(g, 'mesh_vegetation_cut').isEmpty() ? '' : '1', optionsOf(g), sceneOf(g), presetsOf(g), skipLayersOf(g), recommendOf(g), variantsOf(g), presetFromOf(g), linkPlayOf(g), aspectsOf(g), '', cheatsOf(g), fpsLimitMaxOf(g), fpsLockerOf(g), fpsLockerPlanOf(g), fpsLimitMinOf(g), fpsModesOf(g), fpsPlan120Of(g), tsvRows(g, 'fps_step_elapsed').isEmpty() ? '' : '1', tsvRows(g, 'fps_owned_default').isEmpty() ? '' : '1', aspectPlanOf(g), aspectUntestedOf(g), fpsTargetOf(g), fpsRatesOf(g), tsvRows(g, 'thermal_cap').isEmpty() ? '' : '1', optionGroupsOf(g), localPlayOf(g), androidThreadTuningOf(g), opModeOf(g), codeOf(g), ueMallocOf(g), screenModeFreeOf(g), screenModeHandheldOf(g), screenModeNoteOf(g), firmwareFontsOf(g), fpsLockOf(g), drsFloorOf(g), onlinePlayOf(g)].join('\\t') + forkColsOf(g) }.join('\\n')   // PEANUTS: fps_owned_default, then aspect_plan and aspect_plan_untested, then fps_target and the engine rows' rates (Profile.fpsTarget, fpsRates), then thermal_cap (Profile.thermalCap), then option groups (Profile.optionGroups), then local_play (Profile.localPlay), then android_thread_tuning (Profile.threadTuning), then op_mode and whether the profile has code (Profile.handheld, Profile.code; a build kit's added game, Kits.overlay), then ue_malloc (Profile.ueMalloc, DM_UE_MALLOC), then screen_mode_free, screen_mode_handheld, screen_mode_note and needs_firmware_fonts (columns 50-53), then the engine frame-limit rows (Profile.fpsLocks, column 54), then the dynamic-resolution floor rows (Profile.drsFloors, column 55)   // PEANUTS (my-main): then fps_ceiling_only (57, Profile.fpsCeilingOnly) and the fork's guest_vulkan_version (58)
 def lockOf = { String key -> def f = new File(repo, 'dm/gfx/tools/dmsh_chain.lock'); f.isFile() ? (f.readLines().find { it.startsWith(key + '\t') }?.split('\t')?.getAt(1) ?: 'unknown') : 'unknown' }
 
 android {
@@ -479,20 +481,18 @@ android {
     ndkVersion '28.2.13676358'
 
     defaultConfig {
-        applicationId nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'   // PEANUTS: nxAppId
-        resValue 'string', 'app_name', nxApp ? nxLabel : 'Peanuts Native test'
         minSdk nxMinSdk   // PEANUTS: 31 (see nxMinSdk above)
         if (nxEmbedded) {
             buildConfigField 'String', 'APPLICATION_ID', '"dev.nxnative.android.peanuts"'
             buildConfigField 'String', 'VERSION_NAME', '"' + nxVersion + '"'
             buildConfigField 'int', 'VERSION_CODE', "$nxVersionCode"
         } else {
-            applicationId nxLive ? 'dev.bananative.android' : nxPlay ? 'dev.nxnative.android.play' : nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'
+            applicationId nxApp ? "dev.nxnative.android.$nxAppId" : 'dev.nxnative.android'   // PEANUTS: nxAppId
             targetSdk 35
             versionCode nxVersionCode
             versionName nxVersion
         }
-        resValue 'string', 'app_name', nxPlay || nxLive ? 'Banana Native' : nxApp ? nxLabel : 'Banana Native test'
+        resValue 'string', 'app_name', nxApp ? nxLabel : 'Peanuts Native test'
         ndk { abiFilters 'arm64-v8a' }
         // PEANUTS: one string literal per game, joined when the class loads: one literal of all of them passed javac's 65,535-byte limit for a constant
         // ("constant string too long") at 87 games
@@ -505,6 +505,7 @@ android {
         buildConfigField 'String', 'NEXTENDO_CLIENT_ID', "\"$nxNextendoClientId\""   // see nxNextendoClientId above
         buildConfigField 'boolean', 'NEXTENDO', "$nxNextendo"   // see nxNextendo above
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
+        buildConfigField 'boolean', 'NX_EMBEDDED', "$nxEmbedded"   // the Duet embedded host (peanutsHost library)
         buildConfigField 'boolean', 'NX_RELEASE', "$nxRelease"   // PEANUTS: the Peanuts Native release (adb control is off by default in it, as in a play build: Prefs.adbControl)
         // The shader library the host loads: <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (vka_shader.c); the launcher checks a pack has it before starting the game
         buildConfigField 'String', 'NX_DMSH_CHAIN', "\"${defineOf('dm/gfx/nvn/dmsh_chain.h', 'DMSH_CHAIN')}\""
@@ -667,49 +668,6 @@ if (!nxEmbedded) tasks.register('apk', Copy) {
 //                            hashes), likewise
 //   assets/pack/version.txt  the two zips' digest: PackNative unpacks them again only when it changes
 def nxPack = layout.buildDirectory.dir('nxpack')
-def toolsZip
-if (nxPackEngine == 'native') {
-    toolsZip = tasks.register('nxPackTools', Zip) {
-        // Hogwarts 1.0.5 has two reviewed omissions. A strict build ignores a stale
-        // reference, so shipping one makes Prepare fail only after all 65,047 shaders.
-        if ('0100F7E00C70E000' in nxGames) doFirst {
-            def game = '0100F7E00C70E000'
-            def rows = new File(repo, "dm/games/$game/vk_delta.tsv").readLines()
-            if (!deltaCurrent(game, rows) || !rows.contains("game\t$game".toString()) ||
-                    !rows.contains("inputs\t${shaderInputsOf(game)}".toString())) {
-                throw new GradleException('Regenerate the full Hogwarts Vulkan reference for this compiler and shader profile before packaging.')
-            }
-        }
-        from(repo) {
-            include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
-            include 'dm/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
-            include 'dm/peanuts/profile/gen_runtime_profile.py'   // PEANUTS: a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"
-            include 'dm/peanuts/nsp_romfs.py'   // PEANUTS: direct NSP/XCI RomFS reader for romfs.py (NSP Direct Stage 2)
-            include 'dm/peanuts/reuse/*.py'   // PEANUTS: the shaders step's wrapper that keeps the older library's unchanged shaders (shader_reuse.py, issue #120)
-            include 'dm/peanuts/mods/*.py'   // PEANUTS: the shaders a files mod brings (mod_shaders.py, dev.peanuts.mods.ModShaders)
-            include 'dm/tools/rewriter_equiv/*'   // earlier rewriter files of identical output: their pack keys still count (pack_android.py EQUIV, RewriteKey)
-            nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }   // the profile of each game the APK runs // PEANUTS: remote: its game.tsv only (PackCheck), the rest comes with its build kit
-            // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
-            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/*_route.py', 'dm/games/*/check_fence.py'   // PEANUTS: vk_programs.bin (the .programs asset, below) and host-only route/fence test scripts
-            include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
-            exclude 'dm/games/*/mod_ports/**'   // PEANUTS: a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools
-            include 'dm/gfx/tools/*.py', 'dm/gfx/tools/*.lock', 'dm/gfx/tools/*.metal', 'dm/gfx/tools/*.tsv', 'dm/gfx/tools/dmsh_xlate/Program.cs', 'dm/gfx/tools/dmsh_xlate/*.csproj'
-            // the other files DMSH_CHAIN hashes (dmsh_chain.py FILES): vk_android_build.py recomputes the version on the phone
-            include 'dm/ios/tools/ios_metal.py', 'dm/third_party/ryujinx/src/**/*.cs', 'dm/third_party/ryujinx/src/**/*.csproj'
-            // and the translator library's own sources: xlate_tree.py checks libdmsh_xlate.so was built from this tree
-            include 'dm/gfx/tools/dmsh_xlate_android/*.cs', 'dm/gfx/tools/dmsh_xlate_android/*.csproj'
-            include 'dm/gfx/tools/vk_android_spv_native/spvn.c'   // PEANUTS: in the tools digest (vk_android_build.py VK_FILES), and what vk_android_spvn.py checks libdmsh_spvn.so against
-            include 'dm/tools/rwspin_native/rwspin.c'   // PEANUTS: the source of libdmsh_rwspin.so (patch_nso.py RWSPIN_SHA names its SHA-256)
-            exclude '**/bin/**', '**/obj/**'
-            exclude '**/__pycache__/**', '**/.DS_Store'
-        }
-        archiveFileName = 'tools.zip'
-        destinationDirectory = nxPack.map { it.dir('zips') }
-        preserveFileTimestamps = false
-        reproducibleFileOrder = true
-    }
-}
-
 if (nxPackEngine == 'native') {
     def stageProp = providers.gradleProperty('nxPackStage').orElse(providers.environmentVariable('NX_PACK_STAGE')).getOrNull()
     if (!stageProp) throw new GradleException('The native packer requires -PnxPackStage=<own-worktree peanuts/scripts/ondevice-stage.sh work dir>/stage (or NX_PACK_STAGE); only standalone builds allow -PnxPackEngine=fake')
@@ -794,6 +752,16 @@ if (nxPackEngine == 'native') {
         reproducibleFileOrder = true
     }
     def toolsZip = tasks.register('nxPackTools', Zip) {
+        // Hogwarts 1.0.5 has two reviewed omissions. A strict build ignores a stale
+        // reference, so shipping one makes Prepare fail only after all 65,047 shaders.
+        if ('0100F7E00C70E000' in nxGames) doFirst {
+            def game = '0100F7E00C70E000'
+            def rows = new File(repo, "dm/games/$game/vk_delta.tsv").readLines()
+            if (!deltaCurrent(game, rows) || !rows.contains("game\t$game".toString()) ||
+                    !rows.contains("inputs\t${shaderInputsOf(game)}".toString())) {
+                throw new GradleException('Regenerate the full Hogwarts Vulkan reference for this compiler and shader profile before packaging.')
+            }
+        }
         from(repo) {
             include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
             include 'dm/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
@@ -805,7 +773,7 @@ if (nxPackEngine == 'native') {
             include 'dm/tools/sdk_patches.tsv'   // the SDK cuts as data, which sdk_patches.py reads; the rewrite key hashes the module's rows of it (RewriteKey.sdkRows)
             nxGames.each { include nxKits == 'remote' ? "dm/games/$it/game.tsv" : "dm/games/$it/**" }   // the profile of each game the APK runs // PEANUTS: remote: its game.tsv only (PackCheck), the rest comes with its build kit
             // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
-            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/pc_build.tsv'   // PEANUTS: vk_programs.bin (the .programs asset, below)
+            exclude 'dm/games/*/README.md', 'dm/games/*/vk_prewarm.bin', 'dm/games/*/vk_programs.bin', 'dm/games/*/pc_build.tsv', 'dm/games/*/*_route.py', 'dm/games/*/check_fence.py'   // PEANUTS: vk_programs.bin (the .programs asset, below)
             include 'dm/games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
             if (nxKits != 'remote') include 'dm/games/*/patches.tsv'   // and their tables as data, which the rewrite key hashes (PackCheck). PEANUTS: remote: the game's kit carries its patches.tsv (Kits.place puts it, PackCheck reads it there), never tools.zip: a copy here could differ from the kit's
             exclude 'dm/games/*/mod_ports/**'   // PEANUTS: a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools

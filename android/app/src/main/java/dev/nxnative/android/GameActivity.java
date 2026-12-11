@@ -1140,7 +1140,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             env.addAll(dev.peanuts.build.GenericProfile.envLines(this, id, packDir));   // PEANUTS: packDir: a modded variant's own profile.bin (GenericProfile)   // PEANUTS: -PnxGenericHost=true DM_PROFILE_PATH/DM_PROFILE_SEED; empty list otherwise
             File companionRoot = dev.peanuts.Companion.companionRoot(this, packDir, id);   // PEANUTS: where this title's companion is installed, for a build with mods that lies elsewhere (peanuts.c rt_find_package)
             if (companionRoot != null) env.add("PN_COMPANION_ROOT=" + companionRoot.getPath());
-            env.addAll(dev.peanuts.online.Nextendo.envLines(this, Prefs.gameEnv(this, id)));   // PEANUTS: Settings › Online: PN_ONLINE and the Nextendo account for this run, a verified game build's only (dm/peanuts/net)
             Profile renderProfile = Profile.of(id);
             boolean versionVulkan = renderProfile != null && java.util.Arrays.asList(renderProfile.guestVulkanVersion.split(",")).contains("v" + pack.version);
             if (versionVulkan || Pack.guestVulkan(id)) {  // PEANUTS: authorize guest Vulkan only for a verified build, not an env.txt override.

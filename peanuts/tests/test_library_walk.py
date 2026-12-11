@@ -79,6 +79,9 @@ TREE = [
     'One Version/exefs/main.npdm',
     'One Version/exefs/sdk',
     'One Version/romfs/data.bin',
+    'Program Dump/base/program/0/exefs/main',
+    'Program Dump/updates/update.nsp',
+    'Program Patch/base/program/0/exefs/main.npdm',
     # one version's folder for a title that ships no separate sdk module (carries rtld instead)
     'One Version No Sdk/exefs/main',
     'One Version No Sdk/exefs/main.npdm',
@@ -111,12 +114,12 @@ TREE = [
     'Update Only/updates/196608/romfs/data.bin',
 ]
 
-DUMPS = ['Kart', 'One Version', 'One Version No Sdk', 'Ounce', 'Ounce Data', 'Update Only']
+DUMPS = ['Kart', 'One Version', 'One Version No Sdk', 'Ounce', 'Ounce Data', 'Program Dump', 'Update Only']
 
 # The mains with an NSO header (the others are empty files): the issue's layout, one version's folder updated to 1.9.0 on a PC; an OunceCake base of the
 # base game; a base of a build the game's profile does not list
 MAINS = {'One Version/exefs/main': V190, 'Ounce/base/program/0/exefs/main': V0, 'Ounce Data/base/program/0/program/exefs/main': OTHER}
-VERSIONS = {'One Version': 1114112, 'One Version No Sdk': -1, 'Ounce': 0, 'Ounce Data': -1, 'Kart': -1, 'Update Only': -1}
+VERSIONS = {'One Version': 1114112, 'One Version No Sdk': -1, 'Ounce': 0, 'Ounce Data': -1, 'Kart': -1, 'Program Dump': -1, 'Update Only': -1}
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

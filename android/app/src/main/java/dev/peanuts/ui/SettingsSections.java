@@ -57,7 +57,7 @@ public final class SettingsSections {
                             r("Folders", "folder"), r("Rescan", "search")),
                     new Group("Builds", r("Only while charging", "battery"), r("Overnight", "sleep")),
                     new Group("PC", r("Ignore PCs", "link")),
-                    new Group("Space", r("Load NSP / XCI directly", "storage"), r("Free up space", "trash"), r("Storage", "storage")),
+                    new Group("Space", r("Load NSP / XCI directly", "storage"), r("Free up space", "trash"), r("Storage", "storage"), r("Save sync", "update")),
                     new Group("Play time", r("Played", "clock"))),
             new Section("console", "Console", "console", "What games find on a console of their own: its keys, its firmware and its clock.",
                     new Group("Keys and firmware", r("Keys", "key"), r("Firmware", "firmware")),
@@ -89,7 +89,6 @@ public final class SettingsSections {
                             r("Pop-ups at once", "layers"), r("Pop-up sound", "sound")),
                     new Group("In-game panel", r("Mods tab", "mods")),
                     new Group("Updates", r("App update", "download"), r("Check for updates", "update"), r("Changelog", "log"), r("Beta updates", "update"), r("Build kits", "kit"), r("Mod kits", "kit")),
-                    new Group("Online", r("Online play", "link"), r("Nextendo account", "user"), r("Player name", "labels"), r("Country", "language")),   // PEANUTS: dev.peanuts.online.OnlineSettings
                     new Group("Extras", r("Smooth Experience", "peanut"), r("Start screen", "play"), r("Preparing graphics notice", "hourglass"),
                             r("Graphics driver notice", "driver"), r("Play with other apps' sound", "audio"))),
             new Section("help", "Help", "info", "Checks for this device, the log, and answers to common questions.",

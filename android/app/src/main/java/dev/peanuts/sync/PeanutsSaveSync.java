@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Peanuts' Save sync (peanuts/docs/SAVE-SYNC.md): its Switch saves as one more client of the "calamansi-saves" folder that Calamansi and Duet Plus share
+ * Peanuts' Save sync (peanuts-docs/development/SAVE-SYNC.md): its Switch saves as one more client of the "calamansi-saves" folder that Calamansi and Duet Plus share
  * through the PC. The hooks: Home's Play and a frontend's start ({@link #beforeLaunch}), the game's Stop ({@link #gameEnded}, in the game's process), Home's
  * resume ({@link #home}), Settings › Library › Save sync ({@link #settings}). The units and the save lock are SaveUnits'; upstream's game list, save folders
  * and backups folders are read through reflection, as dev.peanuts does elsewhere.

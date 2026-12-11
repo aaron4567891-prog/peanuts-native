@@ -4,7 +4,7 @@ id Tech 7, SDK 12.3.1, NVN, Havok, Wwise. Shaders are NVN GLSLC outputs stored i
 
 ## Status
 
-Playable on Turnip 27.0.0-R2 with 60 fps `fpslocker` mode, `render_cond on`, clustered-lighting global-memory helper bypass (`vka_spv_gmem_bypass`), and the `RenderSubmit` handoff race fix (`patches.py`). Verified through 21.0-minute continuous active gameplay soaks in Level 1 ("Hell on Earth") on both AYN Odin 2 and AYN Thor (zero crashes, zero graphical glitches, flat memory).
+Playable on Turnip 27.0.0-R2 with 60 fps `fpslocker` mode, `render_cond on`, clustered-lighting global-memory helper bypass (`vka_spv_gmem_bypass`), and the `RenderSubmit` handoff race fix (`patches.tsv`). Verified through 21.0-minute continuous active gameplay soaks in Level 1 ("Hell on Earth") on both AYN Odin 2 and AYN Thor (zero crashes, zero graphical glitches, flat memory).
 
 ## Tested on
 

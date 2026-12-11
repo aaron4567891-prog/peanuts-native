@@ -2412,3 +2412,182 @@ done:
     return o.w;
 }
 // PEANUTS end
+
+// PEANUTS (my-main): the fork's GMEM bypass and constant-buffer extents, kept over 0.2.0 (Tapion)
+#undef QX_OP
+
+uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint64_t sbuf_ubo_mask, uint32_t gmem_binding, size_t *out_nw, int *sites, char *err, size_t errn) {
+    enum { GB_FunctionEnd = 56, GB_FunctionCall = 57, GB_Label = 248, GB_BranchConditional = 250, GB_DecBinding = 33, GB_DecDescSet = 34 };
+    if (err && errn) err[0] = 0;
+    if (sites) *sites = 0;
+    if (!cbuf_mask || !sbuf_ubo_mask || nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > 0x3fffff) return NULL;
+    uint32_t bound = w[3], t_bool = 0, id_false = 0;
+    uint32_t *bind_of = malloc((size_t)bound * 4), *set_of = calloc(bound, 4);
+    uint8_t *vkind = calloc(bound, 1), *is_entry = calloc(bound, 1), *is_gmem_fn = calloc(bound, 1), *lbl_flags = calloc(bound, 1);
+    size_t *patch_at = NULL, npatch = 0, pcap = 0, func0 = 0;
+    vec_t o = {0};
+    const char *why = NULL;
+    if (!bind_of || !set_of || !vkind || !is_entry || !is_gmem_fn || !lbl_flags) { why = "out of memory"; goto done; }
+    for (uint32_t i = 0; i < bound; i++) bind_of[i] = ~0u;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if (op == OpFunction) { func0 = i; break; }
+        if (op == OpEntryPoint && len >= 4 && w[i + 2] < bound) is_entry[w[i + 2]] = 1;
+        else if (op == OpDecorate && len >= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == GB_DecBinding) bind_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == GB_DecDescSet) set_of[w[i + 1]] = w[i + 3];
+        } else if (op == OpTypeBool && len == 2) t_bool = w[i + 1];
+        else if (op == OpConstantFalse && len == 3 && w[i + 2] < bound) id_false = w[i + 2];
+        else if (op == OpVariable && len >= 4 && w[i + 2] < bound && set_of[w[i + 2]] == 0 && bind_of[w[i + 2]] != ~0u) {
+            uint32_t b = bind_of[w[i + 2]];
+            if (b == gmem_binding) vkind[w[i + 2]] = 3;
+            else if (b >= base_binding && b - base_binding < 64) {
+                uint64_t bit = 1ull << (b - base_binding);
+                if (cbuf_mask & bit) vkind[w[i + 2]] = 1;
+                else if (sbuf_ubo_mask & bit) vkind[w[i + 2]] = 2;
+            }
+        }
+        i += len;
+    }
+    if (!func0) goto done;
+    // Sub-pass 1: identify raw global-memory helper functions (those that directly access GMEM_MAP)
+    for (size_t i = func0; i < nw;) {
+        uint32_t len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if ((w[i] & 0xffff) != OpFunction || len < 5) { i += len; continue; }
+        uint32_t fid = w[i + 2]; int uses_gmem = 0;
+        size_t j = i + len;
+        while (j < nw) {
+            uint32_t op = w[j] & 0xffff, l = w[j] >> 16;
+            if (!l || l > nw - j) { why = "malformed module"; goto done; }
+            if ((op == OpAccessChain || op == OpInBoundsAccessChain) && l >= 4 && w[j + 3] < bound && vkind[w[j + 3]] == 3) uses_gmem = 1;
+            j += l;
+            if (op == GB_FunctionEnd) break;
+        }
+        if (uses_gmem && fid < bound && !is_entry[fid]) is_gmem_fn[fid] = 1;
+        i = j;
+    }
+    // Sub-pass 2: find non-entry helper functions that call a GMEM_MAP helper and check a non-c0 CBUF before a SBUF_UBO hit block
+    for (size_t i = func0; i < nw;) {
+        uint32_t len = w[i] >> 16;
+        if (!len || len > nw - i) { why = "malformed module"; goto done; }
+        if ((w[i] & 0xffff) != OpFunction || len < 5) { i += len; continue; }
+        uint32_t fid = w[i + 2];
+        size_t j = i + len, fend = j;
+        int has_gmem_call = 0; uint32_t cur_lbl = 0;
+        while (j < nw) {
+            uint32_t op = w[j] & 0xffff, l = w[j] >> 16;
+            if (!l || l > nw - j) { why = "malformed module"; goto done; }
+            if (op == GB_Label && l >= 2 && w[j + 1] < bound) cur_lbl = w[j + 1];
+            else if (cur_lbl && (op == OpAccessChain || op == OpInBoundsAccessChain) && l >= 4 && w[j + 3] < bound) {
+                if (vkind[w[j + 3]] == 1) lbl_flags[cur_lbl] |= 1;
+                else if (vkind[w[j + 3]] == 2) lbl_flags[cur_lbl] |= 2;
+            } else if (op == GB_FunctionCall && l >= 4 && w[j + 3] < bound && is_gmem_fn[w[j + 3]]) has_gmem_call = 1;
+            j += l;
+            if (op == GB_FunctionEnd) { fend = j; break; }
+        }
+        if (has_gmem_call && fid < bound && !is_entry[fid] && !is_gmem_fn[fid]) {
+            cur_lbl = 0;
+            for (size_t k = i + len; k < fend;) {
+                uint32_t op = w[k] & 0xffff, l = w[k] >> 16;
+                if (op == GB_Label && l >= 2 && w[k + 1] < bound) cur_lbl = w[k + 1];
+                else if (op == GB_BranchConditional && l >= 4 && cur_lbl && (lbl_flags[cur_lbl] & 1) && w[k + 2] < bound && (lbl_flags[w[k + 2]] & 2) && (!id_false || w[k + 1] != id_false)) {
+                    if (npatch == pcap) { size_t nc = pcap ? pcap * 2 : 16; size_t *p = realloc(patch_at, nc * sizeof *p); if (!p) { why = "out of memory"; goto done; } patch_at = p; pcap = nc; }
+                    patch_at[npatch++] = k;
+                }
+                k += l;
+            }
+        }
+        i = fend;
+    }
+    if (!npatch) goto done;
+    if (!id_false && !t_bool) { why = "no bool type"; goto done; }
+    uint32_t next = bound, add_false = 0;
+    if (!id_false) { id_false = add_false = next++; }
+    if (!put_n(&o, w, func0)) { why = "out of memory"; goto done; }
+    if (add_false) { uint32_t x[3] = {3u << 16 | OpConstantFalse, t_bool, id_false}; if (!put_n(&o, x, 3)) { why = "out of memory"; goto done; } }
+    size_t pi = 0;
+    for (size_t i = func0; i < nw;) {
+        uint32_t l = w[i] >> 16;
+        if (!put_n(&o, w + i, l)) { why = "out of memory"; goto done; }
+        if (pi < npatch && patch_at[pi] == i) { o.w[o.n - l + 1] = id_false; pi++; }
+        i += l;
+    }
+    o.w[3] = next;
+    if (out_nw) *out_nw = o.n;
+    if (sites) *sites = (int)npatch;
+done:
+    free(bind_of); free(set_of); free(vkind); free(is_entry); free(is_gmem_fn); free(lbl_flags); free(patch_at);
+    if (why) { if (err && errn) snprintf(err, errn, "%s", why); free(o.w); return NULL; }
+    if (!npatch) { free(o.w); return NULL; }
+    return o.w;
+}
+
+
+void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]) {
+    enum { CE_TypeArray = 28, CE_TypeStruct = 30, CE_ConstantNull = 46, CE_MemberDecorate = 72, CE_DecArrayStride = 6, CE_DecBinding = 33, CE_DecDescSet = 34, CE_DecOffset = 35, CE_SCUniform = 2 };
+    memset(ext_vec4, 0, 64 * sizeof *ext_vec4);
+    if (!cbuf_mask || nw < 5 || w[0] != 0x07230203 || !w[3] || w[3] > 0x3fffff) return;
+    uint32_t bound = w[3];
+    uint32_t *bind_of = malloc((size_t)bound * 4), *set_of = calloc(bound, 4), *cval = calloc(bound, 4);
+    uint32_t *arr_stride = calloc(bound, 4), *struct_m0 = calloc(bound, 4), *ptr_ptee = calloc(bound, 4);
+    uint8_t *is_i32 = calloc(bound, 1), *is_const = calloc(bound, 1), *is_arr16 = calloc(bound, 1), *m0_nz = calloc(bound, 1), *var_slot = calloc(bound, 1);
+    uint16_t max_v[64] = {0}; uint8_t dyn[64] = {0};
+    size_t func0 = 0;
+    if (!bind_of || !set_of || !cval || !arr_stride || !struct_m0 || !ptr_ptee || !is_i32 || !is_const || !is_arr16 || !m0_nz || !var_slot) goto done;
+    for (uint32_t i = 0; i < bound; i++) bind_of[i] = ~0u;
+    for (size_t i = 5; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) goto done;
+        if (op == OpFunction) { func0 = i; break; }
+        if (op == OpDecorate && len >= 4 && w[i + 1] < bound) {
+            if (w[i + 2] == CE_DecBinding) bind_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == CE_DecDescSet) set_of[w[i + 1]] = w[i + 3];
+            else if (w[i + 2] == CE_DecArrayStride) arr_stride[w[i + 1]] = w[i + 3];
+        } else if (op == CE_MemberDecorate && len >= 5 && w[i + 1] < bound && w[i + 2] == 0 && w[i + 3] == CE_DecOffset && w[i + 4] != 0) {
+            m0_nz[w[i + 1]] = 1;
+        } else if (op == OpTypeInt && len >= 4 && w[i + 1] < bound && w[i + 2] == 32) {
+            is_i32[w[i + 1]] = 1;
+        } else if (op == OpConstant && len == 4 && w[i + 1] < bound && w[i + 2] < bound && is_i32[w[i + 1]]) {
+            is_const[w[i + 2]] = 1; cval[w[i + 2]] = w[i + 3];
+        } else if (op == CE_ConstantNull && len == 3 && w[i + 1] < bound && w[i + 2] < bound && is_i32[w[i + 1]]) {
+            is_const[w[i + 2]] = 1; cval[w[i + 2]] = 0;
+        } else if (op == CE_TypeArray && len >= 4 && w[i + 1] < bound) {
+            if (arr_stride[w[i + 1]] == 16) is_arr16[w[i + 1]] = 1;
+        } else if (op == CE_TypeStruct && len == 3 && w[i + 1] < bound && w[i + 2] < bound) {
+            struct_m0[w[i + 1]] = w[i + 2];
+        } else if (op == OpTypePointer && len >= 4 && w[i + 1] < bound && w[i + 2] == CE_SCUniform && w[i + 3] < bound) {
+            ptr_ptee[w[i + 1]] = w[i + 3];
+        } else if (op == OpVariable && len >= 4 && w[i + 1] < bound && w[i + 2] < bound && w[i + 3] == CE_SCUniform) {
+            uint32_t vid = w[i + 2], b = bind_of[vid];
+            if (set_of[vid] == 0 && b != ~0u && b >= base_binding && b - base_binding < 64 && (cbuf_mask & (1ull << (b - base_binding)))) {
+                uint32_t st = ptr_ptee[w[i + 1]], m0 = st < bound && !m0_nz[st] ? struct_m0[st] : 0;
+                if (m0 && m0 < bound && is_arr16[m0]) var_slot[vid] = (uint8_t)(b - base_binding + 1);
+                else dyn[b - base_binding] = 1;
+            }
+        }
+        i += len;
+    }
+    if (!func0) goto done;
+    for (size_t i = func0; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
+        if (!len || len > nw - i) goto done;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 3] < bound && var_slot[w[i + 3]]) {
+            uint8_t s = (uint8_t)(var_slot[w[i + 3]] - 1);
+            if (len >= 6 && w[i + 4] < bound && is_const[w[i + 4]] && cval[w[i + 4]] == 0 && w[i + 5] < bound && is_const[w[i + 5]] && cval[w[i + 5]] < 4096) {
+                uint16_t need = (uint16_t)(cval[w[i + 5]] + 1);
+                if (need > max_v[s]) max_v[s] = need;
+            } else {
+                dyn[s] = 1;
+            }
+            for (uint32_t k = 4; k < len; k++) if (w[i + k] < bound && var_slot[w[i + k]]) dyn[var_slot[w[i + k]] - 1] = 1;
+        } else {
+            for (uint32_t k = no_result(op) ? 1 : 3; k < len; k++) if (!pf_lit(op, k) && w[i + k] < bound && var_slot[w[i + k]]) dyn[var_slot[w[i + k]] - 1] = 1;
+        }
+        i += len;
+    }
+    for (int s = 0; s < 64; s++) if (!dyn[s] && max_v[s]) ext_vec4[s] = max_v[s];
+done:
+    free(bind_of); free(set_of); free(cval); free(arr_stride); free(struct_m0); free(ptr_ptee); free(is_i32); free(is_const); free(is_arr16); free(m0_nz); free(var_slot);
+}

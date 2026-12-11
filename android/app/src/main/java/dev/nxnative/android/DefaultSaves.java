@@ -145,7 +145,7 @@ public final class DefaultSaves {
     public static void changed(Activity a, String from0, String to, java.util.function.Consumer<Boolean> after) {
         // the same folder picked again (Pick another): the saves still in the app's storage are copied in, the ones there already stay
         String from = from0 != null && to != null && SaveStore.same(new File(from0), new File(to)) ? null : from0;
-        AlertDialog wait = new PadFocus.Builder(a).setTitle("Save folder").setMessage("Copying the saves…").setCancelable(false).show();
+        AlertDialog wait = new dev.peanuts.ui.Sheet(a).setTitle("Save folder").setMessage("Copying the saves…").setCancelable(false).show();
         new Thread(() -> {
             Result r = copyAll(a, from, to);
             a.runOnUiThread(() -> {
@@ -256,6 +256,6 @@ public final class DefaultSaves {
                     .append(String.join(", ", r.kept)).append('.');
             s.append("\n\nA game with its own save folder (its Folders) keeps that one.");
         }
-        return new PadFocus.Builder(a).setTitle(r.stop != null ? "Save folder not changed" : "Save folder set").setMessage(s);
+        return new dev.peanuts.ui.Sheet(a).setTitle(r.stop != null ? "Save folder not changed" : "Save folder set").setMessage(s);
     }
 }

@@ -135,7 +135,7 @@ enum { OBS_UE_MALLOC = 21,                                       // Unreal's FMa
        // their profiles and host files (Switch 1 only; peanuts/scripts/dropped.py). The numbers stay taken: a rewritten module may still name them
        // 35, 36 and 37 are mod libraries' (dm/mods/ctgp, dm/mods/dbfz; peanuts/obs-gates.tsv): each registers its callbacks by name and number when the host opens it (hle_mod.c, dm_mod.h)
        OBS_LGP_FPS = 38,                                               // PEANUTS (my-main): exact-build Pikachu timing gates (dm/peanuts/pikachu_fps.c; 37 before 0.2.0 gave 37 to the dbfz mod)
-       OBS_MAX = 38 };   // PEANUTS: 28-34 have no callback here (the Switch 2 games' gates, above)
+       OBS_MAX = 39 };   // PEANUTS: 28-34 have no callback here (the Switch 2 games' gates, above)
 // A gate number's bits from 8 up are a parameter for its callback (OBS_REGION_GOT: the register that holds the address). Callbacks read the registers; a write to x0–x29 takes
 // effect when the gate returns (entry.S restores them from the frame), which OBS_STDALLOC_INIT and OBS_UE_REGION do
 void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param));

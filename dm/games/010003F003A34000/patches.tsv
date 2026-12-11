@@ -1,0 +1,29 @@
+format	1
+# Pokémon: Let's Go, Pikachu! (my-main): exact-build overworld 60 FPS timing observations (gate 38, OBS_LGP_FPS; dm/peanuts/pikachu_fps.c).
+# The rewriter keeps the original instructions. Menus, battle and capture keep the native 30 FPS; see README.md.
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x7daf48	0x726	b945fd14	PEANUTS: opt-in sync-camera duration and phase correction
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x665200	0x826	fc1d0fea	PEANUTS: preserve UI animation cadence
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x2d28e4	0xc26	b9007a68	PEANUTS: preserve field actor counter cadence
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x7da188	0xd26	4e21d400	PEANUTS: opt-in scene test, projectile gravity and timestep
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x7da198	0xe26	3d806280	PEANUTS: opt-in scene test, flight elapsed-time divisor
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x5ed090	0xf26	1e210808	PEANUTS: opt-in scene test, model elapsed seconds
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x81fb20	0x1126	bd466e61	PEANUTS: opt-in scene test, shrinking capture ring phase
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x2d2cbc	0x1226	7100791f	PEANUTS: prevent a held frame from repeating its random event
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x2d2d00	0x1326	b9414a69	PEANUTS: restore the original counter before its timeout comparison
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x7d8f04	0x1426	6b0a013f	PEANUTS: opt-in capture hit-pause duration before inclusive comparison
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x7dc9a0	0x1526	8b285289	PEANUTS: identify the active capture event manager
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x210554	0x1626	11000508	PEANUTS: preserve capture event script cadence after flight
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x807ef4	0x1726	1e202020	PEANUTS: scale the loaded dodge arc frame duration at 60 Hz
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x7da1a0	0x1826	6e21dc00	PEANUTS: preserve the original vertical flight path at double cadence
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x91d5ec	0x1926	4e040d01	PEANUTS: scale the pre-impact ball integration timestep
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x91d60c	0x1a26	6e21dc00	PEANUTS: keep the pre-impact ball trajectory at original sample positions
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x91efe4	0x1926	4e040d03	PEANUTS: scale the ground ball displacement timestep
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x91ef38	0x1b26	1e201880	PEANUTS: preserve the ground ball interpolation duration
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x2f8a50	0x126	d10183ff	Overworld update heartbeat
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x28ba00	0x226	d10103ff	Battle entry: retain native cadence
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x28ee10	0x226	d10143ff	Capture entry: retain native cadence
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x39610	0x326	f862d922	Duration table load: select G0 for world step, retaining timer slot
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x21b5c0	0x426	d10483ff	Movement entry: save and halve per-update offsets
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x21c238	0x526	910483ff	Sole movement epilogue: restore offsets
+obs	c208db6a4ef4361f28b8402be0f7cd9a	0x21bbd8	0x626	aa1503e0	Turning argument: preserve per-second interpolation
+binding	what=Scene-aware overworld 60 FPS, normal movement and turning speed	now=build	goal=game	purpose=frame rate	why=Game Freak fixed frame-duration and per-update movement semantics require matching code sites	checked=Update 1.0.2 observation sites mapped and instruction words checked; Android validation pending

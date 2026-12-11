@@ -14,6 +14,8 @@ Building, testing and changing the app, its games and its kits. How a change get
 | [UPDATES.md](UPDATES.md) | How the app finds, downloads and installs its own newer version |
 | [CONTROL.md](CONTROL.md) | Driving the app from a computer over adb, for tests and scripts |
 | [SESSION-REPORT.md](SESSION-REPORT.md) | The session report: a game session's numbers, from the quick menu or with adb, as a test build's evidence |
+| [SAVE-SYNC.md](SAVE-SYNC.md) | Save sync with Syncthing on the PC, before and after every game (my-main) |
+| [DUETPLUS-FIXES.md](DUETPLUS-FIXES.md) | Duet Plus fixes and whether each one carries over to Peanuts Native (my-main) |
 | [HOME.md](HOME.md) | How Home looks, moves and answers |
 | [DESIGN-library.md](DESIGN-library.md) | The library flow: first run, the game folder, the library |
 | [development.md](development.md) | The engine's developer guide: building, the packing script's options, running games on the Mac, the regression harness, default gates |

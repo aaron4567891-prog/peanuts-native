@@ -513,6 +513,7 @@ int nvn_sparse_any(const void *pool, uint64_t a, uint64_t n); int nvn_sparse_map
 static void upload(vka_img *im, const tex_t *t, VkCommandBuffer cb);
 static uint64_t g_rows_up;   // bytes of partial row re-uploads (upload_rows_tracked)
 
+static _Thread_local int g_first_sampled;   // PEANUTS(upstream-candidate): moved above sparse_sampled (first use is a sample: write_tex / id_view)
 // ---------- Sparse textures: images of their mapped levels ----------
 // A sampled texture of a sparse virtual pool holds what the physical pages mapped behind it hold (hle_nvn.c), and games map only part of it: Mario Kart World's 8192x8192 x 68-layer
 // ASTC 8x8 arrays (1.45 GB each, 12 levels) have 25 to 130 MB mapped at the title, its levels from 2048 or 1024 texels down; 45 such textures were 8.8 GB uploaded in one frame

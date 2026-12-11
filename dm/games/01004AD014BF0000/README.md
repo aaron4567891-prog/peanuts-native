@@ -13,7 +13,7 @@ Provisional profile, made from the game files on a PC: the survey (`scripts/buil
 |---|---|---|
 | `v458752` | 1.4.1 | `d7a05d106ff46fc0c09605c54dc8fbbd` |
 
-The update NSP cannot be used alone: its RomFS is a patch over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md) step 1); the result is 14.2 GB.
+The update NSP cannot be used alone: its RomFS is a patch over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts-docs/development/NEW-GAME.md) step 1); the result is 14.2 GB.
 
 ## Shaders
 

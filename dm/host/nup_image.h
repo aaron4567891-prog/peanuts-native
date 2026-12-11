@@ -88,7 +88,7 @@ static int nup_split(const char *spec, char *file, size_t fn, char *sel, size_t 
     strlcpy(sel, c + 5, sn);
     size_t s = strlen(sel);
     while (s && sel[s - 1] == '/') sel[--s] = 0;
-    if (s >= 6 && !strcmp(sel + s - 6, "/romfs") && strncmp(sel, "base/program/", 13)) sel[s - 6] = 0;
+    if (s >= 6 && !strcmp(sel + s - 6, "/romfs")) sel[s - 6] = 0;
     return 1;
 }
 static int nup_is_spec(const char *spec) { char file[1100], sel[128]; return spec && nup_split(spec, file, sizeof file, sel, sizeof sel); }
@@ -159,13 +159,6 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
                                        if (strcmp(sel, "base") && strncmp(sel, "update/", 7)) NUP_BAD("program selector \"%s\" names no base or update", sel); }
     if (!sel[0]) want_kind = -2;   // the highest-version update, else the base
     else if (!strcmp(sel, "base")) want_kind = 0;
-    else if (!strncmp(sel, "base/program/", 13)) {
-        const char *index = sel + 13;
-        size_t digits = strspn(index, "0123456789");
-        if (!digits || digits > 3 || *index == '0' || atoi(index) > 255 || strcmp(index + digits, "/romfs"))
-            NUP_BAD("invalid member RomFS selector \"%s\"", sel);
-        want_kind = 0; member = sel + 5;
-    }
     else if (!strncmp(sel, "update/", 7) && sel[7] && strspn(sel + 7, "0123456789") == strlen(sel + 7)) { want_kind = 1; want_ver = (uint32_t)strtoul(sel + 7, NULL, 10); }
     else if (!strncmp(sel, "addon/", 6) && strlen(sel + 6) == 16 && strspn(sel + 6, "0123456789abcdefABCDEF") == 16) { want_kind = 2; want_tid = strtoull(sel + 6, NULL, 16); }
     else if (!strncmp(sel, "aoc/", 4) && sel[4] && strspn(sel + 4, "0123456789") == strlen(sel + 4)) { want_kind = 2; aoc = atoi(sel + 4); }
@@ -186,32 +179,6 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
     if (pick < 0) NUP_BAD("no package %s with a RomFS", sel[0] ? sel : "(update or base)");
     uint32_t root = nup_u32(toc + o_pk + 0x40 * pick + 0x10);
     if (root >= nd) NUP_BAD("package romfs_dir out of range");
-    if (member) {   // PEANUTS: follow real directory edges starting at package.root, not package.romfs_dir.
-        const uint8_t *pkg = toc + o_pk + 0x40 * pick;
-        if (nup_u32(pkg + 0x14)) NUP_BAD("member RomFS requires a v0 base");
-        root = nup_u32(pkg + 8);
-        while (*member) {
-            size_t len = strcspn(member, "/");
-            if (root >= nd) NUP_BAD("member parent out of range");
-            const uint8_t *d = toc + o_dir + 0x18ull * root;
-            uint64_t first = nup_u32(d + 8), count = nup_u32(d + 12);
-            if (first > nkids || count > nkids - first) NUP_BAD("member children out of range");
-            root = NUP_NONE;
-            for (uint64_t j = first; j < first + count; ++j) {
-                uint32_t id = nup_u32(toc + o_kids + 4 * j);
-                if (id >= nd + nf) NUP_BAD("member child out of range");
-                const uint8_t *r = id < nd ? toc + o_dir + 0x18ull * id : toc + o_file + 0x50ull * (id - nd);
-                uint32_t off = nup_u32(r), size = nup_u32(r + 4);
-                if ((uint64_t)off + size > pool_size) NUP_BAD("member name out of range");
-                if (size != len || memcmp(pool + off, member, len)) continue;
-                if (id >= nd || root != NUP_NONE) NUP_BAD("member path does not name a unique directory");
-                root = id;
-            }
-            if (root == NUP_NONE) NUP_BAD("missing member RomFS: %s", sel);
-            member += len; if (*member) ++member;
-        }
-        if (root == nup_u32(pkg + 0x10)) NUP_BAD("member RomFS aliases the menu root");
-    }
 
     // Breadth-first walk from the RomFS root: entry 0 is the root, each directory's children are one run of entries (romfs_image_open's shape)
     uint64_t n = 1, names = 0, nz = 0;

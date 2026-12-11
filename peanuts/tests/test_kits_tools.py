@@ -817,7 +817,8 @@ class ToolsZipModel(unittest.TestCase):
                      "exclude 'dm/games/*/thread_cuts.py'"):
             self.assertIn(line, tools, 'a line this test spells out')
         defaults = [kits.ant(p) for p in kits.DEFAULT_EXCLUDES]
-        out = lambda sub: (sub in ('README.md', 'vk_prewarm.bin', 'vk_programs.bin', 'pc_build.tsv', 'thread_cuts.py') or sub.startswith('mod_ports/')
+        out = lambda sub: (sub in ('README.md', 'vk_prewarm.bin', 'vk_programs.bin', 'pc_build.tsv', 'thread_cuts.py', 'check_fence.py') or sub.startswith('mod_ports/')
+                           or sub.endswith('_route.py')   # my-main: the fork's PC-side route and fence tools stay out of tools.zip
                            or bool(set(sub.split('/')[:-1]) & {'bin', 'obj', '__pycache__'}) or sub.split('/')[-1] == '.DS_Store' or any(e.match('x/' + sub) for e in defaults))
         games = sorted(p.name for p in (REPO / 'dm/games').iterdir() if (p / 'game.tsv').is_file())
         self.assertGreater(len(games), 200)

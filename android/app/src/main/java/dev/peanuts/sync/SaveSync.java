@@ -7,7 +7,7 @@
 // ignores the other console folders. Before a game starts and after it ends the console's saves are reconciled three
 // ways (this device, the synced copy, the hash at the last sync, kept in SQLite).
 // A Java port of SaveSync.kt (Calamansi org.calamansi.sync, Duet Plus org.yuzu.yuzu_emu.duo.sync, kept identical there): the same REST calls, folder,
-// ignores, job ids, SQLite table and texts. Peanuts has no Kotlin, AndroidX or Material (peanuts/docs/SAVE-SYNC.md), so its dialogs are the platform's
+// ignores, job ids, SQLite table and texts. Peanuts has no Kotlin, AndroidX or Material (peanuts-docs/development/SAVE-SYNC.md), so its dialogs are the platform's
 // AlertDialog and its snackbars are toasts. Two Peanuts changes: Syncthing runs from inside the APK through the system linker when the APK's
 // libraries are not extracted (command()), and a unit whose save is in use is left for the next sync (SaveMerge.UnitGuard); an upload then retries.
 
@@ -450,7 +450,7 @@ final class SaveSync {
                 if (skipped.get()) { launch.run(); return; }
                 if (found == null) {
                     // ponytail: a toast, not a snackbar: the game's window covers this one at once.
-                    Toast.makeText(activity, "Couldn't reach " + hubName() + ". Playing with this device's saves.", Toast.LENGTH_LONG).show();
+                    dev.peanuts.ui.Toasts.makeText(activity, "Couldn't reach " + hubName() + ". Playing with this device's saves.", Toast.LENGTH_LONG).show();
                 }
                 askConflicts(activity, found == null ? new ArrayList<>() : found, launch);
             });
@@ -571,7 +571,7 @@ final class SaveSync {
         String game = c.console.name.apply(c.unit);
         if (game == null) game = c.console.label + " " + c.unit;
         String left = conflicts.size() > 1 ? " (" + conflicts.size() + " to choose)" : "";
-        new AlertDialog.Builder(activity)
+        new dev.peanuts.ui.Sheet(activity)
                 .setTitle("Which save do you want to keep?" + left)
                 .setMessage(game + " changed on this device and on " + hubName() + " since they last matched.\n\n"
                         + side("This device", here, c.local, here > there, fmt) + "\n\n"
@@ -603,7 +603,7 @@ final class SaveSync {
     /** The settings entry: connect to the hub, or show sync state and its one next action. */
     void showSettings(Activity activity) {
         if (!available()) {
-            new AlertDialog.Builder(activity).setTitle("Save sync")
+            new dev.peanuts.ui.Sheet(activity).setTitle("Save sync")
                     .setMessage("Save sync isn't included in this build (no Syncthing for this CPU).")
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
@@ -612,7 +612,7 @@ final class SaveSync {
     }
 
     private void askConnect(Activity activity) {
-        new AlertDialog.Builder(activity)
+        new dev.peanuts.ui.Sheet(activity)
                 .setTitle("Connect to Syncthing?")
                 .setMessage("Your saves sync with Syncthing on your PC over Wi-Fi, before and after every game. "
                         + appName + " finds the PC; you approve this device there once.")
@@ -663,7 +663,7 @@ final class SaveSync {
                 if (!dialog.isShowing()) return;
                 dialog.dismiss();
                 if (fme == null) {
-                    new AlertDialog.Builder(activity).setTitle("Save sync couldn't start")
+                    new dev.peanuts.ui.Sheet(activity).setTitle("Save sync couldn't start")
                             .setMessage("Syncthing didn't start on this device. Try again, or restart " + appName + ".")
                             .setPositiveButton("Try again", (d, w) -> scan(activity))
                             .setNegativeButton(android.R.string.cancel, null).show();
@@ -675,7 +675,7 @@ final class SaveSync {
     }
 
     private void pick(Activity activity, String me, List<String[]> found) {
-        AlertDialog.Builder b = new AlertDialog.Builder(activity);
+        AlertDialog.Builder b = new dev.peanuts.ui.Sheet(activity);
         if (found.isEmpty()) {
             b.setTitle("No PC found")
                     .setMessage("Check that Syncthing is running on your PC and that both are on the same Wi-Fi. Or add this "
@@ -717,7 +717,7 @@ final class SaveSync {
                 boolean online = hubOnline();
                 if (online) refreshHubName();
                 if (online && folderAccepted()) {
-                    main.post(() -> { dialog.setTitle("Connected to " + hubName()); dialog.setMessage("Comparing saves…"); });
+                    main.post(() -> { dev.peanuts.ui.Sheet.title(dialog, "Connected to " + hubName()); dev.peanuts.ui.Sheet.message(dialog, "Comparing saves…"); });
                     List<Conflict> conflicts = null;
                     try { conflicts = sync(consoles, 20_000); } catch (RuntimeException e) { /* shown as none */ }
                     List<Conflict> fc = conflicts == null ? new ArrayList<>() : conflicts;
@@ -731,17 +731,17 @@ final class SaveSync {
                 // Peanuts: "online" is not approval: the PC's Syncthing completes the TLS hello with a device it does not know, then closes the connection, so a
                 // poll can see it connected before anyone accepted it (the Odin 2 showed "Approved" while the PC had no such device). Only the shared folder
                 // (folderAccepted, above) shows the PC took it
-                main.post(() -> dialog.setMessage(online ? "Reached your PC. If it asks to add \"" + deviceName() + "\" or the \"Calamansi saves\" folder, click Add." : ask));
+                main.post(() -> dev.peanuts.ui.Sheet.message(dialog, online ? "Reached your PC. If it asks to add \"" + deviceName() + "\" or the \"Calamansi saves\" folder, click Add." : ask));
                 sleep(2000);
             }
         });
     }
 
     private void showStatus(Activity activity) {
-        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("Save sync")
+        AlertDialog dialog = new dev.peanuts.ui.Sheet(activity).setTitle("Save sync")
                 .setMessage("Checking " + hubName() + "…")
                 .setPositiveButton("Sync now", null)
-                .setNeutralButton("Disconnect", (d, w) -> new AlertDialog.Builder(activity).setTitle("Stop syncing with " + hubName() + "?")
+                .setNeutralButton("Disconnect", (d, w) -> new dev.peanuts.ui.Sheet(activity).setTitle("Stop syncing with " + hubName() + "?")
                         .setMessage("Saves stay on this device and on the PC. You can connect again later.")
                         .setPositiveButton("Disconnect", (d2, w2) -> worker.execute(() -> { disconnect(); main.post(() -> note(activity, "Save sync is off.")); }))
                         .setNegativeButton(android.R.string.cancel, null).show())
@@ -776,7 +776,7 @@ final class SaveSync {
             int fchoices = choices;
             main.post(() -> {
                 if (!dialog.isShowing()) return;
-                dialog.setMessage(text.toString().trim());
+                dev.peanuts.ui.Sheet.message(dialog, text.toString().trim());
                 primary.setText(fchoices > 0 ? "Choose saves (" + fchoices + ")" : "Sync now");
             });
         });
@@ -785,7 +785,7 @@ final class SaveSync {
             List<Conflict> waitingChoices;
             synchronized (pending) { waitingChoices = new ArrayList<>(pending.values()); }
             if (!waitingChoices.isEmpty()) { askConflicts(activity, waitingChoices, refresh[0]); return; }
-            dialog.setMessage("Syncing…");
+            dev.peanuts.ui.Sheet.message(dialog, "Syncing…");
             worker.execute(() -> {
                 List<Conflict> conflicts = null;
                 try { conflicts = sync(consoles, 15_000); } catch (RuntimeException e) { /* unreachable */ }
@@ -817,11 +817,11 @@ final class SaveSync {
         FrameLayout box = new FrameLayout(activity);
         box.setPadding(pad, pad / 3, pad, 0);
         box.addView(bar);
-        return new AlertDialog.Builder(activity).setTitle(title).setMessage(message).setView(box).setCancelable(false);
+        return new dev.peanuts.ui.Sheet(activity).setTitle(title).setMessage(message).setView(box).setCancelable(false);
     }
 
     /** Transient feedback (a toast: Peanuts has no snackbar). */
-    private static void note(Activity activity, String text) { Toast.makeText(activity, text, Toast.LENGTH_LONG).show(); }
+    private static void note(Activity activity, String text) { dev.peanuts.ui.Toasts.makeText(activity, text, Toast.LENGTH_LONG).show(); }
 
     private static void sleep(long ms) { try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
 

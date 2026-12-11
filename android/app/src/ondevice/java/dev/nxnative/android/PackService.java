@@ -165,8 +165,8 @@ public final class PackService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_CANCEL.equals(action)) {
             try {
-                String path = intent.getStringExtra(EXTRA_JOB);
-                Job requested = path == null ? null : EmbeddedGame.controlJob(this, new File(path));
+                String jobPath = intent.getStringExtra(EXTRA_JOB);
+                Job requested = jobPath == null ? null : EmbeddedGame.controlJob(this, new File(jobPath));
                 if (requested != null) {
                     Job current = job;
                     // Only this owned generation may interrupt this service's worker; no pack-volume read is needed.
@@ -1044,6 +1044,50 @@ public final class PackService extends Service {
             if (afterShortTool.remove(file).getAsBoolean()) return true;
         }
         return false;
+    }
+
+    /** vk_android_upgrade.py from libs (newest first) into pack's shaders/v-&lt;DMSH_VK_CHAIN&gt;/dmsh_vk.lib (ShaderUpgrade.run), its output in a new log; the caller runs
+     *  no other tool meanwhile (MSG_UPGRADE: no worker; the worker: its own thread) */
+    private dev.peanuts.build.ShaderUpgrade.Result runUpgrade(String title, File pack, List<File> libs, File log) throws IOException {
+        File dir = log.getParentFile();
+        if (dir != null) dir.mkdirs();
+        Files.write(log.toPath(), new byte[0]);   // a new log for each upgrade; the tool appends to it
+        // the build's settings that make its bytes (the zstd level of a rewritten module: the result must be a full build's byte for byte) and its threads
+        PackEngine.setenv("DMSH_VK_ZSTD_LEVEL", "3");   // as the shaders step (step below)
+        PackEngine.setenv("J", String.valueOf(Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()))));
+        PackEngine.setenv("XLATE", "libdmsh_xlate.so");
+        PackEngine.setenv("SPIRV_VAL", "libSPIRV-Tools-shared.so");
+        PackEngine.setenv("DM_VK_UPGRADE_VALIDATE", "1");   // spirv-val on every rewritten module through the APK's SPIRV-Tools (ctypes, as the shaders step): a module that fails is no upgrade
+        Profile prof = Profile.of(title);
+        String inputs = prof == null ? "" : prof.shaderInputs;   // the profile's shader inputs: a library of other shader tables is no full build's (review M2)
+        PackEngine.setenv("DM_VK_UPGRADE_INPUTS", inputs);
+        return dev.peanuts.build.ShaderUpgrade.run(libs, dev.peanuts.build.ShaderUpgrade.target(pack, BuildConfig.NX_DMSH_VK_CHAIN),
+                title, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, inputs.isEmpty() || inputs.equals("unknown") ? null : inputs,
+                argv -> engine.run(dev.peanuts.build.ShaderUpgrade.TOOL, argv, log.getPath()), log);
+    }
+
+    /**
+     * PEANUTS: an embedded job that keeps an older version's library (EmbeddedGame.keptLibrary; the worker copied it into this generation's pack) upgrades
+     * it there in place before the steps, as MSG_UPGRADE does before a standalone launch: the pack then holds this version's library and promote publishes it.
+     * Without a path (or when the upgrade fails) the job translates the shaders after all (Job.dropKeptLibrary; the copied library is a delta source). Kept as
+     * it was, the older library played without the fixes since and no v-&lt;DMSH_VK_CHAIN&gt; was ever made (Batman: Arkham Knight, Duet 1.4.8 to 1.4.10 on
+     * an Odin 2, 2026-11-25). Runs again after a kill until this version's library is there
+     */
+    private void upgradeKeptLibrary(Job j) throws IOException {
+        String cur = BuildConfig.NX_DMSH_VK_CHAIN;
+        if (j.keptLibrary().equals("v-" + cur) || dev.peanuts.build.ShaderUpgrade.target(j.pack(), cur).isFile()) return;
+        Profile prof = Profile.of(j.titleId());
+        List<File> libs = dev.peanuts.build.ShaderUpgrade.candidates(j.pack(), j.titleId(), cur, prof == null ? null : prof.shaderInputs);
+        File log = dev.peanuts.build.ShaderUpgrade.logFile(getFilesDir(), j.titleId());
+        stepLog(j, "upgrading the kept shader library " + j.keptLibrary() + " to v-" + cur + " in place (log " + log + ")");
+        dev.peanuts.build.ShaderUpgrade.Result r = libs.isEmpty() ? null : runUpgrade(j.titleId(), j.pack(), libs, log);
+        if (r != null && r.code == dev.peanuts.build.ShaderUpgrade.UPGRADED) {
+            stepLog(j, "upgraded the kept shader library: " + r.line);
+            return;
+        }
+        stepLog(j, "the kept shader library " + j.keptLibrary() + " cannot be upgraded (" + (r == null ? "no library to upgrade from" : r.why)
+                + "): translating the shaders");
+        j.dropKeptLibrary();
     }
 
     /**

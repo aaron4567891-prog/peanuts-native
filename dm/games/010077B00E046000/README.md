@@ -13,7 +13,7 @@ Provisional profile for Android bring-up. On an AYN Thor (Turnip) it builds on t
 |---|---|---|
 | `v65536` | 1.01 | `d2775fafcf4835cbd8f3742fed923e8b` |
 
-The update NSP (9.4 GB) cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md) step 1); the result holds the update's whole RomFS, 15.1 GB.
+The update NSP (9.4 GB) cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts-docs/development/NEW-GAME.md) step 1); the result holds the update's whole RomFS, 15.1 GB.
 
 ## Shaders
 

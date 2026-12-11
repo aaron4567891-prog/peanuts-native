@@ -131,6 +131,7 @@ final class Profile {
     }
     // PEANUTS: native timing modes need an engine target as well as a presentation limit.
     boolean fpsCeilingOnly;   // PEANUTS: the profile's timing gates respond to its presentation limit
+    String guestVulkanVersion = "";   // PEANUTS: versions (v<N>, comma-separated) whose main plays guest Vulkan (guest_vulkan_version, NX_PROFILES column 58)
 
     boolean usesFpsModeTarget() {
         return !fpsCeilingOnly && (!fpsPlan120.isEmpty() || (!fpsModes.isEmpty() && fpsLocker.isEmpty() && fpsLockerPlan.isEmpty()));

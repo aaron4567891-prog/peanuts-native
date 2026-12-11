@@ -23,7 +23,6 @@ extern "C" {
 typedef struct NxImportInfo {
     char title_id[17];      // 16 lower-case hex digits
     char app_id[17];        // the base application's title id (= title_id for a base)
-    unsigned char program_index; // PEANUTS: zero for ordinary CNMT rows; uses padding before kind
     int kind;               // 0 base, 1 update, 2 dlc
     unsigned version;       // the CNMT version (an update's NCM version, e.g. 131072)
     char name[256];         // from the control NACP (English, else the first language); "" when there is no control
@@ -36,13 +35,11 @@ typedef struct NxImportInfo {
 
 // Loads header_key, key_area_key_{application,ocean,system}_NN and titlekek_NN from a prod.keys; a title.keys beside it (rights id = key) is read too when present.
 NXIMPORT_API int nximport_keys(const char *prod_keys_path);
-// Every CNMT title in an NSP, XCI, NSZ or XCZ. *count = rows found (at most max written).
-// PEANUTS: the extra collection-member row requires verified trees from two plain Program NCAs. Probe never unpacks an NCZ to infer a member.
+// Every title (CNMT) in an NSP or XCI: an XCI/NSP can hold base + update + dlc. *count = titles found (at most max written).
 NXIMPORT_API int nximport_probe(const char *nsp_or_xci, NxImportInfo *out, int max, int *count);
 // The control NACP's icon (English, else the first) of that title → a PNG file. title_id may be NULL for the first title that has one.
 NXIMPORT_API int nximport_icon(const char *file, const char *title_id, const char *out_png);
 // The base of base_title_id and its updates and add-ons found in the inputs → one .nup (packages base, update/<version>, addon/<title id>).
-// PEANUTS: selecting the v0 collection member writes only the collection BASE with the member at base/program/3 (progress: base/program).
 // A base or update package gets a meta block (SPEC §5): its main.npdm, its control.nacp and display version, and in the base (else the first package) the
 // icon, title and publisher, so the .nup shows its icon without the dumps it was made from (issue #158). Missing control data only leaves those records out.
 // progress(step, done, total): step is "probe", "base/exefs", "base/romfs", "update/<v>/exefs", "update/<v>/romfs", "addon/<tid>/romfs", "toc"; done/total are bytes of the

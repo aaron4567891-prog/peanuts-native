@@ -1,4 +1,4 @@
-// PEANUTS: Save sync (dev.peanuts.sync, peanuts/docs/SAVE-SYNC.md) runs Syncthing as a child process. The arm64 binary comes from Syncthing-Fork's release
+// PEANUTS: Save sync (dev.peanuts.sync, peanuts-docs/development/SAVE-SYNC.md) runs Syncthing as a child process. The arm64 binary comes from Syncthing-Fork's release
 // APK (github.com/researchxxl/syncthing-android, MPL-2.0; Syncthing source: github.com/syncthing/syncthing), built for Android with its network-interface
 // fixes: the same APK, version and hash Duet Plus and Calamansi pin (bump the three together). It goes into the APK as lib/arm64-v8a/libsyncthing.so,
 // stored and 16 KB-aligned like every library here (extractNativeLibs="false"); SaveSync starts it through the system linker. Applied by

@@ -89,3 +89,11 @@ uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
                              vka_csimg_site *sites, int max_sites, int *nsites,
                              size_t *out_nw, char *err, size_t errn);
 // PEANUTS end
+// PEANUTS (my-main): the fork's, kept over 0.2.0
+// Multi-target global-memory helpers that bounds-check a non-c0 uniform-buffer pointer (SBUF_UBO) using Cbuf(slot, off+2) as a buffer size before falling back to GMEM_MAP:
+// game UBOs carry raw 64-bit pointers without a size word, so the following UBO word falsely matches addresses in other pools and reads out of bounds (returning 0) instead of
+// reaching GMEM_MAP. Bypass those checks so the helper goes directly to its GMEM_MAP fallback. NULL with err empty when nothing matches.
+uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint64_t sbuf_ubo_mask, uint32_t gmem_binding, size_t *out_nw, int *sites, char *err, size_t errn);
+// Constant read extent (in 16-byte vec4 elements, 1..4096; 0 = dynamic/unknown) of each set-0 CBUF binding (base_binding + slot, slot in cbuf_mask) that has Ryujinx's
+// uniform struct { vec4[N] } (ArrayStride 16) layout and is only indexed by compile-time constants. Lets ubo_desc shadow only the bytes the shader can read.
+void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]);
