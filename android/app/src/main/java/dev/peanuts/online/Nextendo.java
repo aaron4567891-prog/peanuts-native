@@ -294,6 +294,29 @@ public final class Nextendo {
         return out;
     }
 
+    private static android.net.wifi.WifiManager.WifiLock wifi;
+
+    /**
+     * A run with online play (PN_ONLINE=1) holds a low-latency Wi-Fi lock for as long as its process lives, as a Local run does (LocalStart.wifiLock): with Wi-Fi
+     * power saving the phone's radio sleeps between beacons and a peer-to-peer race gets 100 to 300 ms gaps, which the other players' consoles can take for a
+     * player who left (Mario Kart 8 Deluxe ended its online session with no error twice in one evening on the Thor, 2026-12-05). Taken on the game's UI thread
+     * (GameActivity) and never let go: the game's process ends with the game, and that releases it. A refused lock costs latency, never the start
+     */
+    public static void holdWifi(Context c) {
+        if (wifi != null) return;
+        try {
+            android.net.wifi.WifiManager wm = c.getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
+            if (wm == null) return;
+            wifi = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "peanuts-online");
+            wifi.setReferenceCounted(false);
+            wifi.acquire();
+            Log.i(TAG, "online run: low-latency Wi-Fi lock held");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "online run: Wi-Fi lock refused: " + e);
+            wifi = null;
+        }
+    }
+
     // ---- Sign in and out ----
 
     private static volatile NextendoSignIn signing;   // the sign-in that waits for the browser

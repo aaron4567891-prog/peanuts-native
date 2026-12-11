@@ -141,6 +141,7 @@ public final class PlayMode {
         List<String> l = Nextendo.envLines(a, uid, title);   // empty when the status changed meanwhile (a sign-out, the token ran out)
         if (l.isEmpty()) { online = OnlineRun.decide(Nextendo.status(a, uid, title), false); Log.i(TAG, "online for this start: " + online); return; }
         env.addAll(l);
+        Nextendo.holdWifi(a);   // my-main: no Wi-Fi power-saving gaps in a peer-to-peer match while the run lives (Nextendo.holdWifi)
         Log.i(TAG, "online for this start: on" + (LocalStart.on() ? ", with Peanuts Local" : ""));
     }
 

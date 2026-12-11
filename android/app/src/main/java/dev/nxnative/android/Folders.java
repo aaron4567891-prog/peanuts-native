@@ -129,18 +129,20 @@ final class Folders {
      * The save folder the next start of the game uses (the host's DM_SAVE: GameActivity.saveDir): the picked one, else the app's saves/<id>, except while an older
      * version's save beside the game waits to be copied in (SaveMigrate.needed): then that one, which the next start copies, and which Back up / Restore use until then
      */
-    static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir); }
+    static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir, g.name); }
 
-    static File save(Context a, String titleId, String gameDir) {   // PEANUTS: the control interface's status file names it too (GamePagePort.saveFolder)
+    static File save(Context a, String titleId, String gameDir) { return save(a, titleId, gameDir, null); }
+
+    static File save(Context a, String titleId, String gameDir, String name) {   // PEANUTS: the control interface's status file names it too (GamePagePort.saveFolder)
         String s = Prefs.folder(a, "save_" + titleId);
         if (s != null) return new File(s);
-        File app = AppStorage.save(a, titleId), old = Prefs.oldSaveDefault(new File(gameDir), titleId);
+        File app = AppStorage.save(a, titleId, name), old = Prefs.oldSaveDefault(new File(gameDir), titleId);   // PEANUTS: name: a new save folder's name (AppStorage.save)
         return Prefs.migratedFrom(a, titleId) == null && SaveMigrate.needed(old, app) ? old : app;
     }
 
     /** The default save folder's state in words: in app storage (and copied there from where), or still beside the game until the next start copies it */
     static String saveState(Context a, Game g, File save) {
-        File app = AppStorage.save(a, g.titleId);
+        File app = AppStorage.save(a, g.titleId, g.name);
         if (!SaveStore.same(save, app)) return " (default: your save from an earlier version, beside the game. The game's next start copies it into the app's storage, "
                 + app + ", and plays it from there; this folder is never changed)";
         if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // PEANUTS: Settings › Library › Save folder (DefaultSaves)

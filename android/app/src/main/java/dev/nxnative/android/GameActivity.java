@@ -599,6 +599,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private File saveDir(File files, File game, String id) throws IOException {
         File priv = new File(files, "save/" + id);
         String chosen = Prefs.folder(this, "save_" + id);   // the user's pick (Folders…): used as it is, never migrated into or seeded (the launcher asked about copying)
+        // PEANUTS: the save folder of Settings › Library, set but out of reach (no All files access, the folder gone): never the app's older save in its place
+        if (testSave == null && chosen == null) { String why = AppStorage.saveFolderProblem(this); if (why != null) throw new IOException(why); }
         File dir = testSave != null ? new File(testSave) : chosen != null ? new File(chosen) : defaultSave(game, id);
         // A picked save folder that is gone is never made again here: that would start a new empty save in its place (the launcher asks: the app's save, or pick it again)
         if (testSave == null && chosen != null && !dir.isDirectory()) throw new IOException(GameFile.saveGoneText(dir.getName()));
@@ -1514,7 +1516,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 .setPositiveButton("OK", null).show();
     }
 
-    // ---- The save's lock (SaveStore.Lock on <save>.lock): taken before the save is recovered and kept while this process lives, so a backup or restore of this save
+    // ---- The save's lock (SaveStore.Lock on its lock file, .peanuts/locks/<save>.lock beside it): taken before the save is recovered and kept while this process lives, so a backup or restore of this save
     // never runs beside the game (SaveUi asks SaveStore.inUse); the process ending releases it ----
     /** Launch parameter files of earlier switches (oe-launch-*.bin in the cache), except the one this start reads; a file younger than 30 s may be a start's still on its way */
     private static void pruneLaunchParams(File cacheDir, String keep) {
@@ -1587,7 +1589,13 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static synchronized void holdLock(File save) throws IOException {
         if (saveLock != null && SaveStore.same(saveLocked, save)) return;   // this process holds it already (the game's screen opened again)
         SaveStore.Lock l = SaveStore.tryLock(save);
-        if (l == null) throw new IOException("The save " + save + " is in use: a backup or restore of it is working. Try again when it is done.");
+        // PEANUTS: the launcher's tidy (UserSaves.tidyAll) holds the lock for one move of a game's leftovers (a folder's rename: about 0.8 s on an AYN Thor's shared
+        // storage), and leaves a game alone once its start was asked for: wait up to 1.5 s before the start is turned away
+        for (int i = 0; l == null && i < 30; i++) {
+            try { Thread.sleep(50); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            l = SaveStore.tryLock(save);
+        }
+        if (l == null) throw new IOException("The save " + save + " is in use: a backup or restore of it is working, another app is saving it (the system file picker: SavesProvider), or the app is tidying the working copies beside it. Try again in a moment.");
         if (saveLock != null) saveLock.close();
         saveLock = l;
         saveLocked = save;

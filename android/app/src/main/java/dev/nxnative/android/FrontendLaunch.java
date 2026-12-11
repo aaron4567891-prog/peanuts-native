@@ -163,6 +163,7 @@ public final class FrontendLaunch extends Activity {
         }
         if (notBuilt[0]) { home(new java.io.File(g.gameDir)); return; }
         // PEANUTS end
+        UserSaves.starting(g.titleId);   // PEANUTS: the save tidy leaves this game's save alone now (UserSaves.tidyAll)
         // PEANUTS begin: Save sync first, then start on the selected display.
         String played = pack;
         dev.peanuts.sync.PeanutsSaveSync.beforeLaunch(this, () -> {
