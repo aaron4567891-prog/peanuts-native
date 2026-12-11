@@ -1,4 +1,4 @@
-# PEANUTS: Red Dead Redemption (Rockstar's RAGE, Switch port by Double Eleven), SDK 15.3.2, NVN. Update v458752 holds the whole game (exefs and the complete RomFS).
+# Red Dead Redemption (Rockstar's RAGE, Switch port by Double Eleven), SDK 15.3.2, NVN. Update v458752 holds the whole game (exefs and the complete RomFS).
 # Started from the NSP script's provisional profile (profile_guess.py); memory keys are the survey's guess until measured on a device (README.md).
 
 # ---- Identity ----
@@ -11,7 +11,7 @@ ipa	RedDeadRedemption.ipa
 app_category	public.app-category.action-games
 
 # ---- Versions ----
-build	v458752	?	main=37531419da7654ec3f5b586693f7f331	sdk=8618895246b420329b77746b960a66ab
+build	v458752	1.0.7	main=37531419da7654ec3f5b586693f7f331	sdk=8618895246b420329b77746b960a66ab
 package	v458752
 shader_versions	v458752
 
@@ -19,7 +19,7 @@ shader_versions	v458752
 # every module main imports from
 modules	main sdk
 romfs_marker	audio_switch.rpf
-zip_store	.bk2:.pkdswitch:.rpf:.metallib
+zip_store	.bk2:.pkdswitch:.rpf
 
 # ---- Memory ----
 # main sets a heap of at most the pool − 64 MB − 1207 MB of bss (counted as used memory): a 2048 MB heap region
@@ -31,22 +31,8 @@ app_pool	0xCD500000
 sys_resource	0x0
 
 # ---- Rendering ----
-# Qualcomm's driver before 512.800 (512.676, Adreno 740): with push descriptors a SIGSEGV in vkResetCommandBuffer (a freed pointer in the driver's own per-command-buffer
-# state is garbage) at the station clock of the opening, in 6 of 6 runs (also with DM_VK_PUSH_DELTA=0, DM_VK_ENC=0, DM_VK_CHUNK=0 or the validation layer, which reported
-# nothing about it); without them past it (README.md). Turnip and newer Qualcomm drivers keep push descriptors. DM_VK_PUSH_DESC still overrides it
+# Qualcomm's driver before 512.800 crashes in vkResetCommandBuffer at the opening with push descriptors, 6 of 6 runs (README.md, Push descriptors on Qualcomm's driver)
 push_desc_qcom_old	off
-
-# ---- Frame rate ----
-# RAGE steps the game by measured time: TIME::Update (main+0x1b4190) takes the system tick delta times the time scale, clamped to 0.0001-0.1 s (its fixed 1/60 step
-# is a debug mode no retail path sets). The 30 fps cap is rage::grcDevice::sm_FrameLock (main+0x20dba20): main+0xbd9618 sets it to 2 at start, the NVN window takes it
-# as its present interval (main+0xbd9c88), and the engine's own 60 fps path reads it (dynamic resolution target 15.7 ms instead of 31.4 ms, frame-time scale 16.7 ms
-# instead of 33.5 ms, Scaleform UI sync, the scripts' fs_GetIs30FPS). The row writes 60 / the cap there (1 at 60, 2 at 30, as the game), from masagrator's FPSLocker
-# Warehouse config for this build (patches/01007820196A6000/37531419DA7654EC.yaml, ALL_FPS); its dynamic-resolution hook is left out, as at 30 and 60 the game's own
-# targets are the ones it computes. Every reader tells 2 from the rest, so 20 (3) would take the 60 fps paths: 30 and 60 only. README.md (Frame rate)
-present_interval	display
-fps_limit	60
-fps_modes	30,60
-fpslocker	37531419da7654ec3f5b586693f7f331	vsync_u32	@0x20dba20	1	0
 
 # ---- Shader split ----
 shader_groups	/shaders.rpf=effects main=main

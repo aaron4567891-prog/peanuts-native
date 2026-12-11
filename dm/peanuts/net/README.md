@@ -1,12 +1,13 @@
 # dm/peanuts/net: online play on Nextendo Network
 
 Games go online on [Nextendo Network](https://nextendo.network), the community replacement for Nintendo's online
-services. Off unless `PN_ONLINE=1` is in the host's environment (`env.txt`), and then only for a game build it is verified
-on: `g_verified` in `pn_net.c`, by main's build ID (today Mario Kart 8 Deluxe 4.0.1, Animal Crossing: New Horizons 3.0.3 and Super Smash Bros. Ultimate 13.0.5).
-Any other game stays offline with a
-`[RED]` line until it is tried with `PN_ONLINE_UNVERIFIED=1` and added there. Off, every network call keeps
-upstream's offline answers (`dm/host/hle_net.c`, `hle_offline.c`, `hle_account.c`). Upstream's local wireless over IP (`DM_COOP`,
-`hle_coop.c`) replaces the same socket calls, so with `DM_COOP` set online play stays off for the run (a `[RED]` line says so).
+services. Off unless `PN_ONLINE=1` is in the host's environment, which only the launcher writes, and then only for a game whose profile
+has an `online_play` row, at the one version Nextendo's signed game catalog accepts (`dev.peanuts.online.NextendoCatalog`). The host
+keeps no list of games: with `PN_ONLINE=1` and the account, the run is online. Off, every network call keeps
+upstream's offline answers (`dm/host/hle_net.c`, `hle_offline.c`, `hle_account.c`). Local wireless over IP (`DM_COOP`,
+`hle_coop.c`) works in the same start: a datagram socket the game makes while its LDN is open (an access point or a station, or
+after `SetLocalNetworkMode(true)`) is the co-op module's virtual socket, every other socket is Android's, and each call tells them
+apart by descriptor (the virtual ones, from `COOP_FD_BASE`, are never handed out for the internet).
 
 ## How
 
@@ -18,7 +19,7 @@ code is left as the rewriter leaves it; what changes is the system it calls.
 |---|---|
 | `pn_net.c` | nifm (the network is up, the phone's address), the SDK's socket calls on Android's sockets, the resolver with Nextendo's DNS redirect (both forms of `addrinfo`, below), nsd's server names, pctl's communication with others (allowed, as on a console without parental controls; upstream refuses it offline) |
 | `pn_ssl.c` | `nn::ssl` and the `nnssl*` C interface on Mbed TLS (`dm/peanuts/third_party/mbedtls`), with the server certificate buffer and ALPN that the SDK's libcurl uses |
-| `pn_npns.c` | `npns:u`, push notifications, as a console whose push channel never delivers anything (a session of upstream's `hle_sf.c`, through its `pn_sf_session` hook) |
+| `pn_npns.c` | `npns:u`, push notifications, as a console whose push channel never delivers anything (a host session of upstream's `hle_sf.c`: `sf_new_session`) |
 | `pn_trust.c`, `pn_nextendo_ca.h` | which server certificates a connection trusts (below); Nextendo Network's published root CA |
 | `pn_account.c` | the network service account as the Nextendo account (PID, id_token with the game's installed version in `tv`); the error applet on the host stack |
 | `pn_friends.c` | the friends calls a game makes around online play: they succeed and change nothing |
@@ -46,13 +47,16 @@ Nextendo's. `PN_NEXTENDO_SERVER` and `PN_NEXTENDO_NAT` replace them.
 Every TLS connection verifies the server's certificate, with its host name (`pn_trust.c`):
 
 - **A connection to an address of the redirect** trusts Nextendo Network's root CA (`pn_nextendo_ca.h`: `romfs/sd/rootCA.pem` of
-  Prelude-Nextendo, the certificate Nextendo publishes for its clients). Its account, `znc` and NAT-check servers present
-  certificates that CA issued for their names, and so do the NEX secure servers (`*.s.n.srv.nintendo.net`). Some of Nextendo's
-  game services still present a self-signed certificate with no host name (`CN=nintendo-private-server`), which a redirected
-  connection alone takes by its pinned public key (SHA-256 of the SubjectPublicKeyInfo; more with `PN_NEXTENDO_PIN`):
-  `770551f1…74b8` for Mario Kart 8 Deluxe's `g2b309e01-lp1.s.n.srv.nintendo.net` (on both addresses), `02baa0f9…b925` for
-  Animal Crossing: New Horizons' island services `api.hac.lp1.acbaa.srv.nintendo.net` (checked 2026-11-16; ACNHRecomp pins the
-  same key). Nothing else is accepted there: another self-signed key, a wrong name or an expired certificate fails.
+  Prelude-Nextendo, the certificate Nextendo publishes for its clients; SHA-256 fingerprint `A6:54:C0:EF:…:C6:6D:49`, as Nextendo's
+  [integration guide](https://wiki.nextendo.network/integration) lists `nextendo-network-ca.pem`). Its account, `znc` and NAT-check servers
+  present certificates that CA issued for their names, and so do the NEX secure servers (`*.s.n.srv.nintendo.net`). Some of Nextendo's
+  game services still present a self-signed certificate with no host name (`CN=nintendo-private-server`), under none of the guide's roots.
+  A redirected connection to such a host, and to that host alone, takes it by the public key pinned to it (SHA-256 of the
+  SubjectPublicKeyInfo; more with `PN_NEXTENDO_PIN`): `770551f1…74b8` for Mario Kart 8 Deluxe's `g2b309e01-lp1.s.n.srv.nintendo.net`
+  (on both addresses), `02baa0f9…b925` for Animal Crossing: New Horizons' island services `api.hac.lp1.acbaa.srv.nintendo.net` (checked
+  2026-11-16; ACNHRecomp pins the same key). The pin forgives only what a self-signed server cannot avoid (an issuer no CA vouches for, no
+  host name in it): an expired certificate, or one not valid yet, still fails. Nothing else is accepted there: another self-signed key, the
+  pinned key for another host, a wrong name or an expired certificate fails.
 - **Any other connection** trusts the phone's system CAs (`/apex/com.android.conscrypt/cacerts`, else
   `/system/etc/security/cacerts`), and neither Nextendo's CA nor the pins.
 
@@ -66,37 +70,76 @@ The DNS redirect, the token layout and the ssl fixes follow citron-nextendo and
 reference only; none of its code is here. Prelude-Nextendo (PolyForm Shield) gives Nextendo's root CA certificate and its
 two server addresses: Nextendo's public data for its clients, not its code (none of that is here either).
 
-## Your own Nextendo application (sign-in)
+This folder began with elliott-groves' Nextendo pull requests (#56, #57 and #66) and was reworked here. Peanuts Online as a whole,
+from this host to the launcher's account, pages and quick menu, was designed and built by davdxpx; the players' guide is
+`peanuts-docs/multiplayer/online/README.md`.
 
-Settings › Online signs in with OAuth 2.0 and PKCE (`dev.peanuts.online.Nextendo`): the password is only ever typed on
-nextendo.network, in the browser. The build carries no Nextendo application of its own; each builder registers one:
+## The account (sign-in)
 
-1. Sign in on [nextendo.network](https://nextendo.network), open [Developers](https://nextendo.network/developers) and
-   create an application: a **public application (desktop / mobile, PKCE)**, which has no secret.
-2. Give it a loopback redirect, `http://127.0.0.1:<port>/callback` with a fixed port of your choice (a registered
-   application's redirect must match exactly), and the scopes `identity friends presence game.matchmaking`.
-3. Build with its public client ID and that port:
-   `./gradlew apk -PnxApp=peanuts -PnxNextendoClientId=nxc_... -PnxNextendoRedirectPort=<port> ...`
+The host takes the signed-in Nextendo account from `PN_NEXTENDO_PID` and `PN_NEXTENDO_TOKEN`, which only the launcher
+writes, from its own sign-in (the next change of this series). Without them online play stays off for the run (a `[RED]`
+line says so), even with `PN_ONLINE=1`.
 
-A build without them shows "This build has no Nextendo application" in Settings › Online instead of signing in.
-The launcher hands `PN_ONLINE`, the account and the country to a verified game build's runs only (`Nextendo.VERIFIED`, the
-same list as the host's `g_verified`; `peanuts/tests/test_online_verified.py` keeps them the same): any other game starts
-offline and never gets the account. A game's own Game settings line `PN_ONLINE_UNVERIFIED=1` lets a developer try it.
-`peanuts/scripts/nextendo-signin.py --client-id nxc_... --port <port>` does the same sign-in from a computer and
-writes the account into the app's `env.txt` over adb (for testing the host side alone).
+The launcher signs players in as one Nextendo application. Its public client ID is not in the source: the release build reads it from
+`NX_NEXTENDO_CLIENT_ID`, a test build gives its own with `-PnxNextendoClientId`, and any other build cannot sign in. Nextendo is off unless the build passes
+`-PnxNextendo=true` (`BuildConfig.NEXTENDO`): off, the app shows and starts nothing of it, carries no client ID and never sets `PN_ONLINE`, and stored sign-ins stay.
+Peanuts Online's surfaces show only while some provider is available (`OnlineArea.anyProvider`).
+Forks and unofficial builds must register their own Nextendo client ID: Nextendo's third-party rules require an app to sign in with its own client ID,
+never under another app's name.
 
-## Settings (`env.txt`)
+The country (`PN_NEXTENDO_COUNTRY`, from the launcher with the account): an ISO 3166-1 alpha-2 code for the flag Mario Kart 8
+Deluxe shows by a player's name (`pn_account.c` answers `LoadCachedNintendoAccountInfo` with it). The player's name is not online
+play's: games take it from Settings › Users (`DM_USERS`, `hle_account.c`) online and offline.
+
+The id_token (`pn_account.c`) carries the game's installed version in its `tv` claim: the profile's display version for this
+exact main, as `GetDisplayVersion` answers it, and no claim for a build the profile does not know. Nextendo's servers check it
+and refuse any version but the one they serve the game at ([integration guide](https://wiki.nextendo.network/integration),
+"Per-game requirements").
+
+## Settings
+
+`PN_ONLINE*` and `PN_NEXTENDO_*` are the launcher's alone (Play together, `peanuts-docs/multiplayer/PLAY-TOGETHER.md`, contract 3): a line that names one in `env.txt`,
+`env-<id>.txt`, Settings › Advanced, Link Play or a game's own lines is refused at the start (`GameActivity.guard`, `dev.peanuts.online.OnlineEnv`), so no file a
+game or a pack brings can start networking or stand in for the account. `PN_NET_TRACE` is a diagnostic switch and may come from `env.txt`.
 
 | Key | Meaning |
 |---|---|
-| `PN_ONLINE=1` | online on, for the verified game builds |
-| `PN_ONLINE_UNVERIFIED=1` | with `PN_ONLINE=1`: online on for any game, to try one that is not verified yet |
+| `PN_ONLINE=1` | online on (the launcher writes it for a game and version its signed catalog accepts) |
 | `PN_NET_TRACE=1` | every socket and ssl call on the game's connections, with its result and the game's call site |
-| `PN_NET_DUMP=1` | the bytes of each TLS read and write (hex and text, the first 2 KB of each, 64 a connection), WebSocket frames unmasked; runs of 24 or more token characters are blanked, so the id_token and the game token never reach the log |
 | `PN_NEXTENDO_SERVER`, `PN_NEXTENDO_NAT` | the redirect's addresses (default: Nextendo Network's) |
-| `PN_NEXTENDO_PIN` | more server keys a redirected connection takes (SHA-256 of the SubjectPublicKeyInfo, 64 hex digits, comma-separated), for a Nextendo server whose self-signed key changed |
-| `PN_NEXTENDO_COUNTRY` | the account's country, an ISO 3166-1 alpha-2 code (`US`, `GB`, ...): Mario Kart 8 Deluxe's flag (Settings › Online › Country) |
-| `PN_NEXTENDO_PID`, `PN_NEXTENDO_TOKEN` | the signed-in account: Settings › Online hands it to each run (`peanuts/scripts/nextendo-signin.py` writes it from a computer); never logged |
+| `PN_NEXTENDO_PIN` | more pinned server keys, each for one host: `host=key`, comma-separated (the key: SHA-256 of the SubjectPublicKeyInfo, 64 hex digits), for a Nextendo server whose self-signed key changed |
+| `PN_NEXTENDO_PID`, `PN_NEXTENDO_TOKEN` | the signed-in account, from the launcher; never logged |
+| `PN_NEXTENDO_COUNTRY` | the account's country, an ISO 3166-1 alpha-2 code (`US`, `GB`, ...): Mario Kart 8 Deluxe's flag |
+
+## Threads
+
+A game calls these from several threads at once, and closes or destroys what another thread still waits in:
+
+- A socket call holds the game's socket for the call (`fd_get` and `fd_put` in `pn_net.c`). A Close during a call frees the game's
+  number at once and shuts Android's socket down while it still holds the lock, so no new socket can have taken that number; the
+  waiting call wakes with EBADF, and the last call's end closes Android's socket. Until then neither the slot nor Android's number is
+  handed out again. Poll and Select hold each of their sockets the same way: one closed during the wait reports POLLNVAL (Poll) or
+  readable (Select), never another socket's state.
+- An ssl connection (`pn_ssl.c`) has a reference count and a lock. Mbed TLS's context is used under the lock alone; the waits for
+  the socket, Poll's among them, let the lock go. Destroy frees the connection after the last call has left it, and shuts its socket
+  down under the global lock. A second writer waits while another writer's record is half sent: Mbed TLS finishes a record only
+  with its own writer's data.
+- Blocking waits release the game core in 100 ms slices (`pn_wait`), as `hle_net.c` does.
+
+`dm/host/tests/t_pn_net_coop.c` and `t_pn_ssl_destroy.c` (built with the address and undefined-behaviour sanitizers) check these
+on Linux; each check failed against the code before its fix.
+
+## The quick menu
+
+The quick menu's Online card asks the host two things (`dm/peanuts/peanuts_services.c`, Android only):
+
+- `Bridge.onlineState`: `tls_ok N tls_failed N connect_failed N tls_open N session 0|1`. The run's finished and failed TLS
+  handshakes, the game's failed connects, the TLS connections open now (Mario Kart 8 Deluxe keeps one to Nextendo through its online
+  menus and closes it when the player leaves them), and whether the game has declared its online play open
+  (`DeclareOpenOnlinePlaySession` until `DeclareCloseOnlinePlaySession`, `pn_friends.c`).
+- `Bridge.onlinePlayers`: the in-game names of the players the game registered (`AddPlayHistory`), one a line, at most the last 12,
+  until the game closes its session. They come from other players: kept as printable text of the Basic Multilingual Plane only (no
+  controls, line breaks, zero-width or direction marks, no 4-byte forms), without repeats or the player's own name, and never logged.
 
 ## Status
 
@@ -104,7 +147,7 @@ writes the account into the app's `env.txt` over adb (for testing the host side 
   TLS 1.3 (certificate `CN=nintendo-private-server`; not verified then, see 2026-11-16), the WebSocket upgrade (`101 Switching
   Protocols`) and the login exchange. Without a signed-in account the server turns the login away (error
   2306-0805). Next: sign-in (a Nextendo client ID for Peanuts), then matchmaking and Pia's peer-to-peer.
-- 2026-11-13: signed in from Settings › Online (`dev.peanuts.online.Nextendo`), Mario Kart 8 Deluxe logs in and reaches its
+- 2026-11-13: signed in (with the launcher's sign-in that follows this change), Mario Kart 8 Deluxe logs in and reaches its
   online menu: the game-server session stays up, and Pia's NAT check gets its answers from both of Nextendo's
   responders (UDP, `MSG_DONTWAIT` as FreeBSD's 0x80).
 - 2026-11-13: with the friends calls answered (`pn_friends.c`: `DeclareOpenOnlinePlaySession`, `AddPlayHistory`, ...;
@@ -131,19 +174,21 @@ writes the account into the app's `env.txt` over adb (for testing the host side 
   fills, so it is answered here too); once online the game connects to `npns:u` itself and aborted on upstream's "not registered";
   the typed `addrinfo` above; and the island services' own self-signed key, pinned. Mario Kart 8 Deluxe 4.0.1 online again
   afterwards: the same sign-in, NAT check and races (5.7 MB of Pia traffic each way), and the same `[RED]` lines as before.
-- 2026-11-20, on the AYN Thor with Super Smash Bros. Ultimate 13.0.5 (tried with `PN_ONLINE_UNVERIFIED=1`): two things stood in the way, each fixed here.
-  Its game server, `g23380901-lp1.s.n.srv.nintendo.net` (on `51.178.29.194`), presents a self-signed key of its own (`d2e7388e…b30e`), now pinned: before, the
-  handshake was refused and the game showed 2306-0502. Then its login answered `Authentication::ApplicationVersionIsOld` (`0x80680013`, the game's 2306-0819):
-  Nextendo's NEX core reads the installed game version from the id_token's `tv` claim ([developer reference](https://wiki.nextendo.network/developers),
-  "The BAAS id_token built by the emulator") and refuses any but the version it serves; the host's token had none. `tv` is now the profile's display version
-  for this exact main (as `GetDisplayVersion` answers it), left out for a build the profile does not know. Mario Kart 8 Deluxe 4.0.1 and Animal Crossing 3.0.3
-  were taken without it; they get it now too. With both fixes (verified, no extra lines) it signs in, passes Pia's NAT check (both of Nextendo's responders) and
-  plays an online battle (about 345 KB of Pia traffic each way), with no certificate refused and no error. Open: Battle Arenas not tried; Smash's BCAT data is
-  not served (Nextendo: without it the main menu's banner asks to connect to the Internet).
 - Open (Animal Crossing): visiting another island is not tested (it needs another player). Nextendo has no push server, so
   best-friend messages and requests show only when the game reads its lists again. The network service account ID is the
   Nextendo PID; ACNHRecomp gives the account's `baasUserID` (`nsa` of `/api/me`), which friend lists match on. The SDK's libcurl
   calls a non-blocking `DoHandshake` in a loop without polling: about 57,000 calls (0.4 s) for one handshake to
   `api-lp1.znc.srv.nintendo.net`.
+- 2026-12-08, Mario Kart 8 Deluxe 4.0.1 on the AYN Thor (Android 13) and a phone (Android 17), each with its own Nextendo account:
+  Worldwide races, first the Thor alone, then both devices in one room. A race moved about 4.9 MB of Pia traffic each way. The quick
+  menu's card says Connected in the online menus and Playing online in a room. Error 2618-0201 came twice, each time when the NAT
+  check's UDP got only part of its answers or none (1280 bytes out and 320 in; 640 out and none in); the next try passed. One race
+  ended with the game's communication error and no socket error on this side: the game closed its UDP socket itself.
 - Open: a Poll that mixes the game's sockets with upstream's eventfds reports nothing for the eventfds; ssl calls on
   a connection after its Destroy fail (`cn_id`), which Mario Kart only does while tearing down.
+- Open: friends in the game. `GetFriendList` answers an empty list, so Mario Kart 8 Deluxe's Friends menu shows nobody and rooms
+  with friends don't work. It needs the launcher's Nextendo friends handed to the host, and the game's presence data
+  (`UserPresence::SetAppField`) carried through Nextendo, which is not checked yet.
+- Open, not tested on a device: Peanuts Local and Online in one start on two devices; standby and quitting in the middle of an online
+  race. `onlinePlayers` takes `AddPlayHistory`'s first name as the other player's (switchbrew's order); the first device run listed
+  nobody, and the log of the next one says per name whether it was kept or why not.

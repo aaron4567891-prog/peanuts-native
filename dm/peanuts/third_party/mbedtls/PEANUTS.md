@@ -1,11 +1,8 @@
 # Mbed TLS (for dm/peanuts/net)
 
-- Version: 3.6.7 (LTS), the release archive `mbedtls-3.6.7.tar.bz2` from
-  <https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.7>, SHA-256
-  `a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6` (checked against the release's own sum file).
-- Kept: `include/` and `library/*.c`, `library/*.h`, `LICENSE`, unmodified. Left out: programs, tests, docs, scripts,
-  `3rdparty/` (the default configuration builds none of it), and `include/CMakeLists.txt`.
-- License: Apache-2.0 OR GPL-2.0-or-later (`LICENSE`), compatible with this project's GPL-3.0-or-later.
-- Configuration: the default `include/mbedtls/mbedtls_config.h`, plus `dm/peanuts/net/pn_mbedtls_config.h` through
-  `MBEDTLS_USER_CONFIG_FILE` (threading on pthreads). Built by `android/host/CMakeLists.txt` (`-O2 -w`).
-- Used by: `dm/peanuts/net/pn_ssl.c` (TLS), `pn_account.c` (the id_token's RSA key and signature).
+- Version: 3.6.8 (LTS), tag `mbedtls-3.6.8` of <https://github.com/Mbed-TLS/mbedtls>. Its release archive
+  `mbedtls-3.6.8.tar.bz2` has the SHA-256 `bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b`.
+- Kept: `include/` (without `include/CMakeLists.txt`), `library/*.c`, `library/*.h` and `LICENSE`. Every file is byte for byte
+  the tag's: 273 files, their git blob ids compared with the tag's tree.
+- Left out: programs, tests, docs, scripts, `3rdparty/` and the build files. The default configuration builds none of them.
+- License: Apache-2.0 OR GPL-2.0-or-later (`LICENSE`).

@@ -3,7 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 // The vertex module w (nw words) with the vec4 float Input variables at the locations of umask retyped as uvec4 and those of smask as ivec4, every load of them bit-cast back
-// to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err
+// to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err.
+// PEANUTS: bit VKA_VIN_CVT + n of either mask: location n (also in the low bits) is converted to float instead (an integer read as float, fetched as integers)
+#define VKA_VIN_CVT 16
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn);
 // Subgroup operations and built-ins rewritten as subgroups of one invocation, for a stage the device runs none in (vka_spvpatch.c). A malloc'd copy (*out_nw words,
 // *changed = 1), NULL with err empty when the module has none, NULL with the reason in err when it cannot be rewritten
@@ -70,11 +72,20 @@ uint32_t *vka_spv_precise_depth(const uint32_t *words, size_t count, size_t *out
 // every source lane in its quad) made quad swaps and broadcasts, which keep helper invocations (vka_spvpatch.c vka_spv_quad_shfl). A malloc'd copy (*out_nw words; *sites
 // the calls replaced); NULL with err empty when there is none, NULL with the reason in err when it cannot be rewritten
 uint32_t *vka_spv_quad_shfl(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
-// Multi-target global-memory helpers that bounds-check a non-c0 uniform-buffer pointer (SBUF_UBO) using Cbuf(slot, off+2) as a buffer size before falling back to GMEM_MAP:
-// game UBOs carry raw 64-bit pointers without a size word, so the following UBO word falsely matches addresses in other pools and reads out of bounds (returning 0) instead of
-// reaching GMEM_MAP. Bypass those checks so the helper goes directly to its GMEM_MAP fallback. NULL with err empty when nothing matches.
-uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint64_t sbuf_ubo_mask, uint32_t gmem_binding, size_t *out_nw, int *sites, char *err, size_t errn);
-// Constant read extent (in 16-byte vec4 elements, 1..4096; 0 = dynamic/unknown) of each set-0 CBUF binding (base_binding + slot, slot in cbuf_mask) that has Ryujinx's
-// uniform struct { vec4[N] } (ArrayStride 16) layout and is only indexed by compile-time constants. Lets ubo_desc shadow only the bytes the shader can read.
-void vka_spv_cbuf_extents(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint16_t ext_vec4[64]);
+// Compute shaders with NOSLOT 32-element storage image arrays (cp_i*_cb0_40000000_) whose index loads a handle from a constant byte offset of a UBO_PTR buffer:
+// each distinct (array binding, UBO slot, byte offset) becomes a scalar storage image variable at a dedicated Set 0 binding (vka_spvpatch.c vka_spv_cs_img_ubo).
+typedef struct {
+    uint32_t binding;     // Set 0 binding of the scalar storage image variable
+    uint32_t orig_bind;   // Set 0 binding of the replaced NOSLOT storage image array
+    int16_t ubo_reg;      // UBO slot (from UBO_PTR binding's reg)
+    uint16_t ubo_off;     // byte offset into that UBO
+    uint8_t writes;       // 1 when the loaded image is passed to OpImageWrite or OpImageTexelPointer
+} vka_csimg_site;
+uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
+                             const uint32_t *ubo_ptr_binds, const int16_t *ubo_ptr_regs, int n_uboptr,
+                             uint32_t c0_binding,
+                             const uint32_t *noslot_binds, int n_noslot,
+                             uint64_t used_bind_mask,
+                             vka_csimg_site *sites, int max_sites, int *nsites,
+                             size_t *out_nw, char *err, size_t errn);
 // PEANUTS end

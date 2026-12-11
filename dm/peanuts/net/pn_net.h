@@ -30,7 +30,17 @@ void *pn_upstream(const char *name);          // upstream's forced implementatio
 // The host name a redirected address stands in for (DNS redirect in pn_net.c), for SSL's server name; NULL when the address was never redirected. Network byte order
 const char *pn_redirected_host(uint32_t addr);
 int pn_sock_host(int g);     // Android's descriptor behind the game's socket g, or -1 (pn_net.c)
+unsigned pn_net_connect_failed(void);   // the game's connects that failed this run (pn_net.c), for pn_online_state
+size_t pn_online_state(char *out, size_t cap);   // "tls_ok N tls_failed N connect_failed N tls_open N session 0|1" (pn_ssl.c): the quick menu's Online card (Bridge.onlineState)
+int pn_online_session(void);   // the game declared its online play open (pn_friends.c)
+size_t pn_online_players(char *out, size_t cap);   // the in-game names of the players the game met online, one a line (pn_friends.c, Bridge.onlinePlayers)
 int pn_sock_close(int g);    // closes the game's socket g as its Close would (pn_net.c)
+int pn_sock_nonblocking(int g);   // the game's socket g is non-blocking (its O_NONBLOCK); Android's socket behind it always is (pn_net.c)
+// A blocking wait of a game's thread: poll in slices of at most 100 ms, each a native wait that releases the thread's core (hle_thread.c dm_thread_native_wait), with no
+// lock held; until something is ready or ms have passed (< 0: no end). pn_wait returns as poll; pn_wait_fd the one descriptor's revents, 0 at the timeout, -1 failed
+struct pollfd;
+int pn_wait(struct pollfd *p, unsigned n, int64_t ms);
+int pn_wait_fd(int h, short events, int64_t ms);
 
 // pn_ssl.c
 int pn_ssl_pending(int g);                                   // decrypted bytes waiting in the ssl connections over the game's socket g (socket Poll counts them as readable)

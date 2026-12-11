@@ -3,8 +3,8 @@
 // The network service account is the Nextendo account: its ID is the Nextendo PID, and its id_token is a BAAS-shaped JWT (RS256) whose "nnex" claim carries Nextendo's
 // signed 24-hour game token, which the game servers verify. The JWT's own signature is checked by no server but Splatoon 2, so a key made on the phone for this run does
 // (the token layout of Nextendo's reference emulator, Ryujinx-Nextendo, as citron-nextendo and Lemon build it, GPL-3.0-or-later).
-// The PID and game token come from PN_NEXTENDO_PID / PN_NEXTENDO_TOKEN (Settings › Online's sign-in, or peanuts/scripts/nextendo-signin.py). Without them the account is
-// 0xcafe (as in Lemon) and "nnex" is empty: the servers turn it away, which still shows the game got that far. Neither value is ever logged.
+// The PID and game token come from PN_NEXTENDO_PID / PN_NEXTENDO_TOKEN (the launcher's sign-in). Without them online play stays off for the run (pn_online,
+// pn_net.c), so 0xcafe below is never sent. Neither value is ever logged.
 //
 // Also the error applet, on the big host stack: upstream's hooks (hle_offline.c, hle_misc.c) print on the game thread's own stack, and Mario Kart 8 Deluxe's main thread
 // reaches nn::err::ShowError(const ErrorResultVariant &) online with too little of it left: Android's vfprintf ran into the guard page (sig 11 in libc, sp just above the
@@ -46,12 +46,33 @@ PN_FORCE_BIG("_ZN2nn3err9ShowErrorERKNS0_18ErrorResultVariantE", WHY ": error ap
 
 // ---------- the Nextendo identity ----------
 static uint64_t g_pid = 0xcafe; static char g_nex[2048];
+static pthread_mutex_t g_nex_mu = PTHREAD_MUTEX_INITIALIZER;   // g_nex: a new game token can come in during the run (nxhost_nextendo_token)
 static pthread_once_t g_id_once = PTHREAD_ONCE_INIT;
-static void id_init(void) {
+static int token_ok(const char *t) {   // the game token goes into the id_token's JSON unescaped: printable, no quote or backslash, and it fits
+    size_t n = t ? strlen(t) : 0;
+    if (!n || n >= sizeof g_nex) return 0;
+    for (const char *c = t; *c; c++) if ((unsigned char)*c < 0x21 || *c == 0x7f || *c == '"' || *c == '\\') return 0;
+    return 1;
+}
+static int g_renewed;   // a renewed token came in (nxhost_nextendo_token): the start line's older one does not replace it. Under g_nex_mu
+static void id_init(void) {   // at the first sign-in, after start has set the environment
     const char *p = getenv("PN_NEXTENDO_PID"), *t = getenv("PN_NEXTENDO_TOKEN");
-    if (p && *p) g_pid = strtoull(p, NULL, 0);
-    if (t) snprintf(g_nex, sizeof g_nex, "%s", t);
-    LOG("online: account: %s, %s", g_pid != 0xcafe ? "a Nextendo PID" : "no Nextendo PID (0xcafe: the servers will turn it away)", g_nex[0] ? "a game token" : "no game token");
+    if (p && *p) g_pid = strtoull(p, NULL, 10);   // the launcher writes it in decimal: a leading 0 is no octal
+    pthread_mutex_lock(&g_nex_mu);
+    if (!g_renewed && token_ok(t)) snprintf(g_nex, sizeof g_nex, "%s", t);
+    else if (!g_renewed && t && *t) LOG("[RED] online: account: the game token from the launcher is not one (its length or characters): left out");
+    int have = g_nex[0] != 0;
+    pthread_mutex_unlock(&g_nex_mu);
+    LOG("online: account: %s, %s", g_pid != 0xcafe ? "a Nextendo PID" : "no Nextendo PID (0xcafe: the servers will turn it away)", have ? "a game token" : "no game token");
+}
+// A game token renewed during the run: Nextendo's game token lasts 24 hours and a start takes one with 4 left, so a run that outlives it would fail its next
+// sign-in (after a disconnect, or a new online session). The game's process asks Nextendo for a new one before the old one runs out and hands it here
+// (dev.nxnative.android.Native.nextendoToken, nxlaunch.c); the next id_token carries it. Never logged. It does not read the environment itself: a call before
+// start has set it would have settled the account (PID) on none for the whole run, so id_init stays the first sign-in's
+__attribute__((visibility("default"))) void nxhost_nextendo_token(const char *t) {
+    if (!token_ok(t)) { LOG("[RED] online: account: a renewed game token that is not one (its length or characters): the old one stays"); return; }
+    pthread_mutex_lock(&g_nex_mu); snprintf(g_nex, sizeof g_nex, "%s", t); g_renewed = 1; pthread_mutex_unlock(&g_nex_mu);
+    LOG("online: account: a renewed game token");
 }
 
 static size_t b64url(const unsigned char *in, size_t n, char *out, size_t cap) {
@@ -73,7 +94,8 @@ static void key_init(void) {   // RSA-2048, made once per run (a second or two o
     LOG("online: account: id_token signing key %s (%lld ms)", g_key_ok ? "made" : "[RED] could not be made", (long long)((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000));
 }
 
-// The game's installed display version ("13.0.5"), for the id_token's "tv" claim: the profile's build row for this exact main, as nn::oe::GetDisplayVersion
+// The id_token: header and claims as Ryujinx-Nextendo / citron-nextendo / Lemon make them
+// The game's installed display version ("4.0.1"), for the id_token's "tv" claim: the profile's build row for this exact main, as nn::oe::GetDisplayVersion
 // answers it (hle_sdk16.c), but with no "1.0.0" fallback: an unknown build gets no claim rather than a wrong one. NULL then.
 static const char *installed_version(void) {
     const char *v = NULL, *bid = dm_main_build();
@@ -88,10 +110,10 @@ static const char *installed_version(void) {
     return v;
 }
 
-// The id_token: header and claims as Nextendo's developer reference lists them (wiki.nextendo.network/developers, "The BAAS id_token built by the emulator"),
-// the layout of Ryujinx-Nextendo / citron-nextendo / Lemon. "tv" is the installed display version: Nextendo's NEX core reads it from the login's extra data
-// and refuses a login without the exact version it serves the game at (Super Smash Bros. Ultimate: Authentication::ApplicationVersionIsOld, 0x80680013,
-// shown as 2306-0819; Mario Kart 8 Deluxe 4.0.1 and Animal Crossing 3.0.3 were taken without it).
+// The id_token: header and claims as Nextendo's developer reference lists them (wiki.nextendo.network/integration, the authentication reference), the layout of
+// Ryujinx-Nextendo / citron-nextendo / Lemon. "tv" is the installed display version: the server checks it and refuses any version but the one it serves the game
+// at ("Online play needs one exact version of each game", Nextendo's integration guide). Super Smash Bros. Ultimate's login without it answered
+// Authentication::ApplicationVersionIsOld (0x80680013, shown as 2306-0819); Mario Kart 8 Deluxe 4.0.1 was taken without it then.
 static int make_token(char *out, size_t cap) {
     pthread_once(&g_id_once, id_init); pthread_once(&g_key_once, key_init);
     if (!g_key_ok) return -1;
@@ -103,12 +125,13 @@ static int make_token(char *out, size_t cap) {
     const char *tv = installed_version();
     static _Atomic int tv_logged;
     if (!atomic_exchange(&tv_logged, 1)) LOG("online: account: id_token's installed version (tv) %s", tv ? tv : "[RED] not known for this build: left out");
-    char head[256], *body = malloc(4096); if (!body) return -1;
+    char head[256], *body = malloc(4096), nex[sizeof g_nex]; if (!body) return -1;
+    pthread_mutex_lock(&g_nex_mu); memcpy(nex, g_nex, sizeof nex); pthread_mutex_unlock(&g_nex_mu);
     snprintf(head, sizeof head, "{\"alg\":\"RS256\",\"kid\":\"nextendo-baas-key-1\",\"typ\":\"id_token\",\"jku\":\"%s\"}", jku);
     snprintf(body, 4096, "{\"sub\":\"%s\",\"aud\":\"ed9e2f05d286f7b8\",\"iss\":\"%s\",\"typ\":\"id_token\",\"iat\":%lld,\"exp\":%lld,\"jku\":\"%s\",\"jti\":\"%s\","
              "\"di\":\"%s\",\"sn\":\"XAW10000000000\",\"bs:did\":\"%s\",\"hm\":true,"
              "\"nintendo\":{\"dt\":\"NX Prod 1\",\"pc\":\"HAC\",\"di\":\"%s\",\"sn\":\"XAW10000000000\",\"ist\":false},%s%s%s\"nnex\":\"%s\"}",
-             sub, iss, now, now + 3 * 60 * 60, jku, jti, di, bsdid, di, tv ? "\"tv\":\"" : "", tv ? tv : "", tv ? "\"," : "", g_nex);
+             sub, iss, now, now + 3 * 60 * 60, jku, jti, di, bsdid, di, tv ? "\"tv\":\"" : "", tv ? tv : "", tv ? "\"," : "", nex);
     size_t k = b64url((const unsigned char *)head, strlen(head), out, cap);
     if (!k || k + 2 >= cap) { free(body); return -1; }
     out[k++] = '.';
@@ -148,15 +171,15 @@ PN_FORCE_BIG("_ZN2nn7account37LoadNetworkServiceAccountIdTokenCacheEPmPcmRKNS0_1
 // The Nintendo Account's cached info, for its country: Mario Kart 8 Deluxe shows a player's flag from CachedNintendoAccountInfo::GetCountry, and upstream's answer (no
 // Nintendo Account, 2162-0001) left it with none. CachedNintendoAccountInfo, as the SDK's getters read it (Mario Kart 8 Deluxe's SDK 4.4: GetBirthday, GetGender and
 // GetCountry return the object at +0x00, +0x10 and +0x20, with the string's length from a bounded strlen of 16, 8 and 4): the birthday, the gender, and the country as
-// an ISO 3166-1 alpha-2 code, which PN_NEXTENDO_COUNTRY gives (Settings › Online › Country). The birthday and gender are left empty. Without PN_NEXTENDO_COUNTRY,
-// upstream's answer.
+// an ISO 3166-1 alpha-2 code, which PN_NEXTENDO_COUNTRY gives (the launcher's, dev.peanuts.online.Nextendo.country). The birthday and gender are left empty. Without
+// PN_NEXTENDO_COUNTRY, upstream's answer. The player's name is not this file's: the game asks GetNickname, which hle_account.c answers from Settings › Users (DM_USERS)
 PN_FORCE_BIG("_ZN2nn7account29LoadCachedNintendoAccountInfoEPNS0_25CachedNintendoAccountInfoERKNS0_10UserHandleEPvm", WHY ": the account's country (PN_NEXTENDO_COUNTRY)", Result, pn_acc_NaInfo, void *info, const void *u, void *buf, uint64_t n) {
     const char *cc = getenv("PN_NEXTENDO_COUNTRY");
     int ok = cc && strlen(cc) == 2 && cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z';
     static _Atomic int once;
     if (ok && info) {
         memset(info, 0, 0x24); memcpy((char *)info + 0x20, cc, 2);
-        if (!atomic_exchange(&once, 1)) LOG("online: account LoadCachedNintendoAccountInfo: country %s", cc);
+        if (!atomic_exchange(&once, 1)) LOG("online: account LoadCachedNintendoAccountInfo: the account's country (PN_NEXTENDO_COUNTRY; not written to the log)");
         return RES_OK;
     }
     Result r = UP(Result (*)(void *, const void *, void *, uint64_t), "_ZN2nn7account29LoadCachedNintendoAccountInfoEPNS0_25CachedNintendoAccountInfoERKNS0_10UserHandleEPvm")(info, u, buf, n);

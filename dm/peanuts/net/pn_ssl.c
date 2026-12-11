@@ -27,7 +27,6 @@
 #include <unistd.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
-#include <ctype.h>
 #include <mbedtls/error.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
@@ -70,40 +69,73 @@ typedef struct { const void *key; uint64_t id; } ctx_t;
 typedef struct {
     const void *key; uint64_t id, ctx_id;
     int gfd, hfd;                                    // the game's socket, and the duplicate the connection works on
-    char host[256]; int do_not_close, handshaken, setup;
+    char host[256]; int do_not_close, handshaken, setup, nb;   // nb: the connection's IoMode is non-blocking
     Result last, verify;                             // verify: the handshake's certificate result (GetVerifyCertError)
     pn_trust_t trust;
     mbedtls_ssl_context ssl; mbedtls_ssl_config conf;
     unsigned char peek[16384]; size_t npeek, opeek;  // Peek's data, handed out by the next Read
     uint64_t rx, tx;
-    unsigned dumps;   // PN_NET_DUMP lines so far
     char *cert_buf; uint32_t cert_cap, cert_size;    // SetServerCertBuffer's buffer, and the size of the server certificate the handshake put in it
     char alpn[8][64]; const char *alpn_list[9];      // SetNextAlpnProto's protocols, offered at the handshake (NULL-terminated)
     int alpn_asked;
+    // A game's threads can use one connection at once (a reader and a writer) and Destroy it while another waits in it: each call holds a reference and the
+    // connection's lock (CONN, conn_get / conn_put), Mbed TLS's context is used under the lock alone, the waits for the socket let the lock go, and Destroy
+    // frees the connection only after the last call has left it (dead: Destroyed, its calls end with R_NO_SOCKET)
+    pthread_mutex_t mu; int refs, failed; _Atomic int dead;   // refs under g_mu; failed: the handshake failed for good (Mbed TLS takes no second try on it)
+    int writing;   // under mu: a blocking Write waits for the socket with its record half sent (tls_write)
 } conn_t;
 enum { MAXOBJ = 64 };
 static ctx_t *g_ctx[MAXOBJ]; static conn_t *g_conn[MAXOBJ];
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_next_id = 1;
+static _Atomic unsigned g_tls_ok, g_tls_failed;   // the run's finished and failed handshakes (pn_online_state)
+static _Atomic int g_tls_open;   // connections with a finished handshake not destroyed yet: the game is in its online menus while one is open
 static ctx_t *ctx_of(const void *self) {
     pthread_mutex_lock(&g_mu); ctx_t *r = NULL;
     for (int i = 0; i < MAXOBJ && !r; i++) if (g_ctx[i] && g_ctx[i]->key == self) r = g_ctx[i];
     pthread_mutex_unlock(&g_mu); return r;
 }
-static conn_t *conn_of(const void *self) {
+static void conn_free(conn_t *c);
+static conn_t *conn_get(const void *self) {   // the connection with a reference and its lock held, or NULL
     pthread_mutex_lock(&g_mu); conn_t *r = NULL;
     for (int i = 0; i < MAXOBJ && !r; i++) if (g_conn[i] && g_conn[i]->key == self) r = g_conn[i];
-    pthread_mutex_unlock(&g_mu); return r;
+    if (r) r->refs++;
+    pthread_mutex_unlock(&g_mu);
+    if (r) pthread_mutex_lock(&r->mu);
+    return r;
 }
-int pn_ssl_pending(int gfd) {
+static void conn_put(conn_t **pc) {   // the end of conn_get's call (a cleanup: every return passes here)
+    conn_t *c = *pc; if (!c) return;
+    pthread_mutex_unlock(&c->mu);
+    pthread_mutex_lock(&g_mu); int last = --c->refs == 0 && atomic_load(&c->dead); pthread_mutex_unlock(&g_mu);
+    if (last) conn_free(c);
+}
+int pn_ssl_pending(int gfd) {   // lock order: g_mu, then a connection's lock (no call takes g_mu while it holds one)
     int n = 0;
     pthread_mutex_lock(&g_mu);
-    for (int i = 0; i < MAXOBJ; i++) { conn_t *c = g_conn[i]; if (c && c->gfd == gfd && c->handshaken) n += (int)(c->npeek - c->opeek) + (int)mbedtls_ssl_get_bytes_avail(&c->ssl); }
+    for (int i = 0; i < MAXOBJ; i++) {
+        conn_t *c = g_conn[i]; if (!c || c->gfd != gfd) continue;
+        pthread_mutex_lock(&c->mu);
+        if (c->handshaken) n += (int)(c->npeek - c->opeek) + (int)mbedtls_ssl_get_bytes_avail(&c->ssl);
+        pthread_mutex_unlock(&c->mu);
+    }
     pthread_mutex_unlock(&g_mu); return n;
 }
 
 // ---------- the TLS session ----------
-static int nonblocking(const conn_t *c) { int f = fcntl(c->hfd, F_GETFL); return f >= 0 && (f & O_NONBLOCK); }
+// Android's socket under a connection is always non-blocking (pn_net.c), so Mbed TLS's callbacks never block: they answer WANT_READ / WANT_WRITE. A connection in the
+// blocking IoMode then waits for its socket in pn_wait's slices (the core released, no lock held) and goes on; a non-blocking one answers WouldBlock
+static int nonblocking(const conn_t *c) { return c->nb; }
+static Result io_wait(conn_t *c, int want) {   // 0 to go on, else the result to give up with. Called with the connection's lock, which it lets go while it waits
+    if (nonblocking(c)) return c->last = R_WOULD_BLOCK;
+    int h = c->hfd;   // read under the lock: a SetSocketDescriptor on another thread may change it while this one waits
+    pthread_mutex_unlock(&c->mu);
+    int r = pn_wait_fd(h, want == MBEDTLS_ERR_SSL_WANT_READ ? POLLIN : POLLOUT, -1), e = errno;
+    pthread_mutex_lock(&c->mu);
+    if (atomic_load(&c->dead)) return c->last = R_NO_SOCKET;   // Destroyed while it waited (cn_destroy shut the socket down to wake it)
+    if (r < 0) { LOG("online: ssl %llu (%s): wait for the socket: %s", (unsigned long long)c->id, c->host, strerror(e)); return c->last = R_INTERNAL; }
+    return 0;
+}
 static int bio_send(void *p, const unsigned char *b, size_t n) {
     conn_t *c = p; long r = send(c->hfd, b, n, MSG_NOSIGNAL);
     if (r >= 0) return (int)r;
@@ -130,12 +162,13 @@ static Result tls_setup(conn_t *c) {
     int r = mbedtls_ssl_config_defaults(&c->conf, MBEDTLS_SSL_IS_CLIENT, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
     if (r) { tls_err(c, "config", r); return R_INTERNAL; }
     char red[128]; const char *rp = redirected_for(c); if (rp) snprintf(red, sizeof red, "%s", rp);
+    const char *sni = server_name(c, rp ? red : NULL);
     c->trust.redirected = rp != NULL;
+    snprintf(c->trust.host, sizeof c->trust.host, "%s", sni ? sni : "");   // a pinned key counts for this host alone (pn_trust.c)
     pn_trust_conf(&c->conf, &c->trust);
     mbedtls_ssl_conf_rng(&c->conf, pn_random, NULL);
     if (c->alpn_list[0] && (r = mbedtls_ssl_conf_alpn_protocols(&c->conf, c->alpn_list))) { tls_err(c, "ALPN", r); return R_INTERNAL; }
     if ((r = mbedtls_ssl_setup(&c->ssl, &c->conf))) { tls_err(c, "setup", r); return R_INTERNAL; }
-    const char *sni = server_name(c, rp ? red : NULL);
     if (sni && (r = mbedtls_ssl_set_hostname(&c->ssl, sni))) { tls_err(c, "server name", r); return R_INTERNAL; }
     if (sni && sni != c->host) snprintf(c->host, sizeof c->host, "%s", sni);
     mbedtls_ssl_set_bio(&c->ssl, c, bio_send, bio_recv, NULL);
@@ -144,11 +177,12 @@ static Result tls_setup(conn_t *c) {
 static Result handshake(conn_t *c) {
     if (c->hfd < 0) return c->last = R_NO_SOCKET;
     if (c->handshaken) return RES_OK;
+    if (c->failed) return c->last = R_INTERNAL;   // a failed handshake stays failed: Mbed TLS's context takes no second try
     if (!c->setup && tls_setup(c)) return c->last = R_INTERNAL;
     for (;;) {
         int r = mbedtls_ssl_handshake(&c->ssl);
         if (!r) break;
-        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { if (nonblocking(c)) return c->last = R_WOULD_BLOCK; continue; }
+        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { Result w = io_wait(c, r); if (w) return w; continue; }
         tls_err(c, "handshake", r);
         uint32_t f = mbedtls_ssl_get_verify_result(&c->ssl);
         if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED && f && f != (uint32_t)-1) {
@@ -157,57 +191,42 @@ static Result handshake(conn_t *c) {
             LOG("online: ssl %llu (%s): server certificate refused (checked against %s): %s", (unsigned long long)c->id, c->host, pn_trust_how(&c->trust), why);
             c->verify = R_INTERNAL;
         }
+        c->failed = 1; atomic_fetch_add(&g_tls_failed, 1);
         return c->last = R_INTERNAL;
     }
-    c->handshaken = 1;
+    c->handshaken = 1; atomic_fetch_add(&g_tls_ok, 1); atomic_fetch_add(&g_tls_open, 1);
     char subj[256] = "(none)"; const mbedtls_x509_crt *crt = mbedtls_ssl_get_peer_cert(&c->ssl);
     if (crt) mbedtls_x509_dn_gets(subj, sizeof subj, &crt->subject);
     LOG("online: ssl %llu to %s: %s, %s; server certificate %s, verified by %s", (unsigned long long)c->id, c->host[0] ? c->host : "(no name)",
         mbedtls_ssl_get_version(&c->ssl), mbedtls_ssl_get_ciphersuite(&c->ssl), subj, pn_trust_how(&c->trust));
     return c->last = RES_OK;
 }
-static void first_line(const char *what, conn_t *c, const char *b, size_t n, int request) {   // an HTTP request's method and path (no query: it can carry tokens), or the answer's status line
-    if (n < 5) return;
-    size_t k = 0; while (k < n && k < 120 && b[k] != '\r' && b[k] != '\n' && !(request && b[k] == '?')) k++;
-    if (request ? (!memcmp(b, "GET ", 4) || !memcmp(b, "POST ", 5) || !memcmp(b, "PUT ", 4) || !memcmp(b, "DELETE ", 7)) : !memcmp(b, "HTTP/", 5))
-        LOG("online: ssl %llu %s %s: %.*s", (unsigned long long)c->id, what, c->host, (int)k, b);
+// An HTTP request's method and path, or the answer's status line, into the run log, which players share on issues: no query (it can carry tokens), and each path
+// segment that may name a player or an account (5 or more digits, or 16 or more letters and digits in a row: an ID, a key, a token) as <id>
+static int id_like(const char *s, size_t n) {
+    size_t digits = 0, run = 0, longest = 0;
+    for (size_t i = 0; i < n; i++) {
+        char ch = s[i]; int alnum = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        digits += ch >= '0' && ch <= '9';
+        run = alnum ? run + 1 : 0; if (run > longest) longest = run;
+    }
+    return digits >= 5 || longest >= 16;
 }
-// PN_NET_DUMP=1: the bytes of each read and write (hex and text, 32 a line, the first 2 KB of each, 64 a connection), to see what a game and a server say
-// to each other. A run of 24 or more token characters (base64, base64url, JWT) is blanked to '*': the id_token and the Nextendo game token travel in these
-// exchanges and must never reach a log. A WebSocket frame the client masks (NEX over WebSocket: every frame the game sends) is shown unmasked, so the
-// blanking sees its text: masked, the token would reach the log in a form anyone can undo.
-static int dump_on(void) { static _Atomic int v = -1; int x = atomic_load(&v); if (x < 0) { const char *e = getenv("PN_NET_DUMP"); x = e && e[0] == '1'; atomic_store(&v, x); } return x; }
-static void dump(conn_t *c, const char *dir, const unsigned char *b, size_t n) {
-    if (!dump_on() || !n || c->dumps >= 64) return;
-    c->dumps++;
-    size_t m = n < 2048 ? n : 2048;
-    unsigned char *secret = calloc(m, 1), *u = malloc(m); if (!secret || !u) { free(secret); free(u); return; }
-    memcpy(u, b, m);
-    // A masked WebSocket frame (RFC 6455 5.2): FIN and opcode, then MASK with a 7-bit length (126: 16 bits follow, 127: 64 bits), then the 4-byte key
-    if (m >= 6 && (u[0] & 0x70) == 0 && (u[1] & 0x80)) {
-        size_t len = u[1] & 0x7f, at = 2;
-        if (len == 126) at = 4; else if (len == 127) at = 10;
-        if (m >= at + 4) { const unsigned char *k = b + at; at += 4; for (size_t i = at; i < m; i++) u[i] ^= k[(i - at) & 3]; }
+static int starts(const char *b, size_t n, const char *p) { size_t l = strlen(p); return n >= l && !memcmp(b, p, l); }
+static void first_line(const char *what, conn_t *c, const char *b, size_t n, int request) {
+    size_t k = 0; while (k < n && k < 120 && b[k] != '\r' && b[k] != '\n' && !(request && b[k] == '?')) k++;
+    if (!(request ? starts(b, n, "GET ") || starts(b, n, "POST ") || starts(b, n, "PUT ") || starts(b, n, "DELETE ") : starts(b, n, "HTTP/"))) return;
+    char out[160]; size_t o = 0;
+    for (size_t i = 0; i < k && o + 6 < sizeof out;) {
+        if (!request || b[i] != '/') { out[o++] = b[i++]; continue; }
+        size_t j = i + 1; while (j < k && b[j] != '/' && b[j] != ' ') j++;   // one path segment, b[i + 1 .. j)
+        out[o++] = '/';
+        if (id_like(b + i + 1, j - i - 1)) { memcpy(out + o, "<id>", 4); o += 4; }
+        else { size_t m = j - i - 1, room = sizeof out - 6 - o; if (m > room) m = room; memcpy(out + o, b + i + 1, m); o += m; }
+        i = j;
     }
-    b = u;
-    for (size_t i = 0; i < m;) {
-        size_t j = i;
-        while (j < m && (isalnum(b[j]) || b[j] == '+' || b[j] == '/' || b[j] == '=' || b[j] == '-' || b[j] == '_' || b[j] == '.')) j++;
-        if (j - i >= 24) memset(secret + i, 1, j - i);
-        i = j > i ? j : i + 1;
-    }
-    LOG("online: dump ssl %llu %s %zu bytes (%s)", (unsigned long long)c->id, dir, n, c->host);
-    for (size_t o = 0; o < m; o += 32) {
-        char hexs[32 * 3 + 1], txt[33]; size_t k = 0;
-        for (size_t i = 0; i < 32 && o + i < m; i++, k++) {
-            unsigned char ch = b[o + i]; int sec = secret[o + i];
-            snprintf(hexs + i * 3, 4, sec ? "** " : "%02x ", ch);
-            txt[i] = sec ? '*' : (ch >= 0x20 && ch < 0x7f ? (char)ch : '.');
-        }
-        hexs[k * 3] = 0; txt[k] = 0;
-        LOG("online: dump %04zx  %-96s %s", o, hexs, txt);
-    }
-    free(secret); free(u);
+    out[o] = 0;
+    LOG("online: ssl %llu %s %s: %s", (unsigned long long)c->id, what, c->host, out);
 }
 static Result tls_read(conn_t *c, char *b, int *out, unsigned n, int peek) {
     if (out) *out = 0;
@@ -222,24 +241,27 @@ static Result tls_read(conn_t *c, char *b, int *out, unsigned n, int peek) {
         int r = mbedtls_ssl_read(&c->ssl, peek ? c->peek : (unsigned char *)b, peek ? sizeof c->peek : n);
         if (r > 0) {
             if (!c->rx) first_line("answer from", c, peek ? (char *)c->peek : b, (size_t)r, 0);
-            dump(c, "read", peek ? c->peek : (unsigned char *)b, (size_t)r);
             c->rx += (uint64_t)r;
             if (peek) { c->npeek = (size_t)r; c->opeek = 0; if ((unsigned)r > n) r = (int)n; memcpy(b, c->peek, (size_t)r); }
             if (out) *out = r; return c->last = RES_OK;
         }
         if (r == 0 || r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY || r == MBEDTLS_ERR_SSL_CONN_EOF) return c->last = RES_OK;   // closed: 0 bytes
         if (r == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) continue;
-        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { if (nonblocking(c)) return c->last = R_WOULD_BLOCK; continue; }
+        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { Result w = io_wait(c, r); if (w) return w; continue; }
         tls_err(c, "read", r); return c->last = R_INTERNAL;
     }
 }
 static Result tls_write(conn_t *c, const char *b, int *out, unsigned n) {
     if (out) *out = 0;
     if (!c->handshaken) { Result r = handshake(c); if (r) return r; }
+    while (c->writing) {   // Mbed TLS sends the rest of a half-sent record only with its own writer's data: a second writer would lose its bytes and repeat the first's
+        pthread_mutex_unlock(&c->mu); pn_wait(NULL, 0, 5); pthread_mutex_lock(&c->mu);   // its turn after that record (the core released meanwhile)
+        if (atomic_load(&c->dead)) return c->last = R_NO_SOCKET;
+    }
     for (;;) {
         int r = mbedtls_ssl_write(&c->ssl, (const unsigned char *)b, n);
-        if (r >= 0) { if (!c->tx) first_line("request to", c, b, (size_t)r, 1); dump(c, "write", (const unsigned char *)b, (size_t)r); c->tx += (uint64_t)r; if (out) *out = r; return c->last = RES_OK; }
-        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { if (nonblocking(c)) return c->last = R_WOULD_BLOCK; continue; }
+        if (r >= 0) { if (!c->tx) first_line("request to", c, b, (size_t)r, 1); c->tx += (uint64_t)r; if (out) *out = r; return c->last = RES_OK; }
+        if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) { c->writing = !nonblocking(c); Result w = io_wait(c, r); c->writing = 0; if (w) return w; continue; }
         tls_err(c, "write", r); return c->last = R_INTERNAL;
     }
 }
@@ -277,35 +299,54 @@ static Result ctx_pki(const void *self, uint64_t *id, const char *what, unsigned
 static Result cn_create(const void *self, const void *ctx) {
     conn_t *c = calloc(1, sizeof *c); if (!c) return R_INTERNAL;
     c->key = self; c->id = atomic_fetch_add(&g_next_id, 1); c->gfd = c->hfd = -1;
+    pthread_mutex_init(&c->mu, NULL);
     ctx_t *x = ctx_adopt(ctx); c->ctx_id = x ? x->id : 0;
     TRACE("Connection::Create(%p, context %p = %llu)", self, ctx, (unsigned long long)c->ctx_id);
     pthread_mutex_lock(&g_mu);
     for (int i = 0; i < MAXOBJ; i++) if (g_conn[i] && g_conn[i]->key == self) { LOG("[RED] online: ssl connection object created twice without Destroy"); }
     int i = 0; while (i < MAXOBJ && g_conn[i]) i++; if (i < MAXOBJ) g_conn[i] = c;
     pthread_mutex_unlock(&g_mu);
-    if (i == MAXOBJ) { free(c); LOG("[RED] online: ssl: more than %d connections", MAXOBJ); return R_INTERNAL; }
+    if (i == MAXOBJ) { pthread_mutex_destroy(&c->mu); free(c); LOG("[RED] online: ssl: more than %d connections", MAXOBJ); return R_INTERNAL; }
     return RES_OK;
 }
-static Result cn_destroy(const void *self) {
-    conn_t *c = NULL;
-    pthread_mutex_lock(&g_mu);
-    for (int i = 0; i < MAXOBJ; i++) if (g_conn[i] && g_conn[i]->key == self) { c = g_conn[i]; g_conn[i] = NULL; break; }
-    pthread_mutex_unlock(&g_mu);
-    if (!c) return R_INTERNAL;
-    if (c->handshaken) mbedtls_ssl_close_notify(&c->ssl);
+static void conn_free(conn_t *c) {   // no call holds it any more
+    if (c->handshaken) { mbedtls_ssl_close_notify(&c->ssl); atomic_fetch_sub(&g_tls_open, 1); }
     if (c->setup) { mbedtls_ssl_free(&c->ssl); mbedtls_ssl_config_free(&c->conf); }
     if (c->hfd >= 0) close(c->hfd);
     LOG("online: ssl %llu (%s) closed: sent %llu, received %llu bytes", (unsigned long long)c->id, c->host, (unsigned long long)c->tx, (unsigned long long)c->rx);
+    pthread_mutex_destroy(&c->mu);
     free(c);
+}
+// How the game's connections to Nextendo stand this run, for the quick menu's Online card (Bridge.onlineState, peanuts_services.c): one finished handshake
+// is connected, failures without one are no answer (dev.peanuts.online.NextendoText.connection); tls_open: connections open now (Mario Kart 8 Deluxe keeps
+// one to Nextendo through its online menus and closes it when the player leaves them); session 1 while the game declares its online play open
+#pragma weak pn_online_session
+size_t pn_online_state(char *out, size_t cap) {
+    int n = snprintf(out, cap, "tls_ok %u tls_failed %u connect_failed %u tls_open %d session %d", atomic_load(&g_tls_ok), atomic_load(&g_tls_failed),
+                     pn_net_connect_failed(), atomic_load(&g_tls_open), pn_online_session ? pn_online_session() : 0);
+    return n < 0 ? 0 : (size_t)n;
+}
+static Result cn_destroy(const void *self) {
+    conn_t *c = NULL; int now = 0;
+    pthread_mutex_lock(&g_mu);
+    for (int i = 0; i < MAXOBJ; i++) if (g_conn[i] && g_conn[i]->key == self) { c = g_conn[i]; g_conn[i] = NULL; break; }
+    if (c) {
+        atomic_store(&c->dead, 1); now = c->refs == 0;
+        // calls still in it: a waiting one wakes and ends, and the last of them frees it (conn_put). Under g_mu: that conn_put cannot free it before this line
+        if (!now && c->hfd >= 0) shutdown(c->hfd, SHUT_RDWR);
+    }
+    pthread_mutex_unlock(&g_mu);
+    if (!c) return R_INTERNAL;
+    if (now) conn_free(c);
     return RES_OK;
 }
-#define CONN(self, c) conn_t *c = conn_of(self); if (!c) { TRACE("%s on a connection never created here (%p)", __func__, self); return R_NO_SOCKET; }
+#define CONN(self, c) conn_t *c __attribute__((cleanup(conn_put))) = conn_get(self); if (!c) { TRACE("%s on a connection never created here (%p)", __func__, self); return R_NO_SOCKET; }
 static Result cn_socket(const void *self, int gfd) {
     CONN(self, c);
     int h = pn_sock_host(gfd);
     if (h < 0 || (h = fcntl(h, F_DUPFD_CLOEXEC, 0)) < 0) { LOG("online: ssl %llu: socket %d is not one of ours", (unsigned long long)c->id, gfd); return c->last = R_INVALID_SOCKET; }
     if (c->hfd >= 0) close(c->hfd);
-    c->hfd = h; c->gfd = gfd;
+    c->hfd = h; c->gfd = gfd; c->nb = pn_sock_nonblocking(gfd);   // the socket's mode until SetIoMode says otherwise
     if (!c->do_not_close) { pn_sock_close(gfd); c->gfd = -1; }   // Horizon's ssl owns the socket now
     TRACE("SetSocketDescriptor(%llu, %d)", (unsigned long long)c->id, gfd);
     return c->last = RES_OK;
@@ -318,8 +359,7 @@ static Result cn_host(const void *self, const char *h, unsigned n) {
 static Result cn_iomode(const void *self, int mode) {
     CONN(self, c);
     if (c->hfd < 0) return c->last = R_NO_SOCKET;
-    int f = fcntl(c->hfd, F_GETFL);
-    if (f >= 0) fcntl(c->hfd, F_SETFL, mode == IO_NONBLOCKING ? f | O_NONBLOCK : f & ~O_NONBLOCK);
+    c->nb = mode == IO_NONBLOCKING;   // the connection's own mode: the socket's O_NONBLOCK is shared with the game's descriptor and stays set (pn_net.c)
     TRACE("SetIoMode(%llu, %d)", (unsigned long long)c->id, mode);
     return RES_OK;
 }
@@ -397,7 +437,11 @@ static Result cn_poll(const void *self, uint32_t *out, const uint32_t *in, uint3
     if (c->hfd < 0) return c->last = R_NO_SOCKET;
     if (want & EV_READ && pending(c)) got |= EV_READ;
     struct pollfd p = {c->hfd, (short)((want & EV_READ ? POLLIN : 0) | (want & EV_WRITE ? POLLOUT : 0)), 0};
-    if (poll(&p, 1, got ? 0 : (int)ms) > 0) {
+    pthread_mutex_unlock(&c->mu);   // the wait lets the lock go, as io_wait does: a Write on another thread (the request this Poll waits to be answered) goes on
+    int r = pn_wait(&p, 1, got ? 0 : ms == UINT32_MAX ? -1 : (int64_t)ms);   // in slices, the core released
+    pthread_mutex_lock(&c->mu);
+    if (atomic_load(&c->dead)) return c->last = R_NO_SOCKET;   // Destroyed while it waited
+    if (r > 0) {
         if (want & EV_READ && p.revents & (POLLIN | POLLHUP)) got |= EV_READ;
         if (want & EV_WRITE && p.revents & POLLOUT) got |= EV_WRITE;
         if (p.revents & (POLLERR | POLLNVAL)) got |= EV_EXCEPT;
