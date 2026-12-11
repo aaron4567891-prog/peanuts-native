@@ -167,6 +167,8 @@ SWITCH_BINDING = [
      'why': "a delay stands in for the time the Switch's GPU takes to reach a submission; a wait for the decoder threads' writes would serve every game"}),
     ('bc1_alpha', 'on', {'what': "RGB_DXT1 textures decoded with their one-bit alpha, as the Switch's GPU decodes every DXT1 texture", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': "the Switch's GPU and the Mac's replay decode RGB_DXT1 with its alpha; a default for every game once the other games with RGB_DXT1 textures are checked on a phone"}),
+    ('pso_prep_mem_mb', '', {'what': "the profile's whole shader-parts lists prepared only from this much RAM", 'now': 'game', 'goal': 'host', 'purpose': 'memory',
+     'why': "the driver keeps a parts cache it read in memory, which a game with a very long list pays in RAM; a threshold by the parts file's size would serve every game"}),
     ('pool_giveback', '', {'what': "finalized pools given back on a worker thread", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "what the game's thread should not wait for (DRAGON BALL FighterZ: 8-19 ms per give-back on its render thread); off by default until more games are checked with it"}),
     ('mem_map_limit', '', {'what': 'MapPhysicalMemory limited to the application pool', 'now': 'game', 'goal': 'host', 'purpose': 'memory',

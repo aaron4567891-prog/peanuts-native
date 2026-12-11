@@ -72,6 +72,7 @@ int main(void) {
     printf("tex_settle=%d\n", (int)DM_GAME_TEX_SETTLE);
     printf("replay_delay_ms=%d\n", (int)DM_GAME_REPLAY_DELAY_MS);
     printf("bc1_alpha=%d\n", (int)DM_GAME_BC1_ALPHA);
+    printf("pso_prep_mem_mb=%d\n", (int)DM_GAME_PSO_PREP_MEM_MB);
 // END GENERATED: scalar-dump
     { static const char *mods[] = DM_GAME_MODULES; for (int i = 0; i < DM_GAME_NMOD; i++) printf("modules[%d]=%s\n", i, mods[i]); }
     { static const struct { const char *build, *ver; } dv[] = {DM_GAME_DISPLAY_VERSIONS};   // real call sites wrap it in braces (hle_sdk16.c:16, hle_cheats.c:1719); no NDISPLAY_VERSIONS counterpart, sizeof is the count
