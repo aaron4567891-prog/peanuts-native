@@ -165,6 +165,8 @@ SWITCH_BINDING = [
      'why': "each retry waits 300 µs on the replay thread, so only a game whose own threads write a texture the replay is copying (Bink video planes) takes it"}),
     ('replay_delay_ms', '', {'what': "while a video plays, each submission replayed a few ms after the game submitted it", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': "a delay stands in for the time the Switch's GPU takes to reach a submission; a wait for the decoder threads' writes would serve every game"}),
+    ('bc1_alpha', 'on', {'what': "RGB_DXT1 textures decoded with their one-bit alpha, as the Switch's GPU decodes every DXT1 texture", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
+     'why': "the Switch's GPU and the Mac's replay decode RGB_DXT1 with its alpha; a default for every game once the other games with RGB_DXT1 textures are checked on a phone"}),
     ('pool_giveback', '', {'what': "finalized pools given back on a worker thread", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "what the game's thread should not wait for (DRAGON BALL FighterZ: 8-19 ms per give-back on its render thread); off by default until more games are checked with it"}),
     ('mem_map_limit', '', {'what': 'MapPhysicalMemory limited to the application pool', 'now': 'game', 'goal': 'host', 'purpose': 'memory',

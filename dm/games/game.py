@@ -252,6 +252,8 @@ def header(g):
     if not tst.isdigit() or int(tst) > 16: sys.exit(f'{g.id}: tex_settle must be 0 to 16: {tst}')
     rdm = g.get('replay_delay_ms', '0')   # Android: while a video plays, a submission is replayed no sooner than n ms after the game submitted it (vka_worker.c replay_hold; DM_VK_REPLAY_DELAY_MS overrides): 0-20
     if not rdm.isdigit() or int(rdm) > 20: sys.exit(f'{g.id}: replay_delay_ms must be 0 to 20: {rdm}')
+    bca = g.get('bc1_alpha', 'off')   # Android: NVN RGB_DXT1 textures decoded with their one-bit alpha (vka_tex.c bc1_alpha; DM_VK_BC1_ALPHA overrides): on / off
+    if bca not in ('on', 'off'): sys.exit(f'{g.id}: bc1_alpha must be on or off: {bca}')
     tbc = g.get('tbuf_copy', 'on')   # PEANUTS: Android: copy read-only texel buffers <= 1 MiB into scratch per submission (vka_draw.c tbuf_view; DM_VK_TBUF_COPY overrides): on / off
     if tbc not in ('on', 'off'): sys.exit(f'{g.id}: tbuf_copy must be on or off: {tbc}')   # PEANUTS
     vcr = g.get('vconv_range', '')   # vertex attributes converted on the CPU only over the vertices each draw reads (nvn_mtl.m vc_on): unset = the host's default (on), off = the whole bound range; DM_NVN_VCONV_RANGE overrides
@@ -473,6 +475,7 @@ def header(g):
          f'#define DM_GAME_POOL_GIVEBACK_ASYNC {int(pgb == "async")}',
          f'#define DM_GAME_TEX_SETTLE {int(tst)}',
          f'#define DM_GAME_REPLAY_DELAY_MS {int(rdm)}',
+         f'#define DM_GAME_BC1_ALPHA {int(bca == "on")}',
          f'#define DM_GAME_TBUF_COPY_OFF {int(tbc == "off")}',   # PEANUTS: tbuf_copy (0 = copy read-only texel buffers <= 1 MiB, as before; 1 = view in place where aligned)
          f'#define DM_GAME_ROMFS_SUBST {q(rsub)}',
          f'#define DM_GAME_WINDOW_FN {{{", ".join(wfn) or "{\"\", 0, 0, 0, 0}"}}}', f'#define DM_GAME_NWINDOW_FN {len(wfn)}',

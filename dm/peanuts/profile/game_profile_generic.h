@@ -89,6 +89,7 @@
 #define DM_GAME_POOL_GIVEBACK_ASYNC (g_profile.pool_giveback_async)   // game.tsv pool_giveback async (vka_mem.c giveback_async)
 #define DM_GAME_TEX_SETTLE ((int)g_profile.tex_settle)   // game.tsv tex_settle (vka_tex.c upload_rows_tracked)
 #define DM_GAME_REPLAY_DELAY_MS ((int)g_profile.replay_delay_ms)   // game.tsv replay_delay_ms (vka_worker.c replay_hold)
+#define DM_GAME_BC1_ALPHA (g_profile.bc1_alpha)   // game.tsv bc1_alpha on (vka_tex.c bc1_alpha)
 // END GENERATED: scalar-defines
 
 // Presence macros (gen_runtime_profile.py PRESENCE): none today. A call site that tests one with #ifdef reads g_profile.has_x at run time under

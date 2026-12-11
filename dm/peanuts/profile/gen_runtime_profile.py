@@ -63,6 +63,7 @@ SCALAR = {
     'POOL_GIVEBACK_ASYNC': ('pool_giveback_async', 'int'),   # vka_mem.c giveback_async (game.tsv pool_giveback)
     'TEX_SETTLE': ('tex_settle', 'int'),   # vka_tex.c upload_rows_tracked (game.tsv tex_settle)
     'REPLAY_DELAY_MS': ('replay_delay_ms', 'int'),   # vka_worker.c replay_hold (game.tsv replay_delay_ms)
+    'BC1_ALPHA': ('bc1_alpha', 'int'),   # vka_tex.c bc1_alpha (game.tsv bc1_alpha)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {}   # none today: the NVN API version (once device_api) follows the game's SDK for every game (hle_nvn.c nvn_api)
@@ -109,6 +110,7 @@ LAYOUT = [
     ('pool_giveback_async', 'u32'),
     ('tex_settle', 'u32'),
     ('replay_delay_ms', 'u32'),
+    ('bc1_alpha', 'u32'),
 ]
 
 
@@ -433,6 +435,7 @@ FIELD_NOTES = {
     'pool_giveback_async': 'game.tsv pool_giveback async (vka_mem.c giveback_async)',
     'tex_settle': 'game.tsv tex_settle (vka_tex.c upload_rows_tracked)',
     'replay_delay_ms': 'game.tsv replay_delay_ms (vka_worker.c replay_hold)',
+    'bc1_alpha': 'game.tsv bc1_alpha on (vka_tex.c bc1_alpha)',
 }
 # Scalar macros whose call sites want an int (the field itself keeps its LAYOUT width): the #define casts, and the dump files print it as %d.
 INT_CAST = {'MOVIE_NV12_COLORSPACE', 'IKB_APPEAR_DELAY', 'DEPTH_MODE', 'TEX_SETTLE', 'REPLAY_DELAY_MS'}
