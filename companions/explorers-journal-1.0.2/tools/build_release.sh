@@ -1,0 +1,340 @@
+#!/bin/bash
+# Build the release archives from packages/ into an output directory:
+#
+#   01005CA01580E000-Persona5RoyalDS-<ver>.dsmod.zip
+#   010093801237C000-MetroidDreadDS-<ver>.dsmod.zip
+#   01006BB00C6F0000-LinkAwakeningDS-<ver>.dsmod.zip
+#   0100152000022000-MarioKart8DeluxeDS-<ver>.dsmod.zip
+#   010015100B514000-SuperMarioWonderDS-<ver>.dsmod.zip
+#   0100000011D90000-BrilliantDiamondLuminescentPlatinumDS-<ver>.dsmod.zip
+#   010018E011D92000-ShiningPearlLuminescentPlatinumDS-<ver>.dsmod.zip
+#   0100F9F00C696000-CrashTeamRacingNitroFueledDS-<ver>.dsmod.zip
+#   01003E601E324000-DragonQuest3HD2DDS-<ver>.dsmod.zip
+#   0100C510166F0000-ChainedEchoesDS-<ver>.dsmod.zip
+#   0100DCD01525A000-Persona3PortableDS-<ver>.dsmod.zip
+#   01008CF01BAAC000-EchoesOfWisdom-<ver>.dsmod.zip
+#   0100606026F12000-FinalFantasyResonance-<ver>.dsmod.zip (opt-in GAMES=ffr)
+#   0100F2C0115B6000-TearsOfTheKingdom-<ver>.dsmod.zip (opt-in GAMES=totk)
+#   0100F2C0115B6000-TearsOfTheKingdomPurahPad-<ver>.dsmod.zip (opt-in GAMES=totk-purahpad)
+#   010062E01FE0C000-TimeStrangerFieldGuide-<ver>.dsmod.zip (opt-in GAMES=dsts)
+#   01003D200BAA2000-ExplorersJournal-<ver>.dsmod.zip (opt-in GAMES=rtdx)
+#   01006D0017F7A000-MarioAndLuigiBrothership-<ver>.dsmod.zip (opt-in GAMES=mlb)
+#   010012101468C000-MetroidPrimeRemasteredDS-<ver>.dsmod.zip (opt-in GAMES=mpr)
+#   010074F013262000-XenobladeChronicles3-<ver>.dsmod.zip (opt-in GAMES=xc3)
+#   0100AA001415E000-FinalFantasyVI-<ver>.dsmod.zip (opt-in GAMES=ff6)
+#
+# usage: tools/build_release.sh [out dir]            (default: dist)
+#
+# Native modules (already stripped: llvm-strip --strip-all) come from this repository
+# (native/modules; see native/README.md for every target). Pass them
+# by environment:
+#   P5R_LINUX_SO     linux-x86_64 build of the Persona 5 Royal module
+#   P5R_ANDROID_SO   android-arm64-v8a build of the Persona 5 Royal module
+#   DREAD_LINUX_SO   linux-x86_64 build of the Metroid Dread module
+#   DREAD_ANDROID_SO android-arm64-v8a build of the Metroid Dread module
+#   MK8D_LINUX_SO    linux-x86_64 build of the Mario Kart 8 Deluxe module
+#   MK8D_ANDROID_SO  android-arm64-v8a build of the Mario Kart 8 Deluxe module
+#   WONDER_LINUX_SO   linux-x86_64 build of the Super Mario Bros. Wonder module
+#   WONDER_ANDROID_SO android-arm64-v8a build of the Super Mario Bros. Wonder module
+#   LP_LINUX_SO / LP_ANDROID_SO         Pokémon Brilliant Diamond / Luminescent Platinum (dsmod-lp)
+#   LP_PEARL_LINUX_SO / LP_PEARL_ANDROID_SO  Pokémon Shining Pearl / Luminescent Platinum (dsmod-lp-pearl)
+#   CTR_LINUX_SO / CTR_ANDROID_SO       Crash Team Racing Nitro-Fueled (dsmod-ctr)
+#   DQ3_LINUX_SO / DQ3_ANDROID_SO       Dragon Quest III HD-2D Remake (dsmod-dq3)
+#   CE_LINUX_SO / CE_ANDROID_SO         Chained Echoes (dsmod-ce)
+#   P3P_LINUX_SO / P3P_ANDROID_SO       Persona 3 Portable (dsmod-p3p)
+#   OT0_LINUX_SO / OT0_ANDROID_SO       Octopath Traveler 0 (dsmod-ot0, opt-in GAMES=ot0)
+#   COTL_LINUX_SO / COTL_ANDROID_SO     Cult of the Lamb (dsmod-cotl, opt-in GAMES=cotl)
+#   ECHOES_LINUX_SO / ECHOES_ANDROID_SO The Legend of Zelda: Echoes of Wisdom (dsmod-echoes, opt-in GAMES=echoes)
+#   FFR_LINUX_SO / FFR_ANDROID_SO       FINAL FANTASY RESONANCE (dsmod-ffr, opt-in GAMES=ffr)
+#   TOTK_LINUX_SO / TOTK_ANDROID_SO     The Legend of Zelda: Tears of the Kingdom (dsmod-totk, opt-in GAMES=totk)
+#   TOTK_PURAHPAD_LINUX_SO / TOTK_PURAHPAD_ANDROID_SO
+#                                       Tears of the Kingdom Purah Pad (dsmod-totk-purahpad, opt-in GAMES=totk-purahpad)
+#   DSTS_LINUX_SO / DSTS_ANDROID_SO     Digimon Story Time Stranger (dsmod-dsts, opt-in GAMES=dsts)
+#   RTDX_LINUX_SO / RTDX_ANDROID_SO     Pokemon Mystery Dungeon: Rescue Team DX (dsmod-rtdx, opt-in GAMES=rtdx)
+#   MLB_LINUX_SO / MLB_ANDROID_SO       Mario & Luigi: Brothership (dsmod-mlb, opt-in GAMES=mlb)
+#   MPR_LINUX_SO / MPR_ANDROID_SO       Metroid Prime Remastered (dsmod-mpr, opt-in GAMES=mpr)
+#   XC3_LINUX_SO / XC3_ANDROID_SO       Xenoblade Chronicles 3 (dsmod-xc3, opt-in GAMES=xc3)
+#   FF6_LINUX_SO / FF6_ANDROID_SO       FINAL FANTASY VI (Pixel Remaster) (dsmod-ff6, opt-in GAMES=ff6)
+# Versions default to each package's current release; override with P5R_VERSION, DREAD_VERSION,
+# LA_VERSION, MK8D_VERSION, WONDER_VERSION, LP_VERSION, LP_PEARL_VERSION, CTR_VERSION, DQ3_VERSION,
+# CE_VERSION, P3P_VERSION, ECHOES_VERSION; OT0_VERSION defaults to 1.0.0, COTL_VERSION to 1.1.0
+# FFR_VERSION to 1.0.6, TOTK_VERSION to 1.0.0, DSTS_VERSION to 1.0.0, RTDX_VERSION to 1.0.0, MLB_VERSION to 1.0.0, MPR_VERSION to 1.0.0, XC3_VERSION to 1.0.0 and FF6_VERSION to 1.0.1.
+# GAMES selects which archives to build (default: "p5r dread la mk8d wonder acnh fe3h isaac
+# lp lp-pearl ctr dq3 ce p3p"); only the selected
+# games' modules are required.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+OUT=${1:-dist}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+GAMES=" ${GAMES:-p5r dread la mk8d wonder acnh fe3h isaac lp lp-pearl ctr dq3 ce p3p} "
+want() { [[ $GAMES == *" $1 "* ]]; }
+if want p5r; then
+  : "${P5R_LINUX_SO:?set P5R_LINUX_SO}" "${P5R_ANDROID_SO:?set P5R_ANDROID_SO}"
+fi
+if want dread; then
+  : "${DREAD_LINUX_SO:?set DREAD_LINUX_SO}" "${DREAD_ANDROID_SO:?set DREAD_ANDROID_SO}"
+fi
+if want mpr; then
+  : "${MPR_LINUX_SO:?set MPR_LINUX_SO}" "${MPR_ANDROID_SO:?set MPR_ANDROID_SO}"
+fi
+if want mk8d; then
+  : "${MK8D_LINUX_SO:?set MK8D_LINUX_SO}" "${MK8D_ANDROID_SO:?set MK8D_ANDROID_SO}"
+fi
+if want wonder; then
+  : "${WONDER_LINUX_SO:?set WONDER_LINUX_SO}" "${WONDER_ANDROID_SO:?set WONDER_ANDROID_SO}"
+fi
+if want acnh; then
+  : "${ACNH_LINUX_SO:?set ACNH_LINUX_SO}" "${ACNH_ANDROID_SO:?set ACNH_ANDROID_SO}"
+fi
+if want fe3h; then
+  : "${FE3H_LINUX_SO:?set FE3H_LINUX_SO}" "${FE3H_ANDROID_SO:?set FE3H_ANDROID_SO}"
+fi
+if want isaac; then
+  : "${ISAAC_LINUX_SO:?set ISAAC_LINUX_SO}" "${ISAAC_ANDROID_SO:?set ISAAC_ANDROID_SO}"
+fi
+if want lp; then
+  : "${LP_LINUX_SO:?set LP_LINUX_SO}" "${LP_ANDROID_SO:?set LP_ANDROID_SO}"
+fi
+if want lp-pearl; then
+  : "${LP_PEARL_LINUX_SO:?set LP_PEARL_LINUX_SO}" "${LP_PEARL_ANDROID_SO:?set LP_PEARL_ANDROID_SO}"
+fi
+if want ctr; then
+  : "${CTR_LINUX_SO:?set CTR_LINUX_SO}" "${CTR_ANDROID_SO:?set CTR_ANDROID_SO}"
+fi
+if want dq3; then
+  : "${DQ3_LINUX_SO:?set DQ3_LINUX_SO}" "${DQ3_ANDROID_SO:?set DQ3_ANDROID_SO}"
+fi
+if want ce; then
+  : "${CE_LINUX_SO:?set CE_LINUX_SO}" "${CE_ANDROID_SO:?set CE_ANDROID_SO}"
+fi
+if want p3p; then
+  : "${P3P_LINUX_SO:?set P3P_LINUX_SO}" "${P3P_ANDROID_SO:?set P3P_ANDROID_SO}"
+fi
+if want ot0; then
+  : "${OT0_LINUX_SO:?set OT0_LINUX_SO}" "${OT0_ANDROID_SO:?set OT0_ANDROID_SO}"
+fi
+if want cotl; then
+  : "${COTL_LINUX_SO:?set COTL_LINUX_SO}" "${COTL_ANDROID_SO:?set COTL_ANDROID_SO}"
+fi
+if want echoes; then
+  : "${ECHOES_LINUX_SO:?set ECHOES_LINUX_SO}" "${ECHOES_ANDROID_SO:?set ECHOES_ANDROID_SO}"
+fi
+if want ffr; then
+  : "${FFR_LINUX_SO:?set FFR_LINUX_SO}" "${FFR_ANDROID_SO:?set FFR_ANDROID_SO}"
+fi
+if want totk; then
+  : "${TOTK_LINUX_SO:?set TOTK_LINUX_SO}" "${TOTK_ANDROID_SO:?set TOTK_ANDROID_SO}"
+fi
+if want totk-purahpad; then
+  : "${TOTK_PURAHPAD_LINUX_SO:?set TOTK_PURAHPAD_LINUX_SO}" "${TOTK_PURAHPAD_ANDROID_SO:?set TOTK_PURAHPAD_ANDROID_SO}"
+fi
+if want dsts; then
+  : "${DSTS_LINUX_SO:?set DSTS_LINUX_SO}" "${DSTS_ANDROID_SO:?set DSTS_ANDROID_SO}"
+fi
+if want rtdx; then
+  : "${RTDX_LINUX_SO:?set RTDX_LINUX_SO}" "${RTDX_ANDROID_SO:?set RTDX_ANDROID_SO}"
+fi
+if want mlb; then
+  : "${MLB_LINUX_SO:?set MLB_LINUX_SO}" "${MLB_ANDROID_SO:?set MLB_ANDROID_SO}"
+fi
+if want xc3; then
+  : "${XC3_LINUX_SO:?set XC3_LINUX_SO}" "${XC3_ANDROID_SO:?set XC3_ANDROID_SO}"
+fi
+if want ff6; then
+  : "${FF6_LINUX_SO:?set FF6_LINUX_SO}" "${FF6_ANDROID_SO:?set FF6_ANDROID_SO}"
+fi
+PY=${PYTHON:-python3}
+export PYTHONDONTWRITEBYTECODE=1
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+build_ids() {  # the build IDs the package's manifest declares, as --build-id arguments
+  "$PY" -c 'import json,sys; [print("--build-id", b) for b in json.load(open(sys.argv[1]))["module"]["build_ids"]]' \
+    "$ROOT/packages/$1/dualscreen/manifest.json"
+}
+
+# pkg <package dir name> <release name> <version> [module args...]
+pkg() {
+  local dir=$1 name=$2 version=$3; shift 3
+  local stage="$TMP/$dir"; mkdir -p "$stage"
+  local built
+  built=$("$PY" "$ROOT/tools/build_dualscreen_package.py" --package "$ROOT/packages/$dir" \
+    --output "$stage" --version "$version" "$@")
+  local title; title=$(basename "$built" .dsmod.zip)
+  local final="$OUT/$title-$name-$version.dsmod.zip"
+  mv "$built" "$final"
+  "$PY" "$ROOT/tools/compact_zip.py" "$final" >/dev/null
+  echo "$final"
+}
+
+if want p5r; then
+  # shellcheck disable=SC2046
+  pkg Persona5Royal Persona5RoyalDS "${P5R_VERSION:-1.1.0}" \
+    --module "android-arm64-v8a=$P5R_ANDROID_SO" --module "linux-x86_64=$P5R_LINUX_SO" \
+    $(build_ids Persona5Royal)
+fi
+if want dread; then
+  # shellcheck disable=SC2046
+  pkg MetroidDread MetroidDreadDS "${DREAD_VERSION:-1.0.0}" \
+    --module "android-arm64-v8a=$DREAD_ANDROID_SO" --module "linux-x86_64=$DREAD_LINUX_SO" \
+    $(build_ids MetroidDread)
+fi
+if want mpr; then
+  # Game version 1.0.0 (main build 67C9CA1428222752...); other builds are refused and the pages say so.
+  # shellcheck disable=SC2046
+  pkg MetroidPrimeRemastered MetroidPrimeRemasteredDS "${MPR_VERSION:-1.0.0}" --min-runtime 17 \
+    --module "android-arm64-v8a=$MPR_ANDROID_SO" --module "linux-x86_64=$MPR_LINUX_SO" \
+    $(build_ids MetroidPrimeRemastered)
+fi
+if want la; then
+  pkg LinksAwakening LinkAwakeningDS "${LA_VERSION:-1.0.0}"
+fi
+if want mk8d; then
+  # One module serves 4.0.0 and 3.0.3 (with or without CTGP-DX); build_ids lists both.
+  # shellcheck disable=SC2046
+  pkg MarioKart8Deluxe MarioKart8DeluxeDS "${MK8D_VERSION:-1.0.2}" \
+    --module "android-arm64-v8a=$MK8D_ANDROID_SO" --module "linux-x86_64=$MK8D_LINUX_SO" \
+    $(build_ids MarioKart8Deluxe)
+fi
+if want wonder; then
+  # build_ids lists 1.2.1 and the two older builds the module answers with the wrong-pipe page.
+  # shellcheck disable=SC2046
+  pkg SuperMarioWonder SuperMarioWonderDS "${WONDER_VERSION:-1.0.2}" \
+    --module "android-arm64-v8a=$WONDER_ANDROID_SO" --module "linux-x86_64=$WONDER_LINUX_SO" \
+    $(build_ids SuperMarioWonder)
+fi
+if want acnh; then
+  # shellcheck disable=SC2046
+  pkg AnimalCrossingNH AnimalCrossingNH "${ACNH_VERSION:-1.0.0}" \
+    --module "android-arm64-v8a=$ACNH_ANDROID_SO" --module "linux-x86_64=$ACNH_LINUX_SO" \
+    $(build_ids AnimalCrossingNH)
+fi
+if want fe3h; then
+  # shellcheck disable=SC2046
+  pkg FireEmblemThreeHouses FireEmblemThreeHousesDS "${FE3H_VERSION:-1.0.3}" \
+    --module "android-arm64-v8a=$FE3H_ANDROID_SO" --module "linux-x86_64=$FE3H_LINUX_SO" \
+    $(build_ids FireEmblemThreeHouses)
+fi
+if want isaac; then
+  # shellcheck disable=SC2046
+  pkg BindingOfIsaac BindingOfIsaacDS "${ISAAC_VERSION:-1.0.2}" --min-runtime 18 \
+    --module "android-arm64-v8a=$ISAAC_ANDROID_SO" --module "linux-x86_64=$ISAAC_LINUX_SO" \
+    $(build_ids BindingOfIsaac)
+fi
+if want lp; then
+  # The manifest pins the library hashes; min_runtime 19 because its helper manifest is over 1 MiB.
+  # shellcheck disable=SC2046
+  pkg LuminescentPlatinum BrilliantDiamondLuminescentPlatinumDS "${LP_VERSION:-1.0.3}" --min-runtime 19 \
+    --module "linux-x86_64=$LP_LINUX_SO" --module "android-arm64-v8a=$LP_ANDROID_SO" \
+    $(build_ids LuminescentPlatinum)
+fi
+if want lp-pearl; then
+  # shellcheck disable=SC2046
+  pkg LuminescentPlatinumPearl ShiningPearlLuminescentPlatinumDS "${LP_PEARL_VERSION:-1.0.3}" --min-runtime 19 \
+    --module "linux-x86_64=$LP_PEARL_LINUX_SO" --module "android-arm64-v8a=$LP_PEARL_ANDROID_SO" \
+    $(build_ids LuminescentPlatinumPearl)
+fi
+if want ctr; then
+  # 1.0.15 (BuildId) first, then OtherBuilds, as in native/modules/0100F9F00C696000.cpp; the
+  # other builds get the wrong-patch page.
+  pkg CrashTeamRacingNitroFueled CrashTeamRacingNitroFueledDS "${CTR_VERSION:-1.0.0}" --min-runtime 18 \
+    --module "linux-x86_64=$CTR_LINUX_SO" --module "android-arm64-v8a=$CTR_ANDROID_SO" \
+    --build-id 1C68951840693051 --build-id 04D1CFEB1E0B9349 --build-id 20E862BD6C39D8AE \
+    --build-id 22DF179B89611807 --build-id 47E60871471F1CE9 --build-id 64736428D344E78E \
+    --build-id 67813B3F85782991 --build-id 6D693314DAC7B040 --build-id 9A5CF70301FBEB93 \
+    --build-id D614A20DDE59E4D7 --build-id DFCFAFF44673EF2B
+fi
+if want dq3; then
+  pkg DragonQuest3HD2D DragonQuest3HD2DDS "${DQ3_VERSION:-1.1.0}" --min-runtime 18 \
+    --module "linux-x86_64=$DQ3_LINUX_SO" --module "android-arm64-v8a=$DQ3_ANDROID_SO" \
+    --build-id 4F41309B39EEBE5E --build-id A6BD61CFB142E663
+fi
+if want ce; then
+  pkg ChainedEchoes ChainedEchoesDS "${CE_VERSION:-1.0.0}" --min-runtime 18 \
+    --module "linux-x86_64=$CE_LINUX_SO" --module "android-arm64-v8a=$CE_ANDROID_SO" \
+    --build-id 17B6A110CC529FBE --build-id 3D730AA2C1DADC4C
+fi
+if want p3p; then
+  # shellcheck disable=SC2046
+  pkg Persona3Portable Persona3PortableDS "${P3P_VERSION:-1.1.0}" --min-runtime 22 \
+    --module "linux-x86_64=$P3P_LINUX_SO" --module "android-arm64-v8a=$P3P_ANDROID_SO" \
+    $(build_ids Persona3Portable)
+fi
+if want ot0; then
+  pkg OctopathTraveler0 OctopathTraveler0DS "${OT0_VERSION:-1.0.0}" --min-runtime 25 \
+    --module "linux-x86_64=$OT0_LINUX_SO" --module "android-arm64-v8a=$OT0_ANDROID_SO" \
+    --build-id 9FE60A212CFF9B9A3656AB63D4F882E500000000000000000000000000000000
+fi
+if want cotl; then
+  # Game versions 1.5.27 and 1.5.28 share this build.
+  pkg CultOfTheLamb CultOfTheLambDS "${COTL_VERSION:-1.1.0}" --min-runtime 25 \
+    --module "linux-x86_64=$COTL_LINUX_SO" --module "android-arm64-v8a=$COTL_ANDROID_SO" \
+    --build-id 316A4D4881A9F1E077A07262E917917C00000000000000000000000000000000
+fi
+if want echoes; then
+  # shellcheck disable=SC2046
+  pkg EchoesOfWisdom EchoesOfWisdom "${ECHOES_VERSION:-1.0.2}" --min-runtime 25 \
+    --module "linux-x86_64=$ECHOES_LINUX_SO" --module "android-arm64-v8a=$ECHOES_ANDROID_SO" \
+    $(build_ids EchoesOfWisdom)
+fi
+if want ffr; then
+  # Update 1.0.1; other builds are refused.
+  pkg FinalFantasyResonance FinalFantasyResonance "${FFR_VERSION:-1.0.6}" --min-runtime 25 \
+    --module "linux-x86_64=$FFR_LINUX_SO" --module "android-arm64-v8a=$FFR_ANDROID_SO" \
+    --build-id 84E182F72EE1DA4F477804BD05B54C1500000000000000000000000000000000
+fi
+if want totk; then
+  # Game version 1.4.3 (main build 277178B7DBA1B6D4...); the art pack is the player's own (user:art), not in the package.
+  pkg TearsOfTheKingdom TearsOfTheKingdom "${TOTK_VERSION:-1.0.0}" --min-runtime 22 \
+    --module "linux-x86_64=$TOTK_LINUX_SO" --module "android-arm64-v8a=$TOTK_ANDROID_SO" \
+    --build-id 277178B7DBA1B6D4
+fi
+if want totk-purahpad; then
+  # Game versions 1.2.0 and 1.4.3 (Purah Pad edition by Sickops); older builds (1.0.0-1.1.2) are refused.
+  # shellcheck disable=SC2046
+  pkg TearsOfTheKingdomPurahPad TearsOfTheKingdomPurahPad "${TOTK_PURAHPAD_VERSION:-1.0.0-sickops.2}" --min-runtime 22 \
+    --module "linux-x86_64=$TOTK_PURAHPAD_LINUX_SO" --module "android-arm64-v8a=$TOTK_PURAHPAD_ANDROID_SO" \
+    $(build_ids TearsOfTheKingdomPurahPad)
+fi
+if want dsts; then
+  # Update 1.2.2 (main build 135C83CDEA06AEC2); other builds are refused and the pages say so.
+  # min_runtime 19: the manifest is over 1 MiB.
+  pkg TimeStrangerFieldGuide TimeStrangerFieldGuide "${DSTS_VERSION:-1.0.0}" --min-runtime 19 \
+    --module "linux-x86_64=$DSTS_LINUX_SO" --module "android-arm64-v8a=$DSTS_ANDROID_SO" \
+    --build-id 135C83CDEA06AEC2
+fi
+if want rtdx; then
+  # Game 1.0.0 to 1.0.2: builds CA19D0695861144B..., 9DDA1EFEEF70DE46... and 3AB632DEE82D5944... in one package
+  # (one module, the build id picks the pins); other builds are refused and the pages say so.
+  pkg ExplorersJournal ExplorersJournal "${RTDX_VERSION:-1.0.0}" --min-runtime 18 \
+    --module "linux-x86_64=$RTDX_LINUX_SO" --module "android-arm64-v8a=$RTDX_ANDROID_SO" \
+    --build-id 9DDA1EFEEF70DE46821AEA8429CA22CF00000000000000000000000000000000 \
+    --build-id CA19D0695861144B8A0FD0C438264A7600000000000000000000000000000000 \
+    --build-id 3AB632DEE82D59448599B2291F30994A00000000000000000000000000000000
+fi
+if want mlb; then
+  # Game version 1.0.1 (main build BF0607AC795B593A...); other builds are refused and the page says so. The load plan
+  # (dualscreen/loadplan/<build>.json, from tools/mlb/gen_load_plan.py) is packaged with the manifest.
+  # shellcheck disable=SC2046
+  pkg MarioAndLuigiBrothership MarioAndLuigiBrothership "${MLB_VERSION:-1.0.0}" --min-runtime 22 \
+    --module "linux-x86_64=$MLB_LINUX_SO" --module "android-arm64-v8a=$MLB_ANDROID_SO" \
+    $(build_ids MarioAndLuigiBrothership)
+fi
+if want xc3; then
+  # Game version 2.2.0 (main build 82D187FE9EF9BE92...). min_runtime 25: image src_hold and a format-2 guest helper.
+  # The load plan (dualscreen/guest/<build>/load-plan.json) comes from tools/xenoblade-chronicles-3/build_helper_plan.py.
+  # shellcheck disable=SC2046
+  pkg XenobladeChronicles3 XenobladeChronicles3 "${XC3_VERSION:-1.0.0}" --min-runtime 25 \
+    --module "linux-x86_64=$XC3_LINUX_SO" --module "android-arm64-v8a=$XC3_ANDROID_SO" \
+    $(build_ids XenobladeChronicles3)
+fi
+if want ff6; then
+  # Update v458752 (main build E77331AA7883B588...). min_runtime 25: a format-2 guest helper and the R3 button.
+  # The load plan (dualscreen/guest/<build>/load-plan.json) comes from tools/ff6/build_helper_plan.py.
+  # shellcheck disable=SC2046
+  pkg FinalFantasyVI FinalFantasyVI "${FF6_VERSION:-1.0.1}" --min-runtime 25 \
+    --module "linux-x86_64=$FF6_LINUX_SO" --module "android-arm64-v8a=$FF6_ANDROID_SO" \
+    $(build_ids FinalFantasyVI)
+fi
+(cd "$OUT" && sha256sum ./*.dsmod.zip)
