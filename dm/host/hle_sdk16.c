@@ -42,7 +42,12 @@ HLE_FORCE("_ZN2nn4time19ToCalendarTimeInUtcERKNS0_9PosixTimeE", "absolute second
 HLE_FORCE("_ZN2nn4time21GetDeviceLocationNameEPNS0_12LocationNameE", "device time zone name → host time zone", Result, h_time_LocName, char *out) {
     memset(out, 0, 0x24); tzset(); strlcpy(out, tzname[0] && *tzname[0] ? tzname[0] : "UTC", 0x24); return RES_OK;
 }
-HLE_FORCE("_ZN2nn4time26StandardNetworkSystemClock14GetCurrentTimeEPNS0_9PosixTimeE", "network clock (offline, unavailable)", Result, h_time_NetNow, int64_t *out) { (void)out; return RES_FAIL; }
+// PEANUTS: DM_NET_CLOCK=1 (read once): the network clock answers with the host's time, as on a console that has been online once (its network clock stays set
+// offline). Mortal Kombat 11 reads it 70 times a second and its "Updating Game Data..." box after the licence screen never closes while it fails (under test)
+HLE_FORCE("_ZN2nn4time26StandardNetworkSystemClock14GetCurrentTimeEPNS0_9PosixTimeE", "network clock (offline, unavailable; DM_NET_CLOCK=1: the host's time)", Result, h_time_NetNow, int64_t *out) {
+    static int on = -1; if (on < 0) { const char *e = getenv("DM_NET_CLOCK"); on = e && atoi(e) > 0; if (on) LOG("time: the network clock answers with the host's time (DM_NET_CLOCK=1)"); }
+    if (on && out) { *out = (int64_t)time(NULL); return RES_OK; }
+    return RES_FAIL; }
 HLE_FORCE("_ZN2nn4time8FinalizeEv", "pairs with Initialize; the host has no session", Result, h_time_Finalize, void) { return RES_OK; }
 // "Ensure network clock availability" async task: no request is sent; the finish event fires immediately and the result is failure. The object itself is untouched (constructor / destructor no-ops), the event lives in host static storage
 static _Alignas(16) uint8_t g_ev_netclock[0x100];

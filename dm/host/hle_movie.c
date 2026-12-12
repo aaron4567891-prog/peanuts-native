@@ -930,7 +930,14 @@ static int md_out_tex(mdec_t *d, int i, void *buf) {
     // SDK 4's Buffer has no sync object (Dark Souls Remastered's subsdk0 exports no GetNvnSync): the game reads the texture once GetOutputBuffer returns, which the CPU write already satisfies
     static int sync_looked; if (!sync_looked) { G.nvn_sync = guest_sym("_ZNK5movie6Buffer10GetNvnSyncEv"); sync_looked = 1; }
     uint8_t *p = G.data(buf); size_t cap = G.cap(buf);
-    if (!p || cap < 8) { LOG("[RED] movie: client buffer in native-texture mode is %zu bytes, needs 8 (a texture object)", cap); return 0x100b; }
+    // PEANUTS: Mortal Kombat 11 (SDK 9.3.1) hands a Buffer of capacity 0 whose data is the texture object: every story movie and the studio logos ended in the game's
+    // "NX64 Movie error(0x100b)" and a black screen. The data pointer decides (nvn_host_write_texture below reads it with a test and checks the object); the capacity does not
+    if (!p) {
+        uint64_t w[6] = {0}; if (buf) plat_mem_read((uint64_t)(uintptr_t)buf, w, sizeof w);
+        static int nr; if (nr++ < 4) LOG("[RED] movie: client buffer in native-texture mode has no data (capacity %zu; the Buffer object's first words: %#llx %#llx %#llx %#llx %#llx %#llx)", cap,
+                                         (unsigned long long)w[0], (unsigned long long)w[1], (unsigned long long)w[2], (unsigned long long)w[3], (unsigned long long)w[4], (unsigned long long)w[5]);
+        return 0x100b; }
+    if (cap < 8) { static int once; if (!once++) LOG("[movie] client buffer in native-texture mode has capacity %zu: its data %p is taken as the texture object", cap, (void *)p); }
     void *tex = p; int tw = 0, th = 0, f = nvn_host_write_texture(tex, NULL, 0, 0, 0, &tw, &th);
     if (f < 0) { LOG("[RED] movie: buffer data %p in native-texture mode is not a texture object", tex); return 0x100b; }
     int bgr = f >= 0x99 && f <= 0x9C;   // BGRX8, BGRA8 and their sRGB forms (TRIANGLE STRATEGY): the SDK's consumer draws into the texture on the GPU, so the bytes follow its format

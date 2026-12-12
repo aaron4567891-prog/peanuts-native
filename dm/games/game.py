@@ -257,6 +257,10 @@ def header(g):
     if bca not in ('on', 'off'): sys.exit(f'{g.id}: bc1_alpha must be on or off: {bca}')   # PEANUTS
     tst = g.get('tex_settle', '0')   # PEANUTS: Android: a linear CPU-written texture the CPU wrote into while it was copied is copied again, up to n times (vka_tex.c upload_rows_tracked; DM_VK_TEX_SETTLE overrides): 0-16
     if not tst.isdigit() or int(tst) > 16: sys.exit(f'{g.id}: tex_settle must be 0 to 16: {tst}')   # PEANUTS
+    stp = g.get('stage_pools', '0')   # PEANUTS: Android: memory pools of at most that many bytes are placed only for a command that hands the GPU data in them, and copies out of one not placed are done on the CPU when recorded (hle_nvn.c "staging pools"; DM_VK_STAGE_POOLS overrides): bytes, 0 = off
+    try: stp_n = int(stp, 0)
+    except ValueError: sys.exit(f'{g.id}: stage_pools must be a number of bytes: {stp}')   # PEANUTS
+    if not 0 <= stp_n <= 0x4000000: sys.exit(f'{g.id}: stage_pools must be 0 (off) to 0x4000000 bytes: {stp}')   # PEANUTS
     ppm = g.get('pso_prep_mem_mb', '0')   # PEANUTS: Android: the RAM in MiB from which the profile's whole shader-parts lists are prepared (vka_pso.c prep_full; DM_VK_PSO_PREP_MEM_MB overrides; 0 = the host's 10000)
     if not ppm.isdigit() or int(ppm) > 1000000: sys.exit(f'{g.id}: pso_prep_mem_mb must be 0 (not set) to 1000000 MiB: {ppm}')   # PEANUTS
     rdm = g.get('replay_delay_ms', '0')   # PEANUTS: Android: a submission replayed no sooner than n ms after the game submitted it (vka_worker.c; DM_VK_REPLAY_DELAY_MS overrides): 0-20
@@ -501,6 +505,7 @@ def header(g):
          f'#define DM_GAME_BC1_ALPHA {int(bca == "on")}',   # PEANUTS: bc1_alpha (0 = RGB_DXT1 as BC1_RGB, as before)
          f'#define DM_GAME_TEX_SETTLE {int(tst)}',   # PEANUTS: tex_settle (0 = one copy, as before)
          f'#define DM_GAME_REPLAY_DELAY_MS {int(rdm)}',   # PEANUTS: replay_delay_ms (0 = replayed at once, as before)
+         f'#define DM_GAME_STAGE_POOLS {stp_n}',   # PEANUTS: stage_pools (0 = every pool placed for a buffer over it, as before)
          f'#define DM_GAME_PSO_PREP_MEM_MB {int(ppm)}',   # PEANUTS: pso_prep_mem_mb (0 = the host's 10000)
          f'#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF {int(pdq == "off")}',   # PEANUTS: push_desc_qcom_old (0 = push descriptors on, as on every other driver)
          f'#define DM_GAME_SB_GW {int(sbg == "on")}',   # PEANUTS: sb_gw as written (the replay no longer reads it: vka_draw.c stage_writes)

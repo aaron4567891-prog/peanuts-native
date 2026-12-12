@@ -98,6 +98,8 @@ GAME = _game.load()   # the current game profile (DM_GAME, required): source gro
 # shader_groups is optional: without it every source is in the group "other" (group()). A profile of a game that draws through the Vulkan or OpenGL layer has none
 # (Hades, Balatro, Super Mario Galaxy 1 and 2): the split stopped with a KeyError before reading a file, so those games did not build (issue #1388)
 GROUPS, NOTE = GAME.pairs('shader_groups', ''), GAME.get('shader_note')
+# PEANUTS: the profile's ue3_shader_packages: the end of the names of the only Unreal Engine 3 packages that hold shaders (Mortal Kombat 11: _shaders.xxx); ssr_ue3.py reads no other
+UE3_SHADER_PACKAGES = GAME.get('ue3_shader_packages', '').lower()
 KEY_SKIP = tuple(int(x, 0) for x in GAME.get('shader_key_skip', '0+0').split('+'))   # control bytes the keys hash as zeros (key_ctl); dm/games/game.py checks the form
 # The sources are what the game files hold, with no profile switch: GLSLC outputs in main (glslc_shaders), the outputs the game compiles at run time when a capture is there (DM_GLSLC_CAPTURE,
 # hle_glslc.c), the shader code archives of Unreal paks once decoded on the Mac (uepak.py, DM_OODLE_JOB, hle_oodle.c), the NSP script deciding from the files which of these two to make; and shaders the
@@ -2999,8 +3001,9 @@ def smash_arc_shaders(path, rel, ents, out):
 _OODLE = None
 _OODLE_OOZ = False   # _OODLE is the ooz worker
 def ooz_cannot(comp):
-    """An Oodle stream whose first block is LZNA (decoder type 5) or Bitknit (11): the ooz worker has neither decoder (dm/third_party/ooz/unoodle.cpp) and refuses it"""
-    return len(comp) >= 2 and (comp[0] & 0x0F) == 0x0C and (comp[1] & 0x7F) in (5, 11)
+    """An Oodle stream whose first block is not Kraken (decoder type 6), Mermaid / Selkie (10) or Leviathan (12): LZNA (5), Bitknit (11) and the older LZ family (Mortal Kombat 11's
+    packages: type 2 in the first chunk of some) have no decoder in the ooz worker (dm/third_party/ooz/unoodle.cpp), which refuses them"""
+    return len(comp) >= 2 and (comp[0] & 0x0F) == 0x0C and (comp[1] & 0x7F) not in (6, 10, 12)
 
 def oodle_ask(comp, n):
     """The game's own decoder: OodleLZ_Decompress (Trinity's packs are Oodle Mermaid, Pokémon Legends: Arceus's GFPAK entries Oodle Kraken, and Oodle is linked into main), or LZ5_decompress_safe (DRAGON QUEST XI S's legacy Unreal paks):
@@ -3116,7 +3119,13 @@ def _ue3_block_decode(blk, u):
         if len(dec) == u: return dec
     except Exception:
         pass
+    import ooz_split
+    if ooz_cannot(blk) and not ooz_split.game_decoder():   # the PC builder: no decoder for this block; zeros of its raw size keep the offsets of the blocks after it (ue3_shaders scans for records)
+        global _UE3_ZEROED; _UE3_ZEROED += 1
+        if _UE3_ZEROED == 1: print(f'[RED] an Oodle block of decoder type {blk[1] & 0x7F} has no decoder here (the ooz worker); its {u} bytes are read as zeros, as are later ones (the phone decodes them with the game decoder)', file=sys.stderr)
+        return bytes(u)
     return oodle(blk, u)
+_UE3_ZEROED = 0
 
 def ue3_body(d, label):
     """An Unreal Engine 3 package with its compressed chunks decoded: the summary, then chunks, each {tag, u32 block size, u32 compressed and raw size of the chunk, then per block a u32
@@ -3132,11 +3141,14 @@ def ue3_body(d, label):
             if not any(d[i:]): break   # BioShock Infinite: 32 KB zero padding after the last chunk
             red(f'{label}: no compressed chunk at {i:#x} (the chunks do not run to the end of the package)')
         if i + 16 > len(d): red(f'{label}: truncated compressed chunk at {i:#x}')
-        bs, cs, us = struct.unpack_from('<III', d, i + 4)
+        # Mortal Kombat 11 (NetherRealm's engine): the tag as a u64 and every size after it a u64 (block size, the chunk's compressed and raw size, then per block its two)
+        wide = i + 32 <= len(d) and struct.unpack_from('<I', d, i + 4)[0] == 0 and struct.unpack_from('<Q', d, i + 8)[0] in (0x10000, 0x20000, 0x40000)
+        if wide: bs, cs, us = struct.unpack_from('<QQQ', d, i + 8); hd, ent, fmt = 32, 16, '<QQ'
+        else: bs, cs, us = struct.unpack_from('<III', d, i + 4); hd, ent, fmt = 16, 8, '<II'
         if not bs: red(f'{label}: chunk at {i:#x} has block size 0')
-        nb = (us + bs - 1) // bs; o = i + 16 + 8 * nb
+        nb = (us + bs - 1) // bs; o = i + hd + ent * nb
         for k in range(nb):
-            c, u = struct.unpack_from('<II', d, i + 16 + 8 * k)
+            c, u = struct.unpack_from(fmt, d, i + hd + ent * k)
             blk = span(d, o, c, f'{label} chunk at {i:#x} block {k}')
             out.append(blk if c == u else _ue3_block_decode(blk, u)); o += c
         i = o
@@ -3211,6 +3223,17 @@ def ue3_shaders(d, label):
     for m in re.finditer(re.escape(CTL_MAGIC), d):
         c = m.start()
         if c + 0x708 > len(d): continue
+        # Mortal Kombat 11 (NetherRealm's engine, the *_shaders.xxx packages): u32 control length, u32 code area length, u32 0, u32 control length again, then the control section
+        # (its length takes the program's assembly text after the 0x880 bytes) right followed by the code area
+        if c >= 16:
+            l1, nc, z, l2 = struct.unpack_from('<4I', d, c - 16)
+            # (a compute shader's code area has no header: glslc_stage tells it by the control section's thread group, GlobalShaders_shaders.xxx holds them)
+            if l1 == l2 and not z and 0x760 <= l1 <= 0x40000 and c + l1 + nc <= len(d) and nc == struct.unpack_from('<I', d, c + 0x704)[0] and (d[c + l1:c + l1 + 4] in (GFX_MAGIC, CS_MAGIC) or glslc_stage(d[c:c + l1], d[c + l1:c + l1 + nc]) == 'cs'):
+                ctl, code = d[c:c + l1], d[c + l1:c + l1 + nc]
+                st = glslc_stage(ctl, code)
+                why = check(label, st, ctl, code) if st else 'no stage in the code area header'
+                if why: red(f'{label}: shader record at {c:#x} ({st}): {why}')
+                out.append((f'{label}#UE3@{c:x}', st, ctl, code)); continue
         n = struct.unpack_from('<I', d, c + 0x704)[0]; a = c - n
         if a < 12 or d[a:a + 4] not in (GFX_MAGIC, CS_MAGIC): continue
         nctl = next((lc for k in (4, 8) if a - k - 4 >= 0 for ln, lc in [struct.unpack_from('<II', d, a - k - 4)] if ln == n and 0x760 <= lc <= 0x1000), None)
@@ -4950,6 +4973,7 @@ class ScanCache:
 
     def __init__(self, d, digest=''):
         self.d, self.have, self.on_disk, self.new, self.seq, self.last, self.checked = d, {}, {}, {}, 0, time.monotonic(), False
+        self.shared = {}   # PEANUTS: share()'s first entry of each key
         self._loaded = (None, None)
         if not d: return
         try: self._open(d, digest)
@@ -5026,6 +5050,20 @@ class ScanCache:
     def drop_loaded(self):
         self._loaded = (None, None)
 
+    # PEANUTS begin: held results (pooled with split reuse, a resume's cached_all, split_reuse.fill) keep one copy of each shader's bytes. Every file's result holds its own
+    # copies of the shaders it has; Mortal Kombat 11's 481 shader packages repeat theirs so often that the phone's split held about 6 GB of results for 1.2 GB of shaders
+    # and the packer process died (Scudo: internal map failure, NO MEMORY). Each result keeps its own entry (where, stage, meta): only the equal bytes are shared
+    def share(self, results):
+        for item in results:
+            u = item[1] if isinstance(item, tuple) and len(item) > 1 else None
+            if not isinstance(u, dict): continue
+            for k, v in u.items():
+                o = self.shared.get(k)
+                if o is None: self.shared[k] = v
+                elif o is not v and (o[2] is not v[2] or o[3] is not v[3]) and o[4][0] == v[4][0] and o[2] == v[2] and o[3] == v[3]: u[k] = (v[0], v[1], o[2], o[3], v[4])
+        return results
+    # PEANUTS end
+
     def drop_file(self, path, err=None):   # a kept .pkl that failed to load: drop every key pointing to it once so later batches do not re-open it
         if self._loaded[0] == path: self._loaded = (None, None)
         dropped = [k for k, p in self.on_disk.items() if p == path]
@@ -5054,7 +5092,7 @@ class ScanCache:
             except Exception as e: self.drop_file(path, e); continue
             for first, n in group:
                 if all(first + i in part or self.have.get(first + i) is not None for i in range(n)):
-                    kept[first] = [self.have[first + i] if self.have[first + i] is not None else part[first + i] for i in range(n)]
+                    kept[first] = self.share([self.have[first + i] if self.have[first + i] is not None else part[first + i] for i in range(n)])   # PEANUTS: share
         self.drop_loaded()
         return kept
 
@@ -5244,7 +5282,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, pn=None, sink=None, wo
         if isinstance(ex, InProcess):
             for first, b in todo:
                 AT = (done, total)
-                kept[first] = r = scan_batch(b); cache.add(first, r); done += len(b)
+                kept[first] = r = cache.share(scan_batch(b)); cache.add(first, r); done += len(b)   # PEANUTS: share
                 if done == start + len(jobs) or time.monotonic() - shown >= 0.5: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
         else:
             futures = {ex.submit(scan_batch_spilled, b): first for first, b in todo}
@@ -5252,7 +5290,7 @@ def pooled(ex, jobs, total, start=0, chunk=1, cache=None, pn=None, sink=None, wo
             while pending:   # a timed wait, not as_completed: the count is shown every half second even while one slow range is all that is left
                 finished, pending = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
                 for f in finished:   # each result into the cache as it comes
-                    kept[futures[f]] = r = unspill(f.result()); cache.add(futures[f], r); done += len(r)
+                    kept[futures[f]] = r = cache.share(unspill(f.result())); cache.add(futures[f], r); done += len(r)   # PEANUTS: share
                 if not pending or time.monotonic() - shown >= 0.5: print(f'progress: {done}/{total}', flush=True); shown = time.monotonic()
     finally:
         AT = None

@@ -233,7 +233,8 @@ class Context:
         if self.off: return
         try:
             self.keys = [self.key(j) for j in jobs]
-            got = {i: r for i, k in enumerate(self.keys) if k is not None and start + i not in cache.have and self._has(k) and (r := self._get(k)) is not None}
+            share = getattr(cache, 'share', lambda rs: rs)   # PEANUTS: one copy of each shader's bytes as each kept result is read (shader_split.py ScanCache.share)
+            got = {i: share((r,))[0] for i, k in enumerate(self.keys) if k is not None and start + i not in cache.have and self._has(k) and (r := self._get(k)) is not None}
             can = sorted(got)
             salt = os.urandom(16)   # another sample at every split: there is no full check after it, so a kept result that went stale is met within builds, not never
             order = sorted(can, key=lambda i: digest('pn-sample', salt, self.keys[i]))

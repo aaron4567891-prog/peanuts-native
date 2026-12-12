@@ -534,6 +534,45 @@ static int shp_use(int k, uint64_t a, uint64_t n, uint64_t *plo, uint64_t *pn) {
     if (plo) { *plo = a; *pn = len; }
     return data ? 2 : 1;
 }
+// PEANUTS begin: staging pools (game.tsv stage_pools <bytes>; DM_VK_STAGE_POOLS=<bytes> overrides, read once; 0 = off, the default). A game that loads each texture through a pool of its own (Mortal Kombat 11
+// before its first frame: about 13,800 times a 2 MiB pool made at one address, a buffer over it, one small buffer -> buffer or buffer -> texture copy, a submission, a
+// SyncWait, Finalize) paid for each pool a placement (2 MiB copied into new Vulkan memory, 1.2 ms), a give-back (copied out again, 0.9 ms) and a GPU round trip for the
+// wait (0.5 ms): the first frame came 34.7 s after the launch on the AYN Thor, 6.4 s with the key. With it:
+//   - a pool of at most that many bytes that the CPU can write, not physical and not virtual, enters the table above: a buffer object over it or its address does not
+//     place it, a command that hands the GPU data in it does (as for a shader-code pool)
+//   - a buffer -> texture copy whose source lies in such a pool that no command has placed is done on the CPU when it is recorded, as nvnTextureWriteTexelsStrided with
+//     the command buffer's copy strides (stage_b2t), and no command is recorded: the texture's storage holds the bytes and the replay uploads from the storage, as for
+//     any texture the CPU wrote. Only into a texture whose content is its storage (block-linear, one sample, not a render target, not sparse, not an image texture)
+//   - a buffer -> buffer copy from such a pool is a memmove when it is recorded (stage_b2b), and no command is recorded
+//   - a submission whose command lists then hold no work for the GPU is not replayed (vka_worker.c mtl_sub_commit): its syncs take the last fence reserved before it
+// The difference to the hardware: the bytes are read when the copy is recorded, not when the queue runs it. A game that fills the buffer after recording the copy would
+// upload what the buffer held before; the switch is for a game whose loader writes the buffer first (per game, not a default)
+static uint64_t g_stage_max = UINT64_MAX; static _Atomic uint64_t g_stage_n, g_stage_b;
+static uint64_t stage_max(void) {
+    if (g_stage_max == UINT64_MAX) {
+        const char *e = getenv("DM_VK_STAGE_POOLS"); uint64_t v = e && *e ? strtoull(e, NULL, 0) : (uint64_t)DM_GAME_STAGE_POOLS;   // (game.tsv stage_pools)
+#ifndef __ANDROID__
+        v = 0;   // (the Metal host places nothing)
+#endif
+        if (v && !shp_defer()) { LOG("[RED] [nvn] DM_VK_STAGE_POOLS needs DM_VK_PLACE_SHADER_POOLS=0: off"); v = 0; }
+        if (v) LOG("[nvn] staging pools: a pool of at most %#llx bytes is placed only for a command that hands the GPU data in it, and a buffer -> texture copy from one not placed is written into the texture's storage when recorded (DM_VK_STAGE_POOLS)", (unsigned long long)v);
+        g_stage_max = v;
+    }
+    return g_stage_max;
+}
+static int stage_pool(const pool_t *o) {
+    return stage_max() && o->size <= stage_max() && !(o->flags & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_PHYSICAL | NVN_MEMORY_POOL_FLAGS_VIRTUAL | NVN_MEMORY_POOL_FLAGS_SHADER_CODE));
+}
+// Whether [a, a+n) lies in one pool of the table that no data use has placed
+static int stage_unplaced(uint64_t a, uint64_t n) {
+    uint64_t lo, hi; if (!a || !n || !atomic_load_explicit(&g_shp_n, memory_order_relaxed) || !shp_find(a, n, &lo, &hi) || a < lo || a + n > hi) return 0;
+    int r = 0; pthread_mutex_lock(&g_shp_mu);
+    int c = atomic_load_explicit(&g_shp_n, memory_order_relaxed), i = shp_lower(lo, c);
+    if (i < c && atomic_load_explicit(&g_shp_lo[i], memory_order_relaxed) == lo) r = !g_shp[i].data;
+    pthread_mutex_unlock(&g_shp_mu);
+    return r;
+}
+// PEANUTS end
 static int shp_skip(int k, uint64_t a, uint64_t n) { return shp_use(k, a, n, NULL, NULL) == 1 && !g_shp_place; }   // a program-address use not placed for (gate 0)
 // A command recorded with an address (the record functions below): with the table on, a data use in a shader-code pool; placed there under DM_VK_PLACE_SHADER_POOLS=0
 static void shp_bind_slow(int k, uint64_t a, uint64_t n) {
@@ -573,7 +612,7 @@ NVN(nvnMemoryPoolInitialize, NVNboolean, NVNmemoryPool *p, const NVNmemoryPoolBu
     pthread_mutex_lock(&g_pl_mu);   // (a pool initialized again without a Finalize: readers see its new fields only with its new serial)
     o->magic = MAGIC('P', 'O', 'O', 'L'); o->flags = s->flags; o->mem = s->mem; o->size = s->size; o->vp = NULL; o->vmode = 0;
     pl_put(o, ++g_plgen); uint64_t gen = g_plgen; pthread_mutex_unlock(&g_pl_mu);
-    if (o->mem && !(o->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) && (o->flags & NVN_MEMORY_POOL_FLAGS_SHADER_CODE) && shp_on()) shp_add(o, gen);   // (Shader-code pools)
+    if (o->mem && !(o->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL) && ((o->flags & NVN_MEMORY_POOL_FLAGS_SHADER_CODE) || stage_pool(o)) && shp_on()) shp_add(o, gen);   // (Shader-code pools; PEANUTS: staging pools)
     if (!o->mem && (o->flags & 0x200)) { uint8_t *vr = vpool_reserve(o); if (vr) o->mem = vr; }   // a virtual pool's own address range until its first mapping decides (see MapVirtual)
     else if (o->mem) {
         mtl_pool_add(o->mem, o->size); pool_check_big_align(o);
@@ -1652,7 +1691,18 @@ NVN(nvnCommandBufferReportCounter, void, NVNcommandBuffer *c, NVNcounterType t, 
     shp_bind(SHK_REPORT, a, 16);
     uint8_t *p = cmd_alloc(CB(c), 24); put_hdr(p, OP_REPORT_COUNTER, 24); uint64_t tt = t; memcpy(p + 8, &tt, 8); memcpy(p + 16, &a, 8);
 }
+// PEANUTS: a buffer -> buffer copy from a staging pool not placed, done on the CPU now ("staging pools" below): the destination's bytes are guest memory whether placed or
+// not (placed memory is mapped at the guest's address), and the pages are prepared for a host write as for any other
+static uint64_t stage_max(void); static int stage_unplaced(uint64_t a, uint64_t n);
+static int stage_b2b(uint64_t src, uint64_t dst, size_t n) {
+    if (!stage_max() || !n || n > stage_max() || !dst || !stage_unplaced(src, n) || stage_unplaced(dst, n) || dm_guest_unmapped((uintptr_t)src, n) || dm_guest_unmapped((uintptr_t)dst, n)) return 0;
+    dm_guest_write_prepare((void *)(uintptr_t)dst, n); memmove((void *)(uintptr_t)dst, (const void *)(uintptr_t)src, n);
+    static _Atomic uint64_t cn, cb; uint64_t k = atomic_fetch_add_explicit(&cn, 1, memory_order_relaxed) + 1, b = atomic_fetch_add_explicit(&cb, n, memory_order_relaxed) + n;
+    if (k == 1 || k == 4096 || k == 65536) LOG("[nvn] staging pools: %llu buffer -> buffer copies done on the CPU so far (%.1f MiB; the last: %llu bytes from %#llx to %#llx)", (unsigned long long)k, b / 1048576.0, (unsigned long long)n, (unsigned long long)src, (unsigned long long)dst);
+    return 1;
+}
 NVN(nvnCommandBufferCopyBufferToBuffer, void, NVNcommandBuffer *c, NVNbufferAddress src, NVNbufferAddress dst, size_t n, int flags) {
+    if (stage_b2b(src, dst, n)) return;   // PEANUTS: staging pools
     (void)flags; shp_bind(SHK_COPY, src, n); shp_bind(SHK_COPY, dst, n);
     uint8_t *p = cmd_alloc(CB(c), 32); put_hdr(p, OP_COPY_B2B, 32); uint64_t nn = n;
     memcpy(p + 8, &src, 8); memcpy(p + 16, &dst, 8); memcpy(p + 24, &nn, 8);
@@ -1872,8 +1922,24 @@ static void b2t_need(const tex_t *o) {
         || (o->d.target != NVN_TEXTURE_TARGET_2D && o->d.target != NVN_TEXTURE_TARGET_2D_ARRAY && o->d.target != NVN_TEXTURE_TARGET_CUBEMAP && o->d.target != NVN_TEXTURE_TARGET_CUBEMAP_ARRAY)) return;
     mtl_pool_need(o->mem, o->L.size, "the storage of a buffer -> texture copy's destination");
 }
+// PEANUTS: a buffer -> texture copy from a staging pool not placed, done on the CPU now ("staging pools" above): 1 = done, nothing to record
+static void write_texels(const tex_t *t, const view_t *v, const NVNcopyRegion *r, const uint8_t *src, size_t row, size_t img);
+static int stage_b2t(const NVNcommandBuffer *c, uint64_t src, const NVNtexture *t, const NVNtextureView *v, const NVNcopyRegion *r) {
+    if (!stage_max()) return 0;
+    const tex_t *o = CTX(t); uint64_t span = copy_span(c, t, r);
+    if (!o || !o->mem || !o->pool || !span || span > stage_max() || o->d.samples > 1 || (o->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL)
+        || (o->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_IMAGE))
+        || o->d.target == NVN_TEXTURE_TARGET_RECTANGLE || o->d.target == NVN_TEXTURE_TARGET_BUFFER || o->d.target == NVN_TEXTURE_TARGET_2D_MULTISAMPLE || o->d.target == NVN_TEXTURE_TARGET_2D_MULTISAMPLE_ARRAY
+        || r->xoffset < 0 || r->yoffset < 0 || r->zoffset < 0 || !stage_unplaced(src, span) || dm_guest_unmapped((uintptr_t)src, span)) return 0;
+    write_texels(o, (const view_t *)v, r, (const uint8_t *)(uintptr_t)src, CB(c)->copy_row > 0 ? (size_t)CB(c)->copy_row : 0, CB(c)->copy_img > 0 ? (size_t)CB(c)->copy_img : 0);
+    uint64_t n = atomic_fetch_add_explicit(&g_stage_n, 1, memory_order_relaxed) + 1, b = atomic_fetch_add_explicit(&g_stage_b, span, memory_order_relaxed) + span;
+    if (n == 1 || n == 4096 || n == 65536) LOG("[nvn] staging pools: %llu buffer -> texture copies written into texture storage on the CPU so far (%.1f MiB; the last: %dx%d format %#x, %llu bytes from %#llx)",
+                                      (unsigned long long)n, b / 1048576.0, r->width, r->height, o->d.format, (unsigned long long)span, (unsigned long long)src);
+    return 1;
+}
 NVN(nvnCommandBufferCopyBufferToTexture, void, NVNcommandBuffer *c, NVNbufferAddress src, const NVNtexture *t, const NVNtextureView *v,
     const NVNcopyRegion *r, int flags) {
+    if (stage_b2t(c, src, t, v, r)) return;   // PEANUTS: staging pools
     shp_bind(SHK_COPY, src, copy_span(c, t, r));   // PEANUTS: the bytes it reads (copy_span)
     b2t_need(CTX(t));   // PEANUTS(upstream-candidate): the destination's storage placed for the mirror (b2t_need)
     p_copy_b2t *o = REC_SNAP(c, OP_COPY_B2T, p_copy_b2t, 1); o->src = src; o->tex = tex_snap(o, SNAP_OFF(p_copy_b2t), 0, t, (uint64_t)__builtin_return_address(0)); copy_view(&o->view, &o->has_view, v); o->r = *r; o->flags = flags;

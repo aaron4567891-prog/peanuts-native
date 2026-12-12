@@ -10,6 +10,9 @@ def takes(ss, path, rel, head, args):
 
 
 def scan(ss, path, rel, head, args, found, trees):
+    # PEANUTS: a profile whose engine keeps every shader in packages named so (ue3_shader_packages: Mortal Kombat 11's *_shaders.xxx) leaves the other packages unread. Its 4,100
+    # other packages hold none, and one (Tweakvars.xxx) has a block neither Oodle decoder takes, which stopped the phone's split
+    if ss.UE3_SHADER_PACKAGES and ss.ue3_package(head) and not rel.lower().endswith(ss.UE3_SHADER_PACKAGES): return rel, {}, set(), trees
     with ss.open(path, 'rb') as f: d = f.read()
     found += ss.ue3_shaders(ss.ue3_body(d, '/' + rel) if d[:4] == ss.UE3_TAG else d, '/' + rel)
     return rel, ss.uniq_keys(found), ss.var_pairs(found), trees

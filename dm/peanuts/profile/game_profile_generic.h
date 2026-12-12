@@ -93,6 +93,7 @@
 #define DM_GAME_FG_COMPOSITOR_ROTATE (g_profile.fg_compositor_rotate)
 #define DM_GAME_BC1_ALPHA (g_profile.bc1_alpha)
 #define DM_GAME_TEX_SETTLE (g_profile.tex_settle)
+#define DM_GAME_STAGE_POOLS (g_profile.stage_pools)
 #define DM_GAME_REPLAY_DELAY_MS (g_profile.replay_delay_ms)
 #define DM_GAME_PSO_PREP_MEM_MB (g_profile.pso_prep_mem_mb)
 // END GENERATED: scalar-defines

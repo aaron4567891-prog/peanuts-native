@@ -117,6 +117,7 @@ typedef struct {
     uint32_t tex_settle;
     uint32_t replay_delay_ms;
     uint32_t pso_prep_mem_mb;
+    uint32_t stage_pools;
 // END GENERATED: struct-fields
 } dm_game_profile_t;
 

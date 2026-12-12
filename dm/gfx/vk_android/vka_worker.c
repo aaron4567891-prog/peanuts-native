@@ -447,9 +447,41 @@ void mtl_exec(const uint8_t *handle) {
     if (g_cur.nh == g_cur_cap) { g_cur_cap = g_cur_cap ? 2 * g_cur_cap : 64; g_cur.h = realloc(g_cur.h, (size_t)g_cur_cap * sizeof *g_cur.h); }
     g_cur.h[g_cur.nh++] = handle;
 }
+// PEANUTS begin: a submission with no work for the GPU (game.tsv stage_pools / DM_VK_STAGE_POOLS, hle_nvn.c "staging pools": its only copy was done on the CPU when recorded). Its lists hold
+// nothing but syncs to fence (and jumps and calls): it is not replayed and reserves no fence; its syncs take the last fence reserved, so a wait on one ends when the
+// work submitted before it has. Mortal Kombat 11 waited 0.5 ms for the GPU after each of 12,288 such submissions before its first frame.
+// *ops counts the records
+static int sub_no_work(const uint8_t *p, int depth, int *ops, uint32_t kinds[12]) {
+    for (int k = 0; k < 4096; k++) {
+        op_hdr h; memcpy(&h, p, sizeof h);
+        if (h.op == OP_END) return 1;
+        if (h.op == OP_JUMP) { memcpy(&p, p + 8, 8); continue; }
+        if (*ops < 12) kinds[*ops] = h.op;
+        (*ops)++;
+        if (h.op == OP_CALL) { uint64_t t; memcpy(&t, p + 8, 8); if (depth >= 16 || !sub_no_work((const uint8_t *)(uintptr_t)t, depth + 1, ops, kinds)) return 0; }
+        else if (h.op != OP_FENCE_SYNC) return 0;
+        if (h.size < 8) return 0;
+        p += h.size;
+    }
+    return 0;
+}
+static int stage_on(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_VK_STAGE_POOLS"); v = e && *e ? strtoull(e, NULL, 0) != 0 : DM_GAME_STAGE_POOLS != 0; } return v; }
+// PEANUTS end
 uint64_t mtl_sub_commit(void) {
     if (!g_in_sub) { uint64_t f = vka_fp_host(NULL), r = vka_rp_sub_commit(0); vka_fp_back(f); return r; }
     g_in_sub = 0;
+    if (stage_on()) {   // PEANUTS: a submission with no work for the GPU
+        int ops = 0, none = 1; uint32_t kinds[12];
+        for (int i = 0; i < g_cur.nh && none; i++) none = sub_no_work(g_cur.h[i], 0, &ops, kinds);
+        static _Atomic uint64_t n_none;
+        if (none) {
+            uint64_t fence = vka_fence_last(); int cap = 0;
+            for (int i = 0; i < g_cur.nh; i++) fence_syncs(g_cur.h[i], fence, 0, NULL, &cap);
+            uint64_t n = atomic_fetch_add_explicit(&n_none, 1, memory_order_relaxed) + 1;
+            if (n == 1 || n == 4096 || n == 65536) VLOG("staging pools: %llu submissions with no work for the GPU not replayed so far (the last: %d lists, %d records; its syncs take fence %llu)", (unsigned long long)n, g_cur.nh, ops, (unsigned long long)fence);
+            return fence;
+        }
+    }
     job_t j = {J_SUB}; j.serial = g_pend_serial; j.origin_ll = g_pend_origin; j.nh = g_cur.nh;
     j.h = malloc((size_t)(j.nh ? j.nh : 1) * sizeof *j.h); if (j.nh) memcpy(j.h, g_cur.h, (size_t)j.nh * sizeof *j.h);
     j.fence = vka_fence_next(); j.frame = vka_frame(); j.t_sub = wns();   // PEANUTS: t_sub (replay_delay_ms)

@@ -64,6 +64,7 @@ SCALAR = {
     'UNORM_TIE_RTNE': ('unorm_tie_rtne', 'int'),   # PEANUTS (my-main): vka_shader.c unorm_tie_rtne (game.tsv unorm_tie_rtne)
     'FG_GRID': ('fg_grid', 'int'), 'FG_COMPOSITOR_ROTATE': ('fg_compositor_rotate', 'int'),   # PEANUTS (my-main): vka_present.c present_one, rot_wanted (#961)
     'BC1_ALPHA': ('bc1_alpha', 'int'), 'TEX_SETTLE': ('tex_settle', 'int'),   # PEANUTS (my-main): vka_tex.c bc1_alpha, upload_rows_tracked
+    'STAGE_POOLS': ('stage_pools', 'int'),   # PEANUTS (my-main): hle_nvn.c stage_max, vka_worker.c stage_on (game.tsv stage_pools)
     'REPLAY_DELAY_MS': ('replay_delay_ms', 'int'), 'PSO_PREP_MEM_MB': ('pso_prep_mem_mb', 'int'),   # PEANUTS (my-main): vka_worker.c, vka_pso.c prep_full
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
@@ -111,6 +112,7 @@ LAYOUT = [
     ('pool_giveback_async', 'u32'),
     ('unorm_tie_rtne', 'u32'), ('fg_grid', 'u32'), ('fg_compositor_rotate', 'u32'),   # PEANUTS (my-main)
     ('bc1_alpha', 'u32'), ('tex_settle', 'u32'), ('replay_delay_ms', 'u32'), ('pso_prep_mem_mb', 'u32'),   # PEANUTS (my-main)
+    ('stage_pools', 'u32'),   # PEANUTS (my-main)
 ]
 
 

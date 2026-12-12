@@ -187,6 +187,8 @@ SWITCH_BINDING = [
      'why': "the Switch's GPU and the Mac's replay already decode RGB_DXT1 with its alpha; a default for every game once the other games with RGB_DXT1 textures are checked on the phone"}),
     ('tex_settle', '', {'what': "a linear CPU-written texture written while it was copied, copied again until a copy is whole", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
      'why': "each retry waits 300 µs on the replay thread, so only games whose own threads write a texture the replay is copying (Bink video planes) take it"}),
+    ('stage_pools', '', {'what': "small memory pools not placed for a buffer over them, their copies done on the CPU", 'now': 'game', 'goal': 'host', 'purpose': 'loading time',   # PEANUTS
+     'why': "the copy reads its buffer when recorded, not when the queue runs it, so only a game whose loader fills the buffer first takes it; a copy snapshot taken at submit would serve every game"}),
     ('pso_prep_mem_mb', '', {'what': "the profile's whole shader-parts lists prepared only from more RAM than the device has", 'now': 'game', 'goal': 'host', 'purpose': 'memory',   # PEANUTS
      'why': "the driver keeps a read parts cache in memory, and a game whose lists make a parts file of a gigabyte or more pays that in RAM; a threshold by the parts file's size would serve every game"}),
     ('replay_delay_ms', '', {'what': "each submission replayed a few ms after the game submitted it, as late as the Switch's GPU reaches it", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS

@@ -79,6 +79,7 @@ int main(int argc, char **argv) {
     printf("fg_compositor_rotate=%d\n", (int)p->fg_compositor_rotate);
     printf("bc1_alpha=%d\n", (int)p->bc1_alpha);
     printf("tex_settle=%d\n", (int)p->tex_settle);
+    printf("stage_pools=%d\n", (int)p->stage_pools);
     printf("replay_delay_ms=%d\n", (int)p->replay_delay_ms);
     printf("pso_prep_mem_mb=%d\n", (int)p->pso_prep_mem_mb);
 // END GENERATED: scalar-dump

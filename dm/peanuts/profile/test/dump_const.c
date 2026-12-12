@@ -75,6 +75,7 @@ int main(void) {
     printf("fg_compositor_rotate=%d\n", (int)DM_GAME_FG_COMPOSITOR_ROTATE);
     printf("bc1_alpha=%d\n", (int)DM_GAME_BC1_ALPHA);
     printf("tex_settle=%d\n", (int)DM_GAME_TEX_SETTLE);
+    printf("stage_pools=%d\n", (int)DM_GAME_STAGE_POOLS);
     printf("replay_delay_ms=%d\n", (int)DM_GAME_REPLAY_DELAY_MS);
     printf("pso_prep_mem_mb=%d\n", (int)DM_GAME_PSO_PREP_MEM_MB);
 // END GENERATED: scalar-dump
