@@ -1,8 +1,8 @@
 From 9a98dcf425839987d338b3613141b806bc5ce215 Mon Sep 17 00:00:00 2001
 From: aaron4567891-prog <293860068+aaron4567891-prog@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 08:42:04 +1100
-Subject: [PATCH] Pokemon Mystery Dungeon: Rescue Team DX: Explorer's Journal
- accepts game update 1.0.2
+Subject: [PATCH 1/2] Pokemon Mystery Dungeon: Rescue Team DX: Explorer's
+ Journal accepts game update 1.0.2
 
 Third pin table for main build 3AB632DEE82D59448599B2291F30994A; the package lists the build and the
 wrong-version page reads 1.0.0 to 1.0.2.
@@ -261,6 +261,77 @@ index 7de7cb6..aae9202 100644
      "haptics": {"enabled": True, "respect_system": True, "tap": "click"},
      "flags": flags,
      "persist_flags": sorted(f for f in flags if not f.startswith("nv")),
+-- 
+2.55.0.windows.5
+
+
+From 7bb56c2d948c9c4ed954c4e3d261a814d566f2d3 Mon Sep 17 00:00:00 2001
+From: aaron4567891-prog <293860068+aaron4567891-prog@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 08:48:19 +1100
+Subject: [PATCH 2/2] Explorer's Journal 1.0.1
+
+---
+ README.md                           | 4 ++--
+ packages/ExplorersJournal/README.md | 2 +-
+ tools/build_release.sh              | 4 ++--
+ 3 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/README.md b/README.md
+index 4ecf83f..14e56f4 100644
+--- a/README.md
++++ b/README.md
+@@ -58,7 +58,7 @@ This repository holds the companion source code, packages, documentation and scr
+ | 38 | [Digimon Story Time Stranger](#digimon-story-time-stranger) | `010062E01FE0C000` | 1.2.2 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/digimon-story-time-stranger-1.0.0) | ⭐<br><a href="https://github.com/TorchicIsla"><img src="https://img.shields.io/badge/TorchicIsla-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="TorchicIsla"></a> |
+ | 39 | [Pokémon Legends: Arceus](#pokemon-legends-arceus) | `01001F5010DFA000` | 1.1.1 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/pokemon-legends-arceus-1.0.1) | 🗳️<br><a href="https://ko-fi.com/polls/5th-Poll-Next-Switch-Game-on-Eden-Duo-Y2S729BJ48"><img src="https://img.shields.io/badge/Poll_Winner-1ABC9C?style=flat-square&logo=ko-fi&logoColor=white" style="vertical-align: middle;" alt="Poll Winner"></a> |
+ | 40 | [Xenoblade Chronicles X: Definitive Edition](#xenoblade-chronicles-x-definitive-edition) | `0100453019AA8000` | 1.0.2 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/xenoblade-chronicles-x-definitive-edition-1.0.0) | 🥇<br><a href="https://ko-fi.com/Q5X32A9KIV"><img src="https://img.shields.io/badge/Pokemonlover-F16061?style=flat-square&logo=ko-fi&logoColor=white" style="vertical-align: middle;" alt="Pokemonlover"></a> |
+-| 41 | [Pokémon Mystery Dungeon: Rescue Team DX](#pokemon-mystery-dungeon-rescue-team-dx) | `01003D200BAA2000` | 1.0.0 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/pokemon-mystery-dungeon-rescue-team-dx-1.0.0) | ⭐<br><a href="https://github.com/TorchicIsla"><img src="https://img.shields.io/badge/TorchicIsla-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="TorchicIsla"></a> |
++| 41 | [Pokémon Mystery Dungeon: Rescue Team DX](#pokemon-mystery-dungeon-rescue-team-dx) | `01003D200BAA2000` | 1.0.0 to 1.0.2 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/pokemon-mystery-dungeon-rescue-team-dx-1.0.1) | ⭐<br><a href="https://github.com/TorchicIsla"><img src="https://img.shields.io/badge/TorchicIsla-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="TorchicIsla"></a> |
+ | 42 | [Mario & Luigi: Brothership](#mario--luigi-brothership) | `01006D0017F7A000` | 1.0.1 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/mario-and-luigi-brothership-1.0.0) | ⭐<br><a href="https://ko-fi.com/fabvx"><img src="https://img.shields.io/badge/fabvx-F16061?style=flat-square&logo=ko-fi&logoColor=white" style="vertical-align: middle;" alt="Support fabvx on Ko-fi"></a> |
+ | 43 | [Metroid Prime Remastered](#metroid-prime-remastered) | `010012101468C000` | 1.0.0 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/metroid-prime-remastered-1.0.0) | ⭐<br><a href="https://github.com/dhjohn0"><img src="https://img.shields.io/badge/dhjohn0-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="dhjohn0"></a> |
+ | 44 | [The Legend of Zelda: Tears of the Kingdom Purah Pad](#the-legend-of-zelda-tears-of-the-kingdom-purah-pad) | `0100F2C0115B6000` | 1.2.0, 1.4.3 | [.dsmod.zip](https://github.com/igawa6/eden-duo-companions/releases/tag/tears-of-the-kingdom-purah-pad-1.0.0-sickops.2) | ⭐<br><a href="https://ko-fi.com/sickops"><img src="https://img.shields.io/badge/Sickops-F16061?style=flat-square&logo=ko-fi&logoColor=white" style="vertical-align: middle;" alt="Support Sickops on Ko-fi"></a> |
+@@ -1381,7 +1381,7 @@ Code: GPL-3.0-or-later.
+ <details>
+ <summary>Screenshots and details</summary>
+ 
+-`01003D200BAA2000` · game version 1.0.0 (Eden Duo build `9DDA1EFEEF70DE46821AEA8429CA22CF`, Peanuts Native build `CA19D0695861144B8A0FD0C438264A76`) · companion 1.0.0 (Explorer's Journal) · runtime 18
++`01003D200BAA2000` · game versions 1.0.0 to 1.0.2 (builds `CA19D0695861144B8A0FD0C438264A76`, `9DDA1EFEEF70DE46821AEA8429CA22CF` and `3AB632DEE82D59448599B2291F30994A`) · companion 1.0.1 (Explorer's Journal) · runtime 18
+ 
+ | Home | Bag | Wonder Mail |
+ |:---:|:---:|:---:|
+diff --git a/packages/ExplorersJournal/README.md b/packages/ExplorersJournal/README.md
+index 79c030d..614a5e7 100644
+--- a/packages/ExplorersJournal/README.md
++++ b/packages/ExplorersJournal/README.md
+@@ -1,6 +1,6 @@
+ # Pokémon Mystery Dungeon: Rescue Team DX: Explorer's Journal
+ 
+-Companion 1.0.0 for Pokémon Mystery Dungeon: Rescue Team DX (`01003D200BAA2000`), game versions 1.0.0 to 1.0.2
++Companion 1.0.1 for Pokémon Mystery Dungeon: Rescue Team DX (`01003D200BAA2000`), game versions 1.0.0 to 1.0.2
+ (builds `CA19D0695861144B8A0FD0C438264A76`, `9DDA1EFEEF70DE46821AEA8429CA22CF` and `3AB632DEE82D59448599B2291F30994A`).
+ Requires Eden Duo 1.1.0 or newer (runtime 18), or Peanuts Native. Read-only: it reads the running game and never
+ changes it.
+diff --git a/tools/build_release.sh b/tools/build_release.sh
+index 43a08d9..385c568 100755
+--- a/tools/build_release.sh
++++ b/tools/build_release.sh
+@@ -58,7 +58,7 @@
+ # Versions default to each package's current release; override with P5R_VERSION, DREAD_VERSION,
+ # LA_VERSION, MK8D_VERSION, WONDER_VERSION, LP_VERSION, LP_PEARL_VERSION, CTR_VERSION, DQ3_VERSION,
+ # CE_VERSION, P3P_VERSION, ECHOES_VERSION; OT0_VERSION defaults to 1.0.0, COTL_VERSION to 1.1.0
+-# FFR_VERSION to 1.0.6, TOTK_VERSION to 1.0.0, DSTS_VERSION to 1.0.0, RTDX_VERSION to 1.0.0, MLB_VERSION to 1.0.0, MPR_VERSION to 1.0.0, XC3_VERSION to 1.0.0 and FF6_VERSION to 1.0.1.
++# FFR_VERSION to 1.0.6, TOTK_VERSION to 1.0.0, DSTS_VERSION to 1.0.0, RTDX_VERSION to 1.0.1, MLB_VERSION to 1.0.0, MPR_VERSION to 1.0.0, XC3_VERSION to 1.0.0 and FF6_VERSION to 1.0.1.
+ # GAMES selects which archives to build (default: "p5r dread la mk8d wonder acnh fe3h isaac
+ # lp lp-pearl ctr dq3 ce p3p"); only the selected
+ # games' modules are required.
+@@ -307,7 +307,7 @@ fi
+ if want rtdx; then
+   # Game 1.0.0 to 1.0.2: builds CA19D0695861144B..., 9DDA1EFEEF70DE46... and 3AB632DEE82D5944... in one package
+   # (one module, the build id picks the pins); other builds are refused and the pages say so.
+-  pkg ExplorersJournal ExplorersJournal "${RTDX_VERSION:-1.0.0}" --min-runtime 18 \
++  pkg ExplorersJournal ExplorersJournal "${RTDX_VERSION:-1.0.1}" --min-runtime 18 \
+     --module "linux-x86_64=$RTDX_LINUX_SO" --module "android-arm64-v8a=$RTDX_ANDROID_SO" \
+     --build-id 9DDA1EFEEF70DE46821AEA8429CA22CF00000000000000000000000000000000 \
+     --build-id CA19D0695861144B8A0FD0C438264A7600000000000000000000000000000000 \
 -- 
 2.55.0.windows.5
 
