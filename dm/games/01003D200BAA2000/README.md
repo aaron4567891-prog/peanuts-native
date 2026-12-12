@@ -7,7 +7,7 @@ Base game 1.0.0 (`v0`), SDK 7.4.0. **Unity 2018.3.12f1** (IL2CPP) with FMOD, ren
 
 **Provisional.** The profile is the survey's: `scripts/build_ipa_from_nsp.py` with `dm/games/profile_guess.py` wrote `game.tsv` and `shader_split.py` wrote the shader tables beside it. Nothing in it was checked by hand. It runs on an AYN Thor (Snapdragon 8 Gen 2, Turnip 27.0.0-R2) at 30 FPS, through the start hang that the rewriter's Unity 2018 rule addresses (see [Found on this game](#found-on-this-game)) into play. It is on the 0.1.8 list of supported games.
 
-**Build it from the base game 1.0.0.** The hang fix is for 1.0.0's code only: update 1.0.2 (`v131072`) has no build row and no fix, and its starts can hang. Leave the update out of the build until a 1.0.2 row is added.
+**Update 1.0.2** (`v131072`) is registered since 2026-12-12. The start hang's fix is the rewriter's Unity 2018 rule, which changes 131 handshake loads in 1.0.2's `main` as in 1.0.0's (the profile's check). 1.0.2 runs on an AYN Thor (Turnip 27.0.0-R2, 2026-12-13): the start passes the hang and the opening scene holds 30 FPS with no `[RED]` line in the log. Before, the note said to leave the update out of the build until a 1.0.2 row is added.
 
 ## Builds
 
@@ -17,7 +17,7 @@ Base game 1.0.0 (`v0`), SDK 7.4.0. **Unity 2018.3.12f1** (IL2CPP) with FMOD, ren
 | `subsdk0` | `baee264d3658fc6b6b581e5cbb662e3a` |
 | `sdk` | `e30d2170165e907aba457c79fd83383d` |
 
-The display version is the base game's: 1.0.0, `v0`. Only the base game is packed: the profile's `build`, `package` and `shader_versions` rows all say `v0`. There is no update row and no DLC imported (see [Open](#open)).
+Two builds: the base game 1.0.0 (`v0`) and update 1.0.2 (`v131072`, `main` `3ab632dee82d59448599b2291f30994a`; `subsdk0` and `sdk` as in 1.0.0), read from the update's own `control.nacp` and Patch cnmt. The shader tables are the base game's (`shader_versions v0`): a full split of the base game with 1.0.2 laid over it (2026-12-12, on a PC) found the same 9,817 shader keys, and its shader_facts, shader_pairs and pso_pairs tables are byte for byte the profile's. Its shader_map differs only in its header line and the offsets of `main`'s 180 GLSLC shaders, which moved in 1.0.2's `main`. No DLC is imported (see [Open](#open)).
 
 ## Shaders
 
@@ -70,5 +70,5 @@ The keys are the survey's, as generated; the heap check that would correct them 
 - On the launcher's system driver the game renders with missing texture content: the intro's Pelippers missing
   most of its textures, in-game foliage drawing solid green. The logs are silent (no `[RED]` lines, no skipped
   draws) and Turnip renders both correctly, a host Adreno-740 path issue, filed separately.
-- No build row for the update 1.0.2 (`v131072`, `main` build ID `3ab632dee82d59448599b2291f30994a`).
-- The DLC (`01003D200BAA2800`) is not imported.
+- Update 1.0.2 (`v131072`) ran on one handheld on Turnip only, and no frame times past the opening scene were measured; its shaders are the base game's (checked by a split, see Builds).
+- The DLC is not imported. (`01003D200BAA2800` is the update's own title ID, its Patch cnmt's, not a DLC's.)
