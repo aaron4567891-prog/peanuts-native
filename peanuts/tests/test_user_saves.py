@@ -200,7 +200,8 @@ class SaveFolderShowsOnlyTheSaves(unittest.TestCase):
         u = read('UserSaves.java')
         tidy = u[u.index('static void tidyAll'):u.index('// ---- The tab')]
         self.assertIn('SaveStore.tryLock(base)', tidy, 'only a game that does not run')
-        self.assertIn('if (l == null) break;', tidy)
+        self.assertIn('if (l == null) { skipped = true; break; }', tidy, 'a game that runs: this sweep is skipped')
+        self.assertIn('if (!skipped) recordSeen = record;', tidy, 'a skipped sweep runs again')
         self.assertLess(tidy.index('UserSaveDirs.tidyOne(base, f)'), tidy.index('UserSaveDirs.emptyTrash(base)'), 'moved under the lock, deleted after it')
         self.assertIn('new Thread(', tidy)
 
@@ -211,9 +212,21 @@ class SaveFolderShowsOnlyTheSaves(unittest.TestCase):
         loop = tidy[tidy.index('for (File f : left)'):]
         self.assertLess(loop.index('startPending(g.titleId)'), loop.index('SaveStore.tryLock(base)'))
         self.assertLess(loop.index('SaveStore.tryLock(base)'), loop.index('UserSaveDirs.tidyOne(base, f)'))
-        self.assertIn('if (startPending(g.titleId)) continue;', tidy)
+        self.assertIn('if (startPending(g.titleId)) { skipped = true; continue; }', tidy)
         self.assertIn('UserSaves.starting(g.titleId);', read('MainActivity.java'))
         self.assertIn('UserSaves.starting(g.titleId);', read('FrontendLaunch.java'))
+
+    def test_tidy_retries_once_at_a_time(self):
+        """a skipped sweep tries again after START_MS, with one retry pending at most: a running game skips every sweep, and each onResume starts one"""
+        u = read('UserSaves.java')
+        tidy = u[u.index('static void tidyAll'):u.index('// ---- The tab')]
+        self.assertIn('private static final Runnable RETRY', u)
+        self.assertLess(tidy.index('Main.H.removeCallbacks(RETRY);'), tidy.index('Main.H.postDelayed(RETRY, START_MS);'))
+        self.assertNotIn('new android.os.Handler(', tidy, 'one handler, so removeCallbacks finds the pending retry')
+
+    def test_save_in_use_names_the_tidy(self):
+        for f in ('SaveUi.java', 'PackUi.java', 'GameActivity.java'):
+            self.assertIn('tidying the working copies beside it', read(f), f + ': one wording for the tidy')
 
     def test_tidy_runs_after_a_game(self):
         """once per launcher process, then only after a game ran (its exit record changed), not on every onResume"""
