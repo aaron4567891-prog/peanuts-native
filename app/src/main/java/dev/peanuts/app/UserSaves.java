@@ -200,6 +200,10 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
     private static final long START_MS = 30_000;
     private static final java.util.Map<String, Long> STARTS = new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile long recordSeen = Long.MIN_VALUE;
+    // A skipped sweep tries again after START_MS. One retry waits at a time: while a game runs each sweep is skipped, and each return to the launcher would add a chain
+    private static volatile Context retryApp;
+    private static final Runnable RETRY = () -> { Context a = retryApp; if (a != null) tidyAll(a); };
+    private static final class Main { static final android.os.Handler H = new android.os.Handler(android.os.Looper.getMainLooper()); }
 
     /** A start of this game was asked for (MainActivity's Play, FrontendLaunch): the sweep leaves its save alone for START_MS */
     static void starting(String titleId) { if (titleId != null) STARTS.put(titleId.toUpperCase(java.util.Locale.ROOT), android.os.SystemClock.uptimeMillis()); }
@@ -242,7 +246,11 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
             } finally {
                 TIDYING.set(false);
             }
-            if (skipped) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> tidyAll(app), START_MS);
+            if (skipped) {
+                retryApp = app;
+                Main.H.removeCallbacks(RETRY);
+                Main.H.postDelayed(RETRY, START_MS);
+            }
         }, "nx-save-tidy").start();
     }
     // PEANUTS end

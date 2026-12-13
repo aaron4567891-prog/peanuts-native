@@ -284,5 +284,16 @@ public final class UserSavesJvmTest {
         }
         check(new File(base.getPath() + ".new").isDirectory() && legacy.isFile(), "both are still there");
         check(SaveStore.recover(base) && read(new File(base, "game.dat")).equals("new"), "the swap is finished by its recovery, not lost");
+
+        // the sweep listed the leftovers before a swap began: tidyOne looks again under the lock and leaves the .new the marker now names
+        File stale = new File(base.getPath() + ".new");
+        write(new File(stale, "game.dat"), "newer");
+        check(UserSaveDirs.leftovers(base).contains(stale), "a .new no marker names is a leftover: " + UserSaveDirs.leftovers(base));
+        java.nio.file.Files.write(SaveStore.marker(base, 1).toPath(), stale.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+        try (SaveStore.Lock l = SaveStore.lock(base)) {
+            check(!UserSaveDirs.tidyOne(base, stale), "a candidate a swap took meanwhile is not moved");
+        }
+        check(stale.isDirectory() && read(new File(stale, "game.dat")).equals("newer"), "its .new is kept");
+        check(SaveStore.recover(base) && read(new File(base, "game.dat")).equals("newer"), "and its swap finishes");
     }
 }
