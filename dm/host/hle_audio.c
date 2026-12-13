@@ -27,6 +27,7 @@ typedef struct {
     int ch;
     _Atomic int state;
     _Atomic uint32_t vol;              // SetAudioOutVolume gain as float bits (1.0 at open), applied to the samples as they are pulled
+    _Atomic unsigned vol_trace_n;     // PEANUTS(upstream-candidate): bounded, opt-in gain-change diagnostics; never on the device callback.
     gbuf *q[QMAX]; _Atomic uint32_t q_head, q_tail;       // Pending: written by the game side, read by the output side
     gbuf *rel[RELMAX]; _Atomic uint32_t rel_head, rel_tail; // Released: written by the output side, read by the game side
     uint64_t pos;                      // Bytes already played of the current block
@@ -672,8 +673,21 @@ HLE_FORCE("_ZN2nn5audio23GetAudioOutChannelCountEPKNS0_8AudioOutE", "channel cou
 HLE_FORCE("_ZN2nn5audio15GetAudioOutNameEPKNS0_8AudioOutE", "device name; the host has only the default device", const char *, h_au_Name, const void *g) { (void)g; return "DeviceOut"; }
 HLE_FORCE("_ZN2nn5audio23GetAudioOutSampleFormatEPKNS0_8AudioOutE", "sample format; PCM16 only", int, h_au_Fmt, const void *g) { (void)ao(g); return FMT_PCM16; }
 // STEINS;GATE RE:BOOT (SDK 20) sets its movie sound's output volume right after opening it; the SDK's versions call the audout session the host never made (a null read at sdk+0x1f2314)
+// PEANUTS(upstream-candidate): a weak mode query keeps standalone audio tests independent of hle_oe.c.
+extern int dm_opmode(void) __attribute__((weak));
 HLE_FORCE("_ZN2nn5audio17SetAudioOutVolumeEPNS0_8AudioOutEf", "output volume; a gain on the samples the host plays", void, h_au_SetVol, void *g, float v) {
-    if (!(v >= 0.f)) v = 0.f; uint32_t b; memcpy(&b, &v, 4); atomic_store_explicit(&ao(g)->vol, b, memory_order_relaxed);
+    // PEANUTS(upstream-candidate): trace actual guest gain changes without recording PCM or changing routing/feeder behavior.
+    if (!(v >= 0.f)) v = 0.f; uint32_t b; memcpy(&b, &v, 4); aout *a = ao(g);
+    uint32_t previous = atomic_exchange_explicit(&a->vol, b, memory_order_relaxed);
+    const char *trace = getenv("DM_AUDIO_TRACE");
+    if (previous != b && trace && !strcmp(trace, "1")) {
+        unsigned n = atomic_fetch_add_explicit(&a->vol_trace_n, 1, memory_order_relaxed);
+        if (n < 64) {
+            float old; memcpy(&old, &previous, 4); char sb[64];
+            LOG("audio #%d gain %g -> %g, operation mode %d (call site %s)%s", a->id, (double)old, (double)v,
+                &dm_opmode ? dm_opmode() : -1, site(__builtin_return_address(0), sb, sizeof sb), n == 63 ? "; gain trace limit reached" : "");
+        }
+    }
 }
 HLE_FORCE("_ZN2nn5audio17GetAudioOutVolumeEPKNS0_8AudioOutE", "output volume", float, h_au_GetVol, const void *g) {
     uint32_t b = atomic_load_explicit(&ao(g)->vol, memory_order_relaxed); float v; memcpy(&v, &b, 4); return v;
