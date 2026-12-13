@@ -103,6 +103,8 @@ final class UserSaveDirs {
      * UserSaves.tidyAll takes the lock for each one: a folder's rename on shared storage (FUSE) is the slow part, so the lock is held for one rename at a time
      */
     static boolean tidyOne(File base, File f) throws IOException {
+        // The candidate list may predate a game start or a save commit. Revalidate under the lock.
+        if (!leftovers(base).contains(f)) return false;
         if (f.getName().endsWith(SaveStore.LOCK_SUFFIX) && !freeLegacy(f)) return false;
         File trash = trash(base);
         if (!trash.isDirectory() && !trash.mkdirs()) throw new IOException("cannot create " + trash);
