@@ -59,6 +59,8 @@ class HostSearch(unittest.TestCase):
         cls.root = Path(cls.temp.name)
         src = read(ROOT / 'dm/peanuts/peanuts.c')
         begin = src.index('static int rt_pkgdir_suffix(')
+        title = src[src.index('static uint64_t rt_running_title(void) {'):]
+        title = title[:title.index('\n}\n') + 3]   # the real one: where the pack's path names the title
         end = src.index('// ---- the game\'s threads stopped', begin)
         harness = cls.root / 'search.c'
         harness.write_text('''#define _POSIX_C_SOURCE 200809L
@@ -71,9 +73,9 @@ class HostSearch(unittest.TestCase):
 #define __android_log_print(...) ((void)0)
 static const char *pack;
 static const char *dm_module_dir(void) { return pack; }
-static uint64_t rt_running_title(void) { return 0x0100000011D90000ull; }
-''' + src[begin:end] + '''
+''' + title + src[begin:end] + '''
 int main(int argc, char **argv) {
+    if (argc == 2) { pack = argv[1]; printf("%016" PRIX64 "\\n", rt_running_title()); return 0; }
     if (argc != 3) return 2;
     pack = argv[1]; setenv("DM_ROMFS", argv[2], 1);
     char dir[768]; uint64_t title = 0;
@@ -106,6 +108,22 @@ int main(int argc, char **argv) {
         if companion_root is not None: env['PN_COMPANION_ROOT'] = companion_root.as_posix()
         r = subprocess.run([str(self.exe), self.variant.as_posix(), self.game], capture_output=True, text=True, env=env)
         return Path(r.stdout.strip()).resolve() if r.returncode == 0 else None
+
+    def title(self, pack):
+        r = subprocess.run([str(self.exe), pack.as_posix()], capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def test_the_running_title_from_each_kind_of_pack(self):
+        self.assertEqual(self.title(self.variant), TITLE, 'a build with mods: <title ID>/mod-<hash>/pack, three folders up')
+        self.assertEqual(self.title(self.case / 'builds' / TITLE / 'pack'), TITLE, 'the build folder: <title ID>/pack')
+        self.assertEqual(self.title(self.case / 'app/packs' / TITLE), TITLE, "the app's packs/<title ID>")
+        self.assertEqual(self.title(self.case / 'games' / (TITLE + '-work') / 'android-pack'), TITLE, '<title ID>-work/android-pack beside the dump')
+
+    def test_another_titles_package_in_a_shared_folder_is_passed_over(self):
+        self.package(self.app, 'Aaa')
+        (self.app / 'Aaa/dualscreen/manifest.json').write_text(json.dumps({'title_id': '010003F003A34000'}))   # another game's companion, also in packs/peanuts
+        want = self.package(self.app, 'Zzz')
+        self.assertEqual(self.search(self.app), want.resolve(), "the running title's package, not the first one listed")
 
     def test_without_the_folder_the_companion_in_app_storage_is_not_found(self):
         self.package(self.app)

@@ -650,11 +650,13 @@ int nxhost_peanuts_haptic(float *amplitude, int *ms, int *respect_system, int *k
 static _Atomic int g_rt_state;   // 0 pending, 1 loaded, 2 no package, 3 pn_rt_create refused
 int nxhost_peanuts_rt_state(void) { return atomic_load(&g_rt_state); }
 
-// The running title, from the pack folder's name: the app's packs/<title ID>, or <title ID>-work/android-pack beside the dump. 0 when neither
+// The running title, from the pack folder's name: the app's packs/<title ID>, <title ID>-work/android-pack beside the dump, <build folder>/<title ID>/pack, or a build
+// with mods at <build folder>/<title ID>/mod-<hash>/pack (PEANUTS: three folders up; with two it was 0 there, and rt_scan_root then took the first package of a shared
+// root such as packs/peanuts, another title's companion: Let's Go Pikachu's for Brilliant Diamond with Luminescent Platinum on an AYN Thor). 0 when none
 static uint64_t rt_running_title(void) {
     const char *p = dm_module_dir(); if (!p) return 0;
     char buf[768]; snprintf(buf, sizeof buf, "%s", p);
-    for (int up = 0; up < 2; up++) {
+    for (int up = 0; up < 3; up++) {
         size_t l = strlen(buf); while (l && buf[l - 1] == '/') buf[--l] = 0;
         char *slash = strrchr(buf, '/'); const char *base = slash ? slash + 1 : buf;
         if (strlen(base) >= 16) { char *end; uint64_t t = strtoull(base, &end, 16); if (end - base == 16 && (*end == 0 || *end == '-')) return t; }
