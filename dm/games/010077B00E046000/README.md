@@ -5,13 +5,16 @@ Switch update 1.01 (`v65536`) over the base game 1.0 (`v0`), SDK 6.4.0. Toys for
 
 ## Status
 
-Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots, plays its logo movies and the title screen's movie, and plays past the title screen into gameplay. Frame times, game speed and the memory peak were not measured, so the profile offers no frame rate caps (the game's own pacing).
+Provisional. On an AYN Thor the game builds on the phone, boots, plays its logo movies and the title screen's movie, and plays at its own 30 fps. Turnip 27.0.0-R2 played 33 minutes with no crash. Qualcomm's own driver crashed in the driver after 15 minutes and draws a doubled motion blur (Open). The profile offers no frame rate caps (the game's own pacing).
+
+Game speed: the game has no clock on screen and its idle animations are random. On R2, a freed dragon's spoken lines (sound, real time) stayed with its animation (game time) to the end of the cutscene, as far as the ear can tell. Both runs held 29.9 fps from start to end, so the game never ran slow from missed frames.
 
 ## Tested on
 
 - AYN Thor: Qualcomm QCS8550 (Adreno 740), 14.9 GiB of reported RAM, Android 13.
-- Turnip: PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`). Boot, the title screen and gameplay.
-- Qualcomm's own driver (Adreno build `69e13475cb`): boot, the title screen and gameplay, about 6,000 frames at 30 fps, the GPU busy 20.6 ms p50 a frame (Turnip about 10 ms); the picture has a doubled motion blur (Open).
+- Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`, driver `0x6863063`), build `fa3df543f`, fresh cache: 33 minutes (1,983 s, 59,223 frames) of gameplay, no crash. Game fps median 29.9, minimum 27.8. Frame time p50 33.4 ms, p95 44.1 ms, worst 545 ms (at the start). GPU busy p50 10.6 ms. 641 pipelines made. PSS peak 3.43 GB. Audio underruns only in the first callbacks. Only the camera's normal motion blur.
+- Qualcomm's own driver 512.676.53 (Adreno build `69e13475cb`, December 2023), build `fe9c547b1`, Stone Hill, unplugged: 15 minutes (27,585 frames), then a crash in the driver. Game fps median 29.9, minimum 29.8 past the start. Frame time p50 33.4 ms, p95 38.6 ms, worst 488 ms. GPU busy p50 20.1 ms (R2 10.6 ms). PSS peak 2.59 GB. The crash: SIGSEGV, read of `0xa8` at `vulkan.adreno.so+0x1ed124`, from `vkCmdPushDescriptorSetKHR` on the encoder thread (`enc_main` → `desc_push`), with `DM_VK_DESC_LOCK` on. This is the driver's known push descriptor crash. The picture has a doubled motion blur (Open).
+- Turnip PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`): boot, the title screen and gameplay on an earlier build, not timed.
 
 ## Builds
 
@@ -38,7 +41,7 @@ Each shader is one zlib stream holding an LSLG record. The split decodes them it
 
 ## Memory
 
-The survey's Unreal preset (64 GB alias region). `main` imports `AllocateAddressRegion`, `IsVirtualAddressMemoryEnabled` and `SetMemoryHeapSize`; the NPDM declares 16 MB of system resource. Not measured on a device.
+The survey's Unreal preset (64 GB alias region). `main` imports `AllocateAddressRegion`, `IsVirtualAddressMemoryEnabled` and `SetMemoryHeapSize`; the NPDM declares 16 MB of system resource. PSS peak on the Thor: 3.43 GB on R2 (33 minutes), 2.59 GB on Qualcomm's driver (15 minutes, Stone Hill).
 
 ## Found on this game
 
@@ -48,8 +51,8 @@ The survey's Unreal preset (64 GB alias region). `main` imports `AllocateAddress
 
 ## Open
 
-- Frame times and game speed at each cap the profile could offer, and the memory peak.
-- The pipeline keys of a fresh-cache run per driver for the prewarm seed (one Turnip keys file from a boot to the title screen is attached to the pull request).
-- Qualcomm's own driver draws a heavy doubled motion blur over everything but Spyro and Sparx; Turnip draws the same scenes clean (screenshots in the pull request).
+- Game speed against a clock: the game shows none, so only the ear check above.
+- Qualcomm's own driver 512.676.53 crashes in `vkCmdPushDescriptorSetKHR` after about 15 minutes. Not tried: the profile key `push_desc_qcom_old off`, which avoids push descriptors on this driver at some CPU cost.
+- Qualcomm's own driver draws a heavy doubled motion blur over everything but Spyro and Sparx; Turnip draws the same scenes clean (screenshots and a video in the pull request).
 - The targeted split time beside the full split's.
 - The base game alone (`v0`).
