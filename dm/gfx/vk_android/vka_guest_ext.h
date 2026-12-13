@@ -36,6 +36,18 @@ static inline void guest_hagi_instance(VkInstanceCreateInfo *ci) {
     }
 }
 
+// A guest feature request takes precedence. Vulkan 1.2 already includes descriptor indexing.
+static inline int guest_hagi_indexing(VkDeviceCreateInfo *info, VkPhysicalDeviceDescriptorIndexingFeatures *indexing) {
+    for (const VkBaseInStructure *p = info->pNext; p; p = p->pNext)
+        if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES ||
+            p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES) return 0;
+    indexing->pNext = (void *)info->pNext;
+    info->pNext = indexing;
+    for (uint32_t i = 0; i < info->enabledExtensionCount; ++i)
+        if (!strcmp(info->ppEnabledExtensionNames[i], VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) return 0;
+    return 1;   // the caller must add the extension name too
+}
+
 static inline void guest_hagi_surface(VkSurfaceCapabilitiesKHR *caps) {
     if (caps->minImageCount > 2) caps->minImageCount = 2;
     if (caps->supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)

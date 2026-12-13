@@ -89,16 +89,15 @@ static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *
     VkDeviceCreateInfo info = *ci;
     VkPhysicalDeviceDescriptorIndexingFeatures indexing = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES,
-        .pNext = (void *)ci->pNext, .shaderUniformBufferArrayNonUniformIndexing = VK_TRUE};
+        .shaderUniformBufferArrayNonUniformIndexing = VK_TRUE};
     const char **names = NULL;
-    if (guest_hagi()) {
+    if (guest_hagi() && guest_hagi_indexing(&info, &indexing)) {
         // Hagi asks only for the swapchain extension. Its vertex shaders also need per-lane UBO selection.
         names = malloc((ci->enabledExtensionCount + 1ull) * sizeof *names);
         if (!names) return VK_ERROR_OUT_OF_HOST_MEMORY;
         for (uint32_t i = 0; i < ci->enabledExtensionCount; ++i) names[i] = ci->ppEnabledExtensionNames[i];
         names[info.enabledExtensionCount++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
         info.ppEnabledExtensionNames = names;
-        info.pNext = &indexing;
     }
     FP_IN; VkResult r = fpreal_vkCreateDevice(p, &info, NULL, out); FP_OUT;
     free(names);

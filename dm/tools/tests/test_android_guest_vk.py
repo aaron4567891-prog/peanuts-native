@@ -22,6 +22,21 @@ class GuestVulkan(unittest.TestCase):
 #include "vka_guest_ext.h"
 #include "vka_guest_spirv.h"
 #include "vka_guest_wsi.h"
+static void check_hagi_indexing(void) {
+    VkPhysicalDeviceDescriptorIndexingFeatures indexing = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+    VkPhysicalDeviceVulkan12Features v12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    VkPhysicalDeviceFeatures2 first = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &v12};
+    VkDeviceCreateInfo info = {.pNext = &first};
+    assert(!guest_hagi_indexing(&info, &indexing) && info.pNext == &first && first.pNext == &v12);
+    first.pNext = &indexing;
+    assert(!guest_hagi_indexing(&info, &indexing) && info.pNext == &first && !indexing.pNext);
+    first.pNext = NULL;
+    assert(guest_hagi_indexing(&info, &indexing) && info.pNext == &indexing && indexing.pNext == &first);
+    const char *names[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME};
+    info = (VkDeviceCreateInfo){.enabledExtensionCount = 2, .ppEnabledExtensionNames = names};
+    assert(!guest_hagi_indexing(&info, &indexing) && info.pNext == &indexing && !indexing.pNext);
+}
+
 static void check_hagi_surface(void) {
     const char *layer = "VK_LAYER_NN_vi_swapchain";
     VkInstanceCreateInfo ci = {.enabledLayerCount = 1, .ppEnabledLayerNames = &layer};
@@ -107,6 +122,7 @@ static int submit_crop(struct ANativeWindow *win, int op, ...) {
     return 1;
 }
 int main(void) {
+    check_hagi_indexing();
     check_hagi_surface();
     check_nonuniform_ubo_index();
     guest_window_prefix window = {.magic = 0x5f776e64, .version = sizeof window, .perform = submit_crop};

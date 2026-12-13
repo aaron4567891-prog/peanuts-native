@@ -251,7 +251,7 @@ The yield back-off (`DM_SPIN=backoff=`), yield pacing (`DM_SPIN=pace=0`) and the
 
 - **Symptom:** title music drops out for about 1.3 seconds at a time. AudioOut keeps receiving blocks. Both front channels already contain silence in a `DM_AUDIO_DUMP` capture.
 - **Cause:** Hagi polls with 100 ns sleeps. When the yield path backs these off, the game stops supplying music. The thread appending AudioOut blocks is a different thread.
-- **Fix:** the verified Hagi launch sets `DM_SPIN=short=yield`. Positive sleeps below 20 µs yield without the extra sleeps. This costs more CPU time. Ordinary yields, spin gates and timed waits keep their back-off.
+- **Fix:** the verified Hagi launch defaults to `DM_SPIN=short=yield`. A later `DM_SPIN` line in `env.txt` replaces the entire value. Include `short=yield` in that comma list to keep it. Positive sleeps below 20 µs yield without the extra sleeps. This costs more CPU time. Ordinary yields, spin gates and timed waits keep their back-off.
 - **Check:** allowing only ordinary yields to skip the back-off still gave eight gaps in 43 seconds. Changing short sleeps on just one guest core could silence one channel. Check both channels separately. The host test is `dm/host/tests/t_peanuts_yieldpace.c`.
 - **Found on:** [Super Mario Galaxy 2](../../dm/games/0100FD8022DAA000/README.md), 1.4.0 on AYN Thor.
 
