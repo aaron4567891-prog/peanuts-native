@@ -1,6 +1,6 @@
 """The companion of a build with mods that lies elsewhere than the game's own pack (peanuts-docs/reference/packing.md, "No companion for a build
-with mods in the build folder"): the launcher takes the folder the companion was installed in from its game list and passes it to the
-host as PN_COMPANION_ROOT, and the host's search, compiled from peanuts.c, looks there first."""
+with mods in the build folder"): the launcher finds the folder the companion is installed in (beside the game's own pack, packs/peanuts, beside the
+game's file) and passes it to the host as PN_COMPANION_ROOT, and the host's search, compiled from peanuts.c, looks there first."""
 import json
 import os
 import re
@@ -20,23 +20,22 @@ def read(p):
 
 
 class Launcher(unittest.TestCase):
-    def test_a_build_with_mods_asks_the_game_list(self):
+    def test_a_build_with_mods_looks_where_a_companion_is_installed(self):
         src = read(APP / 'dev/peanuts/companion/Companion.java')
         body = src[src.index('public static java.io.File companionRoot('):]
         body = body[:body.index('\n    }\n') + 7]
         self.assertIn('roots.add(new java.io.File(parent, "peanuts"));', body, 'beside the pack first')
-        self.assertIn('dev.peanuts.build.ModdedBuild.isVariantPack(pack)', body, 'the list is asked for a build with mods only')
-        self.assertRegex(body, r'for \(Games\.Entry e : Games\.load\(c\)\)')
-        self.assertIn('id.equalsIgnoreCase(e.titleId) ? e.companionRoot() : null', body)
-        self.assertLess(body.index('new java.io.File(parent, "peanuts")'), body.index('Games.load(c)'))
+        self.assertIn('dev.peanuts.build.ModdedBuild.isVariantPack(pack)', body, 'the other folders for a build with mods only')
+        self.assertRegex(body, r'for \(Games\.Entry e : Games\.load\(c\)\) if \(id\.equalsIgnoreCase\(e\.titleId\)\)')
+        order = [body.index(x) for x in ('new java.io.File(parent, "peanuts")', 'roots.add(entry.companionRoot())', '"packs/peanuts"', 'entry.gameFolder()')]
+        self.assertEqual(order, sorted(order), "beside the pack, beside the game's own pack, packs/peanuts, beside the game's file")
         self.assertIn('if (CompanionSection.packageFor(r, id) != null) return r;', body, 'only a folder with a package for the title')
-        for guess in ('packs/peanuts', 'buildPackDir', 'normalPackBeside'):
-            self.assertNotIn(guess, body, 'no guessed folder: the list knows where the companion was installed')
-        self.assertIn('companionRoot(game, new java.io.File(pack), id) != null', src, 'the launcher\'s own check uses the same answer')
+        self.assertIn('companionRoot(game, new java.io.File(pack), id) != null', src, "the launcher's own check uses the same answer")
 
-    def test_the_list_entry_gives_the_install_folder(self):
+    def test_the_list_entry_gives_the_install_folders(self):
         games = read(APP / 'dev/peanuts/companion/Games.java')
         self.assertIn('File companionRoot() { return packDir == null || packDir.isEmpty() ? null : new File(new File(packDir).getParentFile(), "peanuts"); }', games)
+        self.assertIn('return g.isDirectory() ? g : g.getAbsoluteFile().getParentFile();', games, "the folder of the game's file")
 
     def test_the_game_gets_the_folder(self):
         ga = read(APP / 'dev/peanuts/app/GameActivity.java')
