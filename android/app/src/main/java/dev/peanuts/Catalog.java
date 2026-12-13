@@ -24,8 +24,10 @@ import java.util.regex.Pattern;
  * Same packages, same format as Eden Duo (PACKAGE_FORMAT.md).
  */
 public final class Catalog {
-    public static final String RELEASES = "https://api.github.com/repos/igawa6/eden-duo-companions/releases?per_page=100";
-    public static final String NAMES = "https://raw.githubusercontent.com/igawa6/eden-duo-companions/main/catalog.json";
+    // my-main: this branch's own copy of the catalog (a fork of igawa6/eden-duo-companions holding every release of it plus this branch's companions and fixes);
+    // the original is not read, so nothing of it is offered over this one's. A new release there shows here once it is copied over.
+    public static final String RELEASES = "https://api.github.com/repos/aaron4567891-prog/eden-duo-companions/releases?per_page=100";
+    public static final String NAMES = "https://raw.githubusercontent.com/aaron4567891-prog/eden-duo-companions/my-main/catalog.json";
     private static final Pattern ASSET = CompanionFile.ASSET;   // one rule for the catalog's asset names and a picked file's name
     private static final Pattern SHA256_DIGEST = Pattern.compile("sha256:([0-9A-Fa-f]{64})");
 
