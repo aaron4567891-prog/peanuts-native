@@ -53,20 +53,28 @@ public final class SavesProvider extends DocumentsProvider {
         return true;
     }
 
+    /** A game's row name here: "<game name> [<TITLE ID>]", the name without \ / : * ? " < > | or control characters, ™ ® ©, at most 80 characters; the title ID alone
+     *  for a game with no name (my-main: the saves folder itself names each game's folder by its title ID, as upstream's does) */
+    static String shownName(String id, String name) {
+        String s = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}™®©]", " ").replaceAll("\\s+", " ").trim();
+        if (s.length() > 80) s = s.substring(0, 80).trim();
+        while (s.endsWith(".") || s.endsWith(" ")) s = s.substring(0, s.length() - 1);
+        return s.isEmpty() ? id : s + " [" + id + "]";
+    }
+
     /** The added games, each once, with the save folder its next start uses (Folders.save) */
     private List<SaveDocs.GameSave> games() {
         Context c = getContext();
         List<SaveDocs.GameSave> out = new ArrayList<>();
         if (c == null) return out;
         // the save folder set but out of reach: its saves are not shown, nor the app's older copies in their place (AppStorage.saveFolderProblem)
-        boolean folderGone = AppStorage.saveFolderProblem(c) != null;
         for (Game g : Game.load(c)) {
             if (g.titleId == null) continue;
-            if (folderGone && Prefs.folder(c, "save_" + g.titleId) == null) continue;
+            if (Prefs.folder(c, "save_" + g.titleId) == null && AppStorage.saveFolderProblem(c, g.titleId) != null) continue;
             File save = Folders.save(c, g);
             if (save == null) continue;
             String id = g.titleId.toUpperCase(Locale.ROOT);
-            out.add(new SaveDocs.GameSave(id, DefaultSaves.folderName(id, g.name), save));
+            out.add(new SaveDocs.GameSave(id, shownName(id, g.name), save));
         }
         return out;
     }

@@ -58,7 +58,7 @@ class Sources(unittest.TestCase):
     def test_provider(self):
         s = read(SRC / 'SavesProvider.java')
         self.assertIn('Folders.save(c, g)', s, "each game's save is the one its next start uses (a picked save folder too)")
-        self.assertIn('DefaultSaves.folderName(id, g.name)', s, 'the same names as the save folder (Settings › Library)')
+        self.assertIn('shownName(id, g.name)', s, 'each game named, its title ID in brackets')
         self.assertIn('Root.FLAG_SUPPORTS_IS_CHILD', s, 'the root can be granted as a tree')
         self.assertIn('public boolean isChildDocument', s)
         self.assertIn('throw new FileNotFoundException(e.getMessage())', s, "a refused write's sentence reaches the other app")

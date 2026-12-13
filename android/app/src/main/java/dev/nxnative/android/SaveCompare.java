@@ -1,5 +1,5 @@
 package dev.nxnative.android;
-// PEANUTS: new file. Two saves of one game compared when Settings › Library › Save folder changes (DefaultSaves): the place a game moves to may hold a save
+// PEANUTS: new file. Two saves of one game compared when Settings › Library › Saves folder changes (DefaultSaves): the place a game moves to may hold a save
 // already, the app's own from before the folder was set (Turn off), or a folder's from an earlier pick. Without Android classes, so the JVM test
 // (SaveCompareJvmTest, run by peanuts/tests/test_save_folder.py) runs it with SaveStore.
 
@@ -9,28 +9,21 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.util.Map;
 
+/**
+ * Whether two saves are the same (paths, sizes, SHA-256 of every file), and each one's newest file time for the question DefaultSaves asks. The times are only
+ * shown, never used to choose: a folder that another app or a sync app writes can keep old file times (issue #571), so two saves that differ are always asked about.
+ */
 final class SaveCompare {
     private SaveCompare() {}
 
-    enum Which {
-        /** the same files (paths, sizes, SHA-256): nothing to choose */
-        SAME,
-        /** they differ, and the save the game played until now has the newer file: the one in the new place is older */
-        FROM_NEWER,
-        /** they differ, and the one in the new place has the newer file (or as new) */
-        THERE_NEWER
-    }
-
-    /** from: the save the game played until now; there: the one in the place it moves to. Both are whole saves (main, and the device save beside it) */
-    static Which compare(File from, File there) throws IOException {
-        if (SaveStore.scanParts(SaveStore.parts(from)).diff(SaveStore.scanParts(SaveStore.parts(there))) == null) return Which.SAME;
-        return newest(from) > newest(there) ? Which.FROM_NEWER : Which.THERE_NEWER;
+    /** Two whole saves (the main save, and the device save beside it) hold the same files, whatever their times */
+    static boolean same(File from, File there) throws IOException {
+        return SaveStore.scanParts(SaveStore.parts(from)).diff(SaveStore.scanParts(SaveStore.parts(there))) == null;
     }
 
     /** Another user's save (&lt;save&gt;_user_&lt;uid&gt;: their account save alone, no device save) */
-    static Which compareUser(File from, File there) throws IOException {
-        if (SaveStore.scan(from).diff(SaveStore.scan(there)) == null) return Which.SAME;
-        return newestIn(from) > newestIn(there) ? Which.FROM_NEWER : Which.THERE_NEWER;
+    static boolean sameUser(File from, File there) throws IOException {
+        return SaveStore.scan(from).diff(SaveStore.scan(there)) == null;
     }
 
     /** The time of a save's newest file, its device save's included; 0 for none */
