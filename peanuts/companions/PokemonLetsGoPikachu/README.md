@@ -1,7 +1,8 @@
 # Pokemon: Let's Go, Pikachu! live party companion
 
-Source-only, read-only companion for title `010003F003A34000`, base build
-`1C375692DE4F4B87`, companion runtime 25. This is a new UI made from built-in
+Source-only, read-only companion for title `010003F003A34000`, builds
+`1C375692DE4F4B87` (1.0.0) and `C208DB6A4EF4361F` (1.0.2),
+companion runtime 25. This is a new UI made from built-in
 shapes and the repository's licensed Noto Sans font. It contains no game art, game code, resolved game data or native
 binary. The Brilliant Diamond companion is the interaction reference; its
 Unity-specific reader, assets and write actions are not reused.
@@ -27,7 +28,7 @@ The generated header uses capital height so existing text scales retain their
 authored size. Font metrics are binary, not an invented JSON schema.
 
 The materialized package has `package.json`, `dualscreen/manifest.json`,
-`dualscreen/1C375692DE4F4B87.json` and
+`dualscreen/1C375692DE4F4B87.json`, `dualscreen/C208DB6A4EF4361F.json` and
 `dualscreen/modules/android-arm64-v8a/010003F003A34000.so`. No game-specific
 resolved addresses are part of these declarative templates.
 

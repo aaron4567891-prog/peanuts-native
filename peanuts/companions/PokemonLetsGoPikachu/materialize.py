@@ -15,7 +15,7 @@ from build_ui import expand as expand_ui, add_map
 SOURCE = Path(__file__).resolve().parent
 REPO = SOURCE.parents[2]
 TITLE = "010003F003A34000"
-BUILD = "1C375692DE4F4B87"
+BUILDS = ["1C375692DE4F4B87", "C208DB6A4EF4361F"]
 MODULE_NAME = f"{TITLE}.so"
 MODULE_REL = f"modules/android-arm64-v8a/{MODULE_NAME}"
 HASH_TOKEN = "@MODULE_SHA256@"
@@ -89,8 +89,8 @@ def validate_templates(package, manifest):
     if (not package["requires_module"] or not manifest["requires_module"]
             or package["min_runtime"] != 25 or manifest["min_runtime"] != 25):
         raise ValueError("the source package requires a native module and runtime 25")
-    if manifest["module"]["build_ids"] != [BUILD]:
-        raise ValueError("the source templates must gate the verified base build")
+    if manifest["module"]["build_ids"] != BUILDS:
+        raise ValueError("the source templates must gate the supported builds")
     if manifest["module"]["libraries"]["android-arm64-v8a"]["path"] != MODULE_REL:
         raise ValueError("unexpected Android module path")
     if (manifest["module"]["abi"] != 1
@@ -192,9 +192,9 @@ def main():
         shutil.copyfile(map_art, art_dir / "map.png")
     for target, content in ((output / "package.json", package),
                             (output / "dualscreen/manifest.json", manifest),
-                            (output / f"dualscreen/{BUILD}.json", {})):
+                            *((output / f"dualscreen/{build}.json", {}) for build in BUILDS)):
         target.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"Materialized {TITLE} base {BUILD}: {output}")
+    print(f"Materialized {TITLE} builds {', '.join(BUILDS)}: {output}")
     print(f"Module SHA-256: {digest}")
 
 

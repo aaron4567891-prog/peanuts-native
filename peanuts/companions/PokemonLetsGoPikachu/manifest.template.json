@@ -12,7 +12,8 @@
   "module": {
     "abi": 1,
     "build_ids": [
-      "1C375692DE4F4B87"
+      "1C375692DE4F4B87",
+      "C208DB6A4EF4361F"
     ],
     "libraries": {
       "android-arm64-v8a": {

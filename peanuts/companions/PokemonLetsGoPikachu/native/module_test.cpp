@@ -104,6 +104,9 @@ int main() {
     assert(!eden_dsmod_get_module(2,EDEN_DSMOD_MODULE_ABI_HASH));
     assert(api->supports_build("1C375692DE4F4B87"));
     assert(api->supports_build("1c375692de4f4b879abe88742dc0ca60"));
+    assert(api->supports_build("C208DB6A4EF4361F"));
+    assert(api->supports_build("c208db6a4ef4361f28b8402be0f7cd9a"));
+    assert(!api->supports_build("c208db6a4ef4361f28b8402be0f7cd9b"));
     assert(!api->supports_build("0000000000000000"));
     auto wrong=host; wrong.build_id[0]^=1; assert(!api->create(&wrong,"{}"));
     auto* state=api->create(&host,"{}"); assert(state);
@@ -149,5 +152,18 @@ int main() {
     assert(f.numbers["lgp.ready"]==0 && f.writes==0);
     assert(!f.numbers["lgp.game_ready"]);
     api->destroy(state);
+    Fake updated;
+    updated.Prepare(); updated.PrepareBagWorld();
+    auto host102=updated.Host();
+    std::memcpy(host102.build_id,kBuild102,sizeof kBuild102);
+    auto* state102=api->create(&host102,"{}"); assert(state102);
+    static_cast<State*>(state102)->map_regions.push_back({LocationHash("road001"),11,1});
+    api->sample(state102,&host102);
+    assert(!updated.numbers["lgp.map_ready"]); // Reject the base game's actor predicate.
+    updated.Put(updated.heap+0x9078,updated.base+0x212250);
+    updated.ClearOutput(); api->sample(state102,&host102);
+    assert(updated.numbers["lgp.game_ready"]==1 && updated.numbers["lgp.map_ready"]==1);
+    assert(updated.numbers["lgp.map_zone"]==11 && updated.writes==0);
+    api->destroy(state102);
     std::puts("Pikachu module: build gate, read-only party chain, live HP, invalid/empty/torn snapshots passed");
 }

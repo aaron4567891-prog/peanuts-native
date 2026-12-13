@@ -21,6 +21,14 @@ constexpr uint8_t kBuild[16] = {
     0x1c,0x37,0x56,0x92,0xde,0x4f,0x4b,0x87,
     0x9a,0xbe,0x88,0x74,0x2d,0xc0,0xca,0x60
 };
+constexpr uint8_t kBuild102[16] = {
+    0xc2,0x08,0xdb,0x6a,0x4e,0xf4,0x36,0x1f,
+    0x28,0xb8,0x40,0x2b,0xe0,0xf7,0xcd,0x9a
+};
+
+bool IsBuild102(const EdenDsmodHostApi* h) {
+    return std::memcmp(h->build_id, kBuild102, sizeof kBuild102) == 0;
+}
 
 struct MapRegion { uint64_t hash; uint16_t zone, text; };
 uint64_t LocationHash(const std::string& text) {
@@ -41,7 +49,7 @@ bool HostValid(const EdenDsmodHostApi* h) {
     return h && h->struct_size >= sizeof(EdenDsmodHostApi) &&
         h->abi_version == EDEN_DSMOD_MODULE_ABI_VERSION &&
         h->abi_hash == EDEN_DSMOD_MODULE_ABI_HASH && h->title_id == kTitle &&
-        std::memcmp(h->build_id, kBuild, sizeof kBuild) == 0 &&
+        (std::memcmp(h->build_id, kBuild, sizeof kBuild) == 0 || IsBuild102(h)) &&
         h->is_mapped && h->read_memory && h->publish_i64 && h->publish_text &&
         h->main_base && h->main_size > kRoot + 8;
 }
@@ -231,6 +239,7 @@ struct World {
     }
 };
 bool WorldAt(const EdenDsmodHostApi* h,World& w) {
+    const uint64_t actor_predicate = h->main_base + (IsBuild102(h) ? 0x212250 : 0x212380);
     if(!Context(h,w.context) || !Ptr(h,w.context+0x90,w.field) ||
        !Ptr(h,w.field+0x130,w.vector) || !Read(h,w.field+0x138,w.count) ||
        !w.count || w.count>4096 || !h->is_mapped(h->userdata,w.vector,w.count*8)) return false;
@@ -238,7 +247,7 @@ bool WorldAt(const EdenDsmodHostApi* h,World& w) {
         uint64_t actor{},vtable{},predicate{}; uint32_t id{},active{};
         if(!Ptr(h,w.vector+8*i,actor) || !Read(h,actor+0xb20,id) || id!=0 ||
            !Ptr(h,actor,vtable) || !Read(h,vtable+0x78,predicate) ||
-           predicate!=h->main_base+0x212380 || !Read(h,actor+0x1d4,active) || !active) continue;
+           predicate!=actor_predicate || !Read(h,actor+0x1d4,active) || !active) continue;
         w.actor=actor; w.vtable=vtable; w.predicate=predicate; w.actor_id=id; w.active=active;
         break;
     }
@@ -347,10 +356,17 @@ EdenDsmodBool Supports(const char* build) {
     if (!build) return 0;
     const size_t len = std::strlen(build);
     if (len != 16 && len != 32 && len != 64) return 0;
-    const char* expected = "1C375692DE4F4B879ABE88742DC0CA6000000000000000000000000000000000";
-    for (size_t i = 0; i < len; ++i)
-        if (std::toupper(static_cast<unsigned char>(build[i])) != expected[i]) return 0;
-    return 1;
+    constexpr char hex[] = "0123456789ABCDEF";
+    for (const auto* bytes : {kBuild, kBuild102}) {
+        size_t i = 0;
+        for (; i < len; ++i) {
+            const unsigned byte = i < 32 ? bytes[i / 2] : 0;
+            const char expected = hex[(i % 2 ? byte : byte >> 4) & 15];
+            if (std::toupper(static_cast<unsigned char>(build[i])) != expected) break;
+        }
+        if (i == len) return 1;
+    }
+    return 0;
 }
 void* Create(const EdenDsmodHostApi* h, const char*) {
     if (!HostValid(h)) return nullptr;
