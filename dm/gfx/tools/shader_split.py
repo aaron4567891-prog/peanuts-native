@@ -1784,6 +1784,23 @@ def zip_shaders(path, rel, names, out):
             d = zip_member(z, nm); n = len(out)
             scan_blob(d, f'/{rel}/{nm}', out)
             if len(out) == n and d[:4] != b'MSHD' and b'\x91\x68\x86\x19' in d: out += glslc_shaders(d, f'/{rel}/{nm}', need=False)
+            if len(out) == n: out += ksp_shader(d, f'/{rel}/{nm}')   # PEANUTS: Keen Games' shader package members (Portal Knights)
+
+# PEANUTS begin: Keen Games' shader package (Portal Knights' shader_package/portal_knights.nvn.ksp: a zip of 2,519 members named *.vso.nvn, *.fso.nvn and *.cso.nvn; no name
+# is relied on). A member is u32 code length, u32 control length, the code area, the control section, and nothing else: 291 vertex, 2,223 pixel and 5 compute shaders, the
+# compute ones with a code area that has no header. One stage each: the engine combines vertex and pixel shaders per draw (separable_pairs)
+def ksp_shader(d, label):
+    """The shader of a Keen shader package member → [(where, stage, control, code)]; [] when d is not such a member (its two lengths do not make up the whole member, or no
+    control section follows the code area), or when its sections fail the check (a [RED] line names it)"""
+    if len(d) < 8: return []
+    ncode, nctl = struct.unpack_from('<2I', d)
+    if 8 + ncode + nctl != len(d) or d[8 + ncode:12 + ncode] != CTL_MAGIC: return []
+    code, ctl = d[8:8 + ncode], d[8 + ncode:]
+    st = glslc_stage(ctl, code)
+    why = 'no stage' if not st else check(label, st, ctl, code)
+    if why: print(f'[RED] {label}: {why}; left out', flush=True); return []
+    return [(f'{label}#KSP', st, ctl, code)]
+# PEANUTS end
 
 def pgdat_members(d, label):
     """A PlatinumGames DAT archive: 'DAT\\0', u32 file count, then the offsets of five tables: file offsets (u32 each), extensions (4 bytes each), names (u32 name length, then one name of that
@@ -4154,7 +4171,7 @@ def pixel_input_cover(shaders):
     return cover
 
 # PEANUTS: Diablo III records contain one stage each; Big Ant's blob pairs its vertex and pixel shaders only per draw (AO Tennis 2: 178 vertex, 1,815 pixel, no pair table).
-SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@', '#KSP') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
