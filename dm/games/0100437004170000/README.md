@@ -11,7 +11,7 @@ Three things stood in the way of that run:
 
 - **Prepare stopped at the shaders step.** 24 vertex shaders are in two parts (VertexA + VertexB), 12 of them with two pages of VertexA constants before VertexB; `dmsh_build.py` `vertex_ab` took one page only.
 - **A fault at 0 three seconds in** (`sdk+0x22fd44`). `main` calls `nn::codec::HardwareOpusDecoder::Finalize` by name, not through the vtable, and the sdk's own called through the hwopus session a console keeps in the decoder. `hle_codec.c` ends the host's software decoder instead.
-- **`nnMain` returned under a second after its start.** The game makes its shop provider (`CommerceProviderNx`, `main+0x2d66d8`) among its start-up steps and takes an accessor that does not initialize as the step's failure, then undoes every step. `host_env DM_EC_SHOP_INIT=1` makes `ShopServiceAccessor::Initialize` succeed with no session; its requests still fail.
+- **`nnMain` returned under a second after its start.** The game makes its shop provider (`CommerceProviderNx`, `main+0x2d66d8`) among its start-up steps and takes an accessor that does not initialize as the step's failure, then undoes every step. The host's `ShopServiceAccessor::Initialize` now succeeds with no session for every game, as on a console that is offline; its requests still fail (`hle_misc.c`, `DM_EC_SHOP_INIT=0` for the old answer).
 
 ## Builds
 
