@@ -1800,6 +1800,24 @@ def ksp_shader(d, label):
     why = 'no stage' if not st else check(label, st, ctl, code)
     if why: print(f'[RED] {label}: {why}; left out', flush=True); return []
     return [(f'{label}#KSP', st, ctl, code)]
+
+def ksp_main(d, label):
+    """Keen shader package members in a zip linked into a module (Portal Knights: 13 members at main+0xd16860, the renderer's own clear, copy, copy_depth, fxaa and immediate
+    shaders, which the package in the RomFS does not have; the copy and copy_depth programs are first drawn when a world loads). Each zip is found by its end record, which
+    gives the directory's length and its offset from the zip's start; a zip with no package member adds nothing → [(where, stage, control, code)]"""
+    import io, zipfile
+    out, e = [], d.find(b'PK')
+    while e >= 0:
+        if e + 22 <= len(d):
+            ncd, ocd = struct.unpack_from('<2I', d, e + 12); a = e - ncd - ocd
+            if a >= 0 and d[a:a + 4] == b'PK':
+                try:
+                    with zipfile.ZipFile(io.BytesIO(d[a:e + 22 + struct.unpack_from('<H', d, e + 20)[0]])) as z:
+                        for i in z.infolist():
+                            if not i.is_dir(): out += ksp_shader(z.read(i), f'{label}@{a:#x}/{i.filename}')
+                except (zipfile.BadZipFile, zlib.error, ValueError, NotImplementedError): pass   # bytes that only look like a zip
+        e = d.find(b'PK', e + 4)
+    return out
 # PEANUTS end
 
 def pgdat_members(d, label):
@@ -5582,6 +5600,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
             except ValueError: common = None   # not a Unity game
         found = []; scan_blob(img, 'main' + ('@' + tag if tag else ''), found)
         found += glslc_shaders(img, 'main' + ('@' + tag if tag else ''), need=False)
+        found += ksp_main(img, 'main' + ('@' + tag if tag else ''))   # PEANUTS: Keen's built-in shaders, a zip in main (Portal Knights)
         found += tfxo_streams(img, 'main' + ('@' + tag if tag else ''))   # YEBIS's effect file, a zlib stream in main (Pokémon Sword)
         found += retro_main_forms(img, 'main' + ('@' + tag if tag else ''))   # Retro's startup material archive, LZSS in main (Donkey Kong Country: Tropical Freeze)
         found += shader_readers.scan_main(_SS, img, 'main' + ('@' + tag if tag else ''))   # the readers of main's own data: shader_readers.py MAIN (ssr_<name>.py)

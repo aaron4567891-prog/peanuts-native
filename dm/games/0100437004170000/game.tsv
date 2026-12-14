@@ -1,7 +1,7 @@
 # Game profile of Portal Knights (Switch, update v524288; the update carries the whole game). Provisional: not run on a device yet
 # Format: see dm/games/README.md; notes in README.md beside this file
 # Keen Games' own engine (two .kfc_data / .kfc_dir containers) with Nintendo's NEX and Pia online libraries, SDK 9.3.1, NVN.
-# The shaders are the members of shader_package/portal_knights.nvn.ksp, a zip (shader_split.py ksp_shader)
+# The shaders are the members of shader_package/portal_knights.nvn.ksp, a zip (shader_split.py ksp_shader), and of a second, small zip in main (ksp_main)
 
 # ---- Identity ----
 title_id	0100437004170000

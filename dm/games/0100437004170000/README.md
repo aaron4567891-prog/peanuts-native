@@ -23,7 +23,9 @@ Three things stood in the way of that run:
 
 The shaders are in `shader_package/portal_knights.nvn.ksp`, a zip of 2,519 members named `<material>_<options>.vso.nvn`, `.fso.nvn` and `.cso.nvn` (291 vertex, 2,223 pixel, 5 compute). A member is `u32 code area length, u32 control length`, then the code area, then the control section (0x880 bytes), and nothing else (`shader_split.py` `ksp_shader`). The five compute shaders (`light_x_neg.cs` and four more, thread group 32 x 32 x 1) have a code area with no header.
 
-The split from the `.nup` found 2,290 different shaders (2,018 pixel, 267 vertex, 5 compute); the other 229 members repeat one of them. Every member is one stage, so the vertex shaders are paired as single-stage programs: 267 with a cover of 2 pixel shaders, 534 pairs.
+The renderer's own shaders are not in that package: `main` holds a second zip of 13 members in the same form (`main+0xd16860`, 5,215 bytes: `clear`, `copy`, `copy_depth`, `fxaa` and `immediate`), which `ksp_main` reads. The first run had no reader for it, and the host named three shaders missing when a world loaded (`[RED] vk: shader b92e69bc2c0d8390 … is not in the shader library`, with `ffce799a4ecce0e3` and `64e1a032f9543213`): the `copy` and `copy_depth` programs, saved with `DM_NVN_SHDUMP` and matched to the members byte for byte.
+
+The split from the `.nup` finds 2,301 different shaders (2,025 pixel, 271 vertex, 5 compute): 2,290 from the package, whose other 229 members repeat one of them, and 11 from `main` (`copy.vso` and `copy_depth.vso` are one shader, as are `fxaa_0.fso` and `fxaa_1.fso`). Every member is one stage, so the vertex shaders are paired as single-stage programs: 271 with a cover of 2 pixel shaders, 542 pairs.
 
 ## Memory
 

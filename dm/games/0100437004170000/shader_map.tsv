@@ -1,6 +1,17 @@
 # kind: evidence  Portal Knights shaders (Keen shader package, provisional profile) ( in RomFS + main) → control section + code area keys (dm/gfx/tools/shader_split.py)
 # column 5 records where each key first appears; no PC shader pairing supplied
 package	index	stage	dm_ctl_sha16	source
+ps_main.bin	0	pixel	518e1260068eb0ea	main@0xd16860/clear.fso.nvn#KSP
+vs_main.bin	0	vertex	49b727f7d4fc0200	main@0xd16860/clear.vso.nvn#KSP
+ps_main.bin	1	pixel	64e1a032f9543213	main@0xd16860/copy.fso.nvn#KSP
+ps_main.bin	2	pixel	ffce799a4ecce0e3	main@0xd16860/copy_depth.fso.nvn#KSP
+vs_main.bin	1	vertex	b92e69bc2c0d8390	main@0xd16860/copy_depth.vso.nvn#KSP
+vs_main.bin	2	vertex	7dda55735af0254f	main@0xd16860/fxaa.vso.nvn#KSP
+ps_main.bin	3	pixel	7e03ccb8221b5801	main@0xd16860/fxaa_1.fso.nvn#KSP
+vs_main.bin	3	vertex	cc067afba15b35c4	main@0xd16860/immediate.vso.nvn#KSP
+ps_main.bin	4	pixel	f66c80f461b4a49c	main@0xd16860/immediate_0.fso.nvn#KSP
+ps_main.bin	5	pixel	dff8d5353c99383d	main@0xd16860/immediate_1.fso.nvn#KSP
+ps_main.bin	6	pixel	a016d39042281b94	main@0xd16860/immediate_2.fso.nvn#KSP
 vs_shaderpackage.bin	0	vertex	6855e12308f461c0	/shader_package/portal_knights.nvn.ksp/billboard_particle_0_0_0_0.vso.nvn#KSP
 ps_shaderpackage.bin	0	pixel	861e848101ffb9ab	/shader_package/portal_knights.nvn.ksp/billboard_particle_0_0_0_0_0.fso.nvn#KSP
 ps_shaderpackage.bin	1	pixel	58b1dbba7bb94df7	/shader_package/portal_knights.nvn.ksp/billboard_particle_0_0_0_0_1.fso.nvn#KSP
