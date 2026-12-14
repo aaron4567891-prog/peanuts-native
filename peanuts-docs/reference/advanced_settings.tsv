@@ -84,6 +84,7 @@ DM_DIRTY_FAULT_RUN_KB	developer	Game			text			both
 DM_DRS	developer	Graphics			text			both						
 DM_DRS_FLOOR_ROWS	developer	Graphics			text			both						
 DM_DYNAMIC_RESOLUTION	developer	Game			text			both						
+DM_EC_SHOP_INIT	developer	Game			text			both						
 DM_EOS_STANDIN	developer	Game			text			both						
 DM_FASTBOOT	developer	Game			text			both						
 DM_FD_LOG	developer	Diagnostics			text			both						
@@ -497,7 +498,6 @@ DM_VK_PICTURE_SIZE	developer	Graphics			text			both
 DM_VK_PLACED	developer	Diagnostics			text			both						
 DM_VK_PLACE_JOIN_MB	developer	Diagnostics			text			both						
 DM_VK_PLACE_PART_MB	developer	Diagnostics			text			both						
-DM_VK_PLACE_POPULATE	developer	Graphics			text			both						
 DM_VK_PLACE_SHADER_POOLS	developer	Memory			text			both						
 DM_VK_POOL_FB	developer	Memory			text			both						
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both						
@@ -613,6 +613,7 @@ DM_VK_TL_POLL	developer	Diagnostics			text			both
 DM_VK_TS_LOG	developer	Diagnostics			text			both						
 DM_VK_TU_FLUSHALL	developer	Graphics			text			both						
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both						
+DM_VK_UBO_EXTENT	developer	Graphics			text			both						
 DM_VK_UBWC	developer	Graphics			text			both						
 DM_VK_UBWC_RAWVIEW	developer	Graphics			text			both						
 DM_VK_UB_DEFER	developer	Graphics			text			both						
@@ -653,7 +654,6 @@ DM_ZBIC_LIB	developer	Diagnostics			text			both
 NXIMPORT_THREADS	developer	Performance			text			both						
 NX_DEBUG	developer	Diagnostics			text			both						
 PN_BUILD_ID	developer	Diagnostics			text			both						
-PN_COMPANION_ROOT	developer	Diagnostics			text			both						
 PN_GPU_FLOOR_BEAT	developer	Graphics			text			both						
 PN_GPU_FLOOR_BEAT_MS	developer	Graphics			text			both						
 PN_SHADERWATCH	developer	Graphics			text		off	both						

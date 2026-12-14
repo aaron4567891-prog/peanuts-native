@@ -222,6 +222,9 @@ SWITCH_BINDING = [
     ('game_env', 'DOTNET_GCRegionRange=', {'what': ".NET's garbage-collector region range", 'now': 'game', 'goal': 'game', 'purpose': 'address space', 'why': "measured for the game's regions"}),
     ('host_env', 'DM_VK_PACE_PANEL=0', {'what': 'host pacing on its own 60.000 Hz clock, desired present times off the panel grid', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',   # PEANUTS
      'why': "cutscenes that move one frame per present against real-time audio need the game's own 30.000 fps; the host could keep its panel pacing and hold the average rate for such games itself"}),
+    ('host_env', 'DM_EC_SHOP_INIT=1', {'what': 'the shop service accessor initializes with no session behind it; its requests fail', 'now': 'game', 'goal': 'game', 'purpose': 'runtime',   # PEANUTS
+     'checked': 'Portal Knights v524288 on the AYN Thor, 2026-12-14 (without it nnMain returns under a second after its start; with it the game starts and plays)',
+     'why': "the game takes an accessor that does not initialize as a failed start-up step and ends; the games the host's failing answer was written for (Unreal's online subsystem) go on without a shop, so it stays the default"}),
     ('stdalloc_cap', '', {'what': "StandardAllocator's address space", 'now': 'game', 'goal': 'game', 'purpose': 'address space',
      'why': "what the regions after it need, measured by the NSP script's region check; the host's cap is the default"}),
     ('shader_key_skip', '', {'what': 'control-section bytes left out of shader keys', 'now': 'game', 'goal': 'game', 'purpose': 'shaders',

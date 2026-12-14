@@ -109,7 +109,13 @@ HLE_FORCE_BIG("_ZN2nn2ec27ShowShopSubscriptionDetailsERKNS0_8CourseIdENS0_5NsUid
 HLE_FORCE("_ZN2nn2ec33InitializeForShopServiceAccessorsEPvm", "shop service accessors' library init (ec service); offline, nothing to set up", Result, h_ec_InitSsa, void *mem, size_t n) { (void)mem; (void)n; return RES_OK; }
 HLE_FORCE("_ZN2nn2ec19ShopServiceAccessorC1Ev", "shop service accessor: no session (cut)", void, h_ec_SsaCtor, void *self) { (void)self; }
 HLE_FORCE("_ZN2nn2ec19ShopServiceAccessorD1Ev", "shop service accessor: no session to close (cut)", void, h_ec_SsaDtor, void *self) { (void)self; }
-HLE_FORCE("_ZN2nn2ec19ShopServiceAccessor10InitializeERKNS0_11ShopServiceE", "shop service accessor: the shop is unavailable offline (cut)", Result, h_ec_SsaInit, void *self, const void *svc) { (void)self; (void)svc; return RES_FAIL; }
+HLE_FORCE("_ZN2nn2ec19ShopServiceAccessor10InitializeERKNS0_11ShopServiceE", "shop service accessor: the shop is unavailable offline (cut)", Result, h_ec_SsaInit, void *self, const void *svc) {
+    // PEANUTS: DM_EC_SHOP_INIT=1 (a profile's host_env): the accessor initializes, with no session behind it. Portal Knights (Keen Games, SDK 9.3.1) makes its
+    // CommerceProviderNx among its start-up steps (main+0x2d66d8) and takes a failure here as the step's (error 0xe): it then undid every step and returned from
+    // nnMain, under a second after its start. Its requests still fail (Request below), which the game takes as a shop that does not answer
+    static int ok = -1; if (ok < 0) { const char *e = getenv("DM_EC_SHOP_INIT"); ok = e && atoi(e); if (ok) LOG("ec: ShopServiceAccessor::Initialize succeeds without a session (DM_EC_SHOP_INIT=1); its requests fail"); }
+    (void)self; (void)svc; return ok ? RES_OK : RES_FAIL;
+}
 HLE_FORCE("_ZN2nn2ec19ShopServiceAccessor7RequestEPNS1_13AsyncResponseERKNS_7account3UidENS0_11ShopService6MethodEPKcRKNS1_8PostDataENS_8TimeSpanE", "shop request: never sent (cut)",
           Result, h_ec_SsaRequest, void *self, void *resp, const void *uid, int method, const char *path, const void *post, int64_t timeout) {
     (void)self; (void)resp; (void)uid; (void)method; (void)path; (void)post; (void)timeout; return RES_FAIL;
