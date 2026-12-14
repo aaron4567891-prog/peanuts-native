@@ -23,7 +23,8 @@ romfs_marker	UNION/Content/Paks/pakchunk0-Switch.pak
 zip_store	.nro:.pak:.txt
 
 # ---- Memory ----
-# guess: the survey's Unreal rows, not measured on this game (README.md, Open). nninitStartup reserves a 62 GB address region and FMallocBinned3 takes 37 GB of it
+# measured on an AYN Thor (README.md, Memory): nninitStartup reserves a 62.00 GB address region at alias +0.06 GB, so the alias region is the Switch's 64 GB; the game maps
+# at most 1.90 GB of it and never sets a heap
 mem_reserve	0x1028000000
 mem_alias	0x1000000000
 mem_stack	0x10000000

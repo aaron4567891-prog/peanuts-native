@@ -4,16 +4,20 @@ Update 2.00 (`v786432`), SDK 18.3.1. Unreal Engine 4 on NVN, with CRIWARE. Modul
 
 ## Status
 
-Boots, builds on the phone and plays races at 60 fps on an AYN Thor with Turnip (30 on the Switch, see [Frame rate](#frame-rate)). The runs below are of an earlier host (0.1.10, `bf0b9770bf53`); the profile has not been run on the current one yet.
+Boots, builds on the phone and plays races at 60 fps on an AYN Thor with Turnip 27.0.0-R2 (30 on the Switch, see [Frame rate](#frame-rate)). Measured on the build `c8d9c22a1` (this profile with `baseline 3`), from a fresh pipeline cache, the player racing (Grand Prix and Time Trial), unplugged:
 
-- **60 fps cap:** a 20 min 23 s run of races, 72,243 frames: median 59.6 fps, frame time 16.72 ms p50 and 17.59 ms p95 (medians of 241 windows of 300 frames), slowest 2,190 ms (a load at the start), 122 long frames. GPU busy 2.4 ms p50 a frame. No crash seen; the log ends without an exit line.
-- **Memory:** footprint 3,710 MiB median, 3,797 MiB at most; GPU memory 1,713 MiB at most.
-- **Game speed:** normal by eye; not timed against a clock in the game.
+- **60 fps cap** (the default): 28 min 33 s, 86,400 frames, no crash. Median 59.7 fps (10th percentile 59.2). Frame time 16.67 ms p50 and 17.96 ms p95 (medians of 278 windows of 300 frames). GPU busy 6.9 ms p50.
+- **Game owned** (the game's 30): 7 min 23 s, 12,900 frames, no crash. Median 29.9 fps. Frame time 33.41 ms p50 and 35.56 ms p95 (33 windows).
+- **Long frames:** 0.5 to 1.0 s at results and loading screens (slowest 1,030 ms at 60, 527 ms at Game owned). The first ones come with new pipelines from the fresh cache (80 pipelines, 3.5 s of building, in the window of the slowest); later ones, with no new pipelines, are the loads themselves.
+- **Game speed**, by Time Trial's clock against the screen recording's timestamps: at 60, the clock moved 29.83 s in 30.00 s (0.57 % slow); at Game owned, 29.90 s in 29.99 s (0.3 %, within the clock's 1/30 s step).
+- **Memory:** total PSS 6.24 GB at most (sampled every 30 s); the log's footprint 4,977 MiB at most, level at 4.8 to 4.9 GB after the first 10 minutes.
 - **Online:** off. The host never loads the game's Epic Online Services module (`nro/EOSSDK-Switch-Shipping.nro`, `refused` in `nro_collect.py`), and the game plays offline without it.
 
 ## Tested on
 
-- AYN Thor (Snapdragon 8 Gen 2 / QCS8550, Adreno 740, 14.9 GiB of reported RAM, Android 13), Turnip PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver version `0x6802063`): boot, menus and races.
+- AYN Thor (Snapdragon 8 Gen 2 / QCS8550, Adreno 740, 14.9 GiB of reported RAM, Android 13).
+- Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`, driver version `0x6863063`), build `c8d9c22a1`: the runs in Status.
+- Turnip PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver version `0x6802063`), an earlier host (0.1.10, `bf0b9770bf53`): boot, menus and races, 20 minutes at 60 (median 59.6 fps).
 
 ## Builds
 
@@ -36,11 +40,12 @@ The display version is the update's own `UNION/Config/Switch/SwitchEngine.ini` (
 - **The game's own modes:** a table of 32-byte entries at `main+0x5ec3c4c` (`{int fps, int ticks a second, int, int present interval, float frame time, float tick step, float speed, int type}`): 1 = 25 fps at 50 Hz, 2 = 30 fps, 3 = 50 fps, 4 = 60 fps. The start-up code (`main+0x4ebbd5c`, `main+0x4ebeb50`) picks mode 2, writes 30.0 into `GEngine->FixedFrameRate` (`GEngine` at `main+0x98ad1a0`, field `+0xaa8`) and interval 2 into `[main+0x98f2db0]+0x234`. Modes 2 and 4 differ only in `+0x0`, `+0xc`, `+0x10` and `+0x1c`; the tick step is 1/60 in both.
 - **Fix:** `fpslocker_plan` gives entry 2 the four words of entry 4, and two `fpslocker` rows keep `FixedFrameRate` at the cap and the present interval at 60 / cap. `fps_modes 60`: the table has no mode above 60, and a 30 cap would pair a 30 fps step with the 60 fps entry. Game owned is the game's 30.
 
+## Memory
+
+`nninitStartup` reserves a 62.00 GB address region at alias +0.06 GB (`main+0x1a05bb8`), so the alias region has to be the Switch's 64 GB (`mem_alias 0x1000000000`, `mem_reserve 0x1028000000` with the stack region and a small heap region). In the runs above it mapped at most 1.90 GB of the region, all below alias +2.27 GB, and never called `SetHeapSize` (`DM_SVC=1`, `DM_ALIAS_WINDOWS=1024`).
+
 ## Open
 
-- A run on the current host with a Turnip driver, its log (frame times at the 60 cap, the memory peak) and the pipeline keys of a fresh cache, with the current default gates (`baseline 3`, set before that run).
-- A smoke route (`smoke.tsv`).
-- Game speed against a clock in the game, at 60 and at the game's own 30.
 - Qualcomm's own driver.
-- The memory rows (`mem_reserve`, `mem_alias`, `mem_stack`, `app_pool`) are the survey's guess.
+- The long frames at results and loading screens (Status).
 - The base game alone.
