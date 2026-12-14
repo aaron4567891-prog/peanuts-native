@@ -1,0 +1,8 @@
+# Android: from a save, no presses. The seizure warning, the intro movie, then the title screen (about 58 s), which plays its own demo
+# fights while it waits for a button (about 79 to 103 s and 127 to 148 s) and goes back to the title between them. The demos pick their
+# fighters and stage at random, so the shots differ from run to run; each shows a fight.
+android_save	continue
+android_secs	150
+android_reach	5400@120
+android_window	129	15
+android_shots	90,140
