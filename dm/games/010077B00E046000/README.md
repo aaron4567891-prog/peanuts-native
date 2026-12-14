@@ -5,9 +5,9 @@ Switch update 1.01 (`v65536`) over the base game 1.0 (`v0`), SDK 6.4.0. Toys for
 
 ## Status
 
-Provisional. On an AYN Thor the game builds on the phone, boots, plays its logo movies and the title screen's movie, and plays at its own 30 fps. Turnip 27.0.0-R2 played 33 minutes with no crash. Qualcomm's own driver crashed in the driver after 15 minutes and draws a doubled motion blur (Open). The profile offers no frame rate caps (the game's own pacing).
+Provisional. On an AYN Thor the game builds on the phone, boots, plays its logo movies and the title screen's movie, and plays at its own 30 fps. Turnip 27.0.0-R2 played 33 minutes with no crash. Qualcomm's own driver crashed in the driver after 15 minutes and draws a doubled motion blur (Open). Frame rate: Game owned (the game's own 30 fps) by default; caps of 30 and 60 from FPSLocker rows (Frame rate, below).
 
-Game speed: the game has no clock on screen and its idle animations are random. On R2, a freed dragon's spoken lines (sound, real time) stayed with its animation (game time) to the end of the cutscene, as far as the ear can tell. Both runs held 29.9 fps from start to end, so the game never ran slow from missed frames.
+Game speed: the game has no clock on screen and its idle animations are random. Filip722 checked the play time in the pause menu's guide at both caps: 20 seconds on the device moved it 20 seconds (Frame rate). On R2, a freed dragon's spoken lines (sound, real time) stayed with its animation (game time) to the end of the cutscene, as far as the ear can tell. Both runs held 29.9 fps from start to end, so the game never ran slow from missed frames.
 
 ## Tested on
 
@@ -22,13 +22,14 @@ Game speed: the game has no clock on screen and its idle animations are random. 
 |---|---|---|
 | `v65536` | 1.01 | `d2775fafcf4835cbd8f3742fed923e8b` |
 
-The update NSP (9.4 GB) cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts/docs/NEW-GAME.md) step 1); the result holds the update's whole RomFS, 15.1 GB.
+The update NSP (9.4 GB) cannot be used alone: its RomFS is a patch (BKTR) over the base game's. Import both NSPs into one `.nup` ([NEW-GAME.md](../../../peanuts-docs/development/NEW-GAME.md) step 1); the result holds the update's whole RomFS, 15.1 GB.
 
 ## What it needs
 
 | Setting | Where | Why |
 |---|---|---|
 | `movie_eos_last_time on` | `game.tsv` | The game sends each movie's end-of-stream packet with time 0, and its movie player (`main+0x2e88930`) starts the next movie's clock from the difference between that output's time and the last picture's. After the logo movie (last picture at 3.28 s) the title screen's movie had every frame 3.28 s early, read unsigned as never due: it took 16 frames, showed none, and the screen stayed black. With the row, the picture-less end-of-stream output keeps the last picture's time (`hle_movie.c` `md_out_pts`) |
+| `fps_limit`, `fps_owned_default`, `fps_limit_min`, `fps_limit_max`, `fps_modes`, three `fpslocker` rows | `game.tsv` | FPSLocker Warehouse v4 (`010077B00E046000/D2775FAFCF4835CB.yaml`), for `main` `d2775faf`. Game owned by default. At a picked cap of 30 or 60 the rows turn off the frame smoothing and fixed steps (`main+0x69da1a8`, then `+0x778`) and set the dynamic resolution budget to the whole frame time (`main+0x69b6780`, `main+0x69dac78`) |
 
 ## Shaders
 
@@ -38,6 +39,17 @@ The RomFS has three version 7 paks (`Falcon/Content/Paks/pakchunk0-2-Switch.pak`
 - `ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode`: 287 MB, 56,353 shaders.
 
 Each shader is one zlib stream holding an LSLG record. The split decodes them itself (`dm/gfx/tools/uepak.py` `v1_archives`), so no game decoder or Mac host is needed, on the PC or on the phone. The split gave 56,983 shaders (52,605 pixel, 3,874 vertex, 463 compute, 41 geometry; 55,698 game, 1,285 global) and 3,874 variation pairs, in 3 minutes 39 seconds on a Windows PC from the `.nup`. `shader_files.tsv` lists no RomFS files: the shaders come from the paks' archives, which the split reads whole.
+
+## Frame rate
+
+The rows come from Filip722 (pull request #1312), run on `dev` at `7c57a85b` with #1311:
+
+- AYN Thor (Adreno 740, Android 13), Turnip 27.0.0-R2, all 56,983 shaders prepared, warm cache.
+- At 30 (Artisans, short): 29.95 fps, frame time median 33.33 ms, p99 33.34 ms, worst 66.67 ms.
+- At 60: 30 minutes 15 seconds (Artisans, Stone Hill, Dark Hollow; combat, respawns, level changes), 59.53 fps, median 16.67 ms, p99 16.68 ms, worst 200 ms, PSS peak 3.33 GiB. No crash. The save reopened on Game owned.
+- Game speed: a three-second walk from the same save reached the same place at both caps. The play time in the pause menu's guide moved 20 seconds in 20 seconds on the device at both caps.
+- Not run: Qualcomm's own driver, and the second and third games of the trilogy.
+- The usual Unreal limit is not enough: the rewriter does not find `t.MaxFPS`, and setting that limit alone still gave 29.91 fps.
 
 ## Memory
 
@@ -56,3 +68,4 @@ The survey's Unreal preset (64 GB alias region). `main` imports `AllocateAddress
 - Qualcomm's own driver draws a heavy doubled motion blur over everything but Spyro and Sparx; Turnip draws the same scenes clean (screenshots and a video in the pull request).
 - The targeted split time beside the full split's.
 - The base game alone (`v0`).
+- 60 fps on Qualcomm's own driver, and in the second and third games.
