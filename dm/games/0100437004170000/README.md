@@ -5,7 +5,7 @@ Switch update `v524288`, SDK 9.3.1. The update holds the whole game, so a `.nup`
 
 ## Status
 
-Provisional. The profile comes from the survey and a full shader split on a Windows PC. First run on a device 2026-12-14 (AYN Thor, Adreno 740, Turnip, prepared on the device): the game starts and plays. Nothing is measured yet: no frame rate, no soak, no second driver.
+Provisional. The profile comes from the survey and a full shader split on a Windows PC. First run on a device 2026-12-14 (AYN Thor, Adreno 740, Turnip, prepared on the device): the game starts and plays. `smoke.tsv` goes from a save through the menus into the first island (Squire's Knoll): `device_smoke.py` passes on the Thor (Turnip T30, five runs, 30.0 fps in the window, p95 34.4 ms, every shader in the library). No soak and no second driver yet.
 
 Three things stood in the way of that run:
 
@@ -17,7 +17,7 @@ Three things stood in the way of that run:
 
 | Version | Display | `main` build ID |
 |---|---|---|
-| `v524288` | ? | `d59d81c06f923846e33a427f487642d1` |
+| `v524288` | 1.7.2 | `d59d81c06f923846e33a427f487642d1` |
 
 ## Shaders
 
@@ -33,10 +33,9 @@ From the survey, not measured: `main` sets a heap (no system resource in the NPD
 
 ## Open
 
-- A measured run (frame rate, a soak) and Qualcomm's own driver.
+- A soak and Qualcomm's own driver.
 - What the game shows where it asks the shop (the add-on's page): its requests fail.
 - The memory rows are the survey's guesses.
 - SDK 9.3.1: the NVN object sizes and service layouts of this SDK on the host.
 - Online and local wireless (NEX, Pia, `nn::ldn`): what the game does when they do not answer.
-- The display version of `v524288`.
-- No prewarm seed and no smoke route yet.
+- No prewarm seed yet.
