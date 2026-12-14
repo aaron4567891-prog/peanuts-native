@@ -17,7 +17,7 @@ Base game 1.0.0 (`v0`), SDK 7.4.0. **Unity 2018.3.12f1** (IL2CPP) with FMOD, ren
 | `subsdk0` | `baee264d3658fc6b6b581e5cbb662e3a` |
 | `sdk` | `e30d2170165e907aba457c79fd83383d` |
 
-Two builds: the base game 1.0.0 (`v0`) and update 1.0.2 (`v131072`, `main` `3ab632dee82d59448599b2291f30994a`; `subsdk0` and `sdk` as in 1.0.0), read from the update's own `control.nacp` and Patch cnmt. The shader tables are the base game's (`shader_versions v0`): a full split of the base game with 1.0.2 laid over it (2026-12-12, on a PC) found the same 9,817 shader keys, and its shader_facts, shader_pairs and pso_pairs tables are byte for byte the profile's. Its shader_map differs only in its header line and the offsets of `main`'s 180 GLSLC shaders, which moved in 1.0.2's `main`. No DLC is imported (see [Open](#open)).
+Two builds: the base game 1.0.0 (`v0`) and update 1.0.2 (`v131072`, `main` `3ab632dee82d59448599b2291f30994a`; `subsdk0` and `sdk` as in 1.0.0), read from the update's own `control.nacp` and Patch cnmt. The shader tables are the base game's and serve both versions (`shader_versions v0 v131072`): a full split of the base game with 1.0.2 laid over it (2026-12-12, on a PC) found the same 9,817 shader keys, and its shader_facts, shader_pairs and pso_pairs tables are byte for byte the profile's. Its shader_map differs only in its header line and the offsets of `main`'s 180 GLSLC shaders, which moved in 1.0.2's `main` (each 0x40 later). With both versions listed, Prepare on the phone takes such a map (it compares a listed version's rows without their sources); with `v0` alone it refused 1.0.2 ("shader_map.tsv differs"). No DLC is imported (see [Open](#open)).
 
 ## Shaders
 
