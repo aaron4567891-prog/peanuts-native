@@ -1,4 +1,5 @@
 # Sonic Racing CrossWorlds (`01006E001823C000`)
+<!-- games table row: sdk=18.3.1 | engine=Unreal Engine 4, CRIWARE -->
 
 Update 2.00 (`v786432`), SDK 18.3.1. Unreal Engine 4 on NVN, with CRIWARE. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
