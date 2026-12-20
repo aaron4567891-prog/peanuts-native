@@ -190,7 +190,7 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
         }
     }
 
-    // PEANUTS begin: the leftovers beside each game's saves (UserSaveDirs.tidy): the host's working copies (.work) and earlier versions' lock files, so a save folder shows
+    // the leftovers beside each game's saves (UserSaveDirs.tidy): the host's working copies (.work) and earlier versions' lock files, so a save folder shows
     // only the saves. MainActivity.onResume, off the main thread, one sweep at a time; a game that runs (its process holds the lock) is left for a later one
     private static final java.util.concurrent.atomic.AtomicBoolean TIDYING = new java.util.concurrent.atomic.AtomicBoolean();
 
@@ -253,7 +253,6 @@ public final class UserSaves {   // public: Settings › Users lists a user's sa
             }
         }, "nx-save-tidy").start();
     }
-    // PEANUTS end
 
     // ---- The tab: whose save, its cards, Copy to another user ----
 

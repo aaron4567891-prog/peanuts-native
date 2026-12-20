@@ -64,7 +64,7 @@ final class UserSaveDirs {
                 + (done.isEmpty() || left.isEmpty() ? "" : "; ") + (left.isEmpty() ? "" : "left as it is, its restore cannot be finished: " + String.join(", ", left));
     }
 
-    // PEANUTS begin: a save folder that shows only the saves. A game's start leaves the host's working copy beside each part of its save (<part>.work, hle_fs.c:
+    // a save folder that shows only the saves. A game's start leaves the host's working copy beside each part of its save (<part>.work, hle_fs.c:
     // made again from the save at every start, its writes the game never committed thrown away then), and earlier versions left <part>.lock there (the lock files are
     // in .peanuts/locks now: SaveStore.lockFile). Once the game no longer runs they are moved into <parent>/.peanuts/trash under the game's lock (renames: the lock is
     // held for milliseconds, so a game starting meanwhile is not turned away for long) and deleted after it (emptyTrash). A part with an unfinished swap is left as it is
@@ -127,7 +127,6 @@ final class UserSaveDirs {
         File t = trash(base);
         if (t.isDirectory()) SaveStore.deleteTree(t);
     }
-    // PEANUTS end
 
     /** A user's name in a zip's file name: letters, digits, '.', '_' and '-' kept, every other character '_', at most 32; "" for none */
     static String fileName(String name) {

@@ -244,7 +244,7 @@ public final class UserSavesJvmTest {
         tidy(new File(t, "tidy"));
     }
 
-    /** PEANUTS: the leftovers a game's start leaves beside its saves (each part's .work, a .new no marker names, an earlier version's .lock) go once it no longer runs */
+    /** the leftovers a game's start leaves beside its saves (each part's .work, a .new no marker names, an earlier version's .lock) go once it no longer runs */
     private static void tidy(File t) throws IOException {
         File base = save(new File(t, "Switch Saves/Mario Kart 8 Deluxe [0100152000022000]"), "save");
         File dev = SaveStore.device(base), anna = save(userDir(base, A), "anna");

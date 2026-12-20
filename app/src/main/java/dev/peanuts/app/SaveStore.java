@@ -98,7 +98,7 @@ final class SaveStore {
     private static final Map<String, FileChannel> CHANNELS = new java.util.HashMap<>();
     private static final java.util.Set<String> HELD = new java.util.HashSet<>();
 
-    // PEANUTS begin: the lock files in one hidden folder beside the saves, <parent>/.peanuts/locks/<save>.lock, not each beside its save: a save folder that people
+    // the lock files in one hidden folder beside the saves, <parent>/.peanuts/locks/<save>.lock, not each beside its save: a save folder that people
     // see (Settings › Library › Saves folder, a file manager) shows only the saves. Earlier versions' <save>.lock (legacyLockFile) goes once no one holds it
     // (UserSaveDirs.tidy). A game that an earlier version runs from the same folder at the same time is not seen through it
     static final String HIDDEN = ".peanuts";
@@ -109,7 +109,6 @@ final class SaveStore {
     }
 
     static File legacyLockFile(File save) { return new File(save.getAbsoluteFile().getPath() + LOCK_SUFFIX); }
-    // PEANUTS end
 
     /** Takes the save's lock; null when another process (a running game, a backup or restore) or this one holds it. Never closes a channel (see Lock) */
     static Lock tryLock(File save) throws IOException {

@@ -1478,7 +1478,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static synchronized void holdLock(File save) throws IOException {
         if (saveLock != null && SaveStore.same(saveLocked, save)) return;   // this process holds it already (the game's screen opened again)
         SaveStore.Lock l = SaveStore.tryLock(save);
-        // PEANUTS: the launcher's tidy (UserSaves.tidyAll) holds the lock for one move of a game's leftovers (a folder's rename: 0.15-0.2 s on an AYN Thor's shared
+        // the launcher's tidy (UserSaves.tidyAll) holds the lock for one move of a game's leftovers (a folder's rename: 0.15-0.2 s on an AYN Thor's shared
         // storage, slower elsewhere), and leaves a game alone once its start was asked for: wait up to 1.5 s before the start is turned away
         for (int i = 0; l == null && i < 30; i++) {
             try { Thread.sleep(50); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
